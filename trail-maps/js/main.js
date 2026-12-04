@@ -1,8 +1,8 @@
 import { getKey, setCustomKey, isCustomKey, loadCatalog, loadTopoStyle, FIXED_BASES, findBase, intersects, coverage, BASEMAPS } from './linz.js';
 import { PRESETS, LICENCES, GRADES, fetchOSM, fetchDOC, parseFile, bboxOf } from './sources.js';
-import { buildStyle, attachIcons, FONTS, DASHES, ROAD_CLASSES, PLACE_CATS, roadLook } from './style.js';
+import { buildStyle, attachIcons, FONTS, DASHES, ROAD_CLASSES, PLACE_CATS, roadLook, OSM_ROADS_QUERY } from './style.js';
 import { checkData } from './data.js';
-import { registerFx, LOOKS } from './looks.js';
+import { registerFx, setFxKey, LOOKS } from './looks.js';
 import { printGeometry, boundsOf, niceScale, renderPrint, encode, worldFile, download, paperSize } from './export.js';
 
 const $ = s => document.querySelector(s);
@@ -76,6 +76,7 @@ let topo = null;
 // Remember exactly what the map was created with: syncMap diffs against this, so
 // state changes made before the map finishes loading are still applied.
 registerFx();
+setFxKey(key);
 const initialStyle = buildStyle(state, { key });
 const map = new maplibregl.Map({
   container: 'map',
@@ -497,7 +498,13 @@ function layerBody(L) {
   const mm = v => (v * 25.4 / 96).toFixed(2);
   let h = `<label class="row">Name <input type="text" data-k="name" value="${esc(L.name)}"></label>`;
   if (L.kind === 'roads') {
-    h += `<div class="row">Show <div class="road-classes">${ROAD_CLASSES.slice().reverse().map(c => `<label class="check"><input type="checkbox" data-c="${c.k}" ${s.classes[c.k] ? 'checked' : ''}> ${c.label}</label>`).join('')}</div></div>
+    h += `<label class="row">Data <select data-roadsrc>
+        <option value="linz" ${L.source !== 'osm' ? 'selected' : ''}>LINZ: instant, whole country</option>
+        <option value="osm" ${L.source === 'osm' ? 'selected' : ''}>OpenStreetMap: every road at any scale (live)</option></select></label>
+      <p class="muted small" style="margin:0 0 8px">${L.source === 'osm'
+        ? 'Loads roads for the area you’re viewing and follows the map as you move.'
+        : 'LINZ includes minor roads from about 1:150,000 (zoom 10). Zoomed out further it shows state highways only. Exports at that scale still include them. For every road on screen at any scale, switch to OpenStreetMap.'}</p>
+      <div class="row">Show <div class="road-classes">${ROAD_CLASSES.slice().reverse().map(c => `<label class="check"><input type="checkbox" data-c="${c.k}" ${s.classes[c.k] ? 'checked' : ''}> ${c.label}</label>`).join('')}</div></div>
       <div class="row">Highways <input type="color" data-s="hwyColor" value="${s.hwyColor}"></div>
       <div class="row">Roads <input type="color" data-s="color" value="${s.color}"></div>
       <div class="row">Gravel <div class="split"><input type="color" data-s="gravelColor" value="${s.gravelColor}"><label class="check"><input type="checkbox" data-s="gravelDash" ${s.gravelDash ? 'checked' : ''}> dashed</label></div></div>
@@ -588,6 +595,12 @@ $('#layer-list').addEventListener('input', e => {
   const el = e.target;
   const L = layerOf(el);
   if (!L) return;
+  if (el.dataset.roadsrc != null) {
+    if (el.value === 'osm') { L.source = 'osm'; L.mode = 'live'; L.query = OSM_ROADS_QUERY; L.status = 'empty'; L.data = null; loadLayer(L); }
+    else { L.source = 'linz'; L.mode = undefined; L.query = undefined; L.data = null; L.status = 'ok'; L.error = null; L.loadedBbox = null; }
+    renderLayers(); syncMap(); refreshCredits();
+    return;
+  }
   if (el.dataset.roads != null) {
     const roads = state.layers.find(r => r.kind === 'roads');
     if (roads) { roads.visible = el.checked; renderLayers(); syncMap(); refreshCredits(); }

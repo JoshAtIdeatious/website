@@ -18,6 +18,40 @@ export const INK = '#3d3428';
 // ---- Tile effects ----------------------------------------------------------------
 
 let registered = false;
+let fxKey = '';
+export function setFxKey(k) { fxKey = k; }
+
+// Sea mask from LINZ elevation: the sea is exactly 0 m (or just below), lakes sit at
+// their real height. Only valid inside NZ (elsewhere the DEM is 0 everywhere).
+function tileLonLat(z, x, y) {
+  const n = 2 ** z, lon = x / n * 360 - 180;
+  const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;
+  return [lon, lat];
+}
+async function seaMask(z, x, y, w, h, signal) {
+  const [w0, n0] = tileLonLat(z, x, y), [e0, s0] = tileLonLat(z, x + 1, y + 1);
+  const inNZ = (e0 > 165 && w0 < 179.5 && n0 > -48.5 && s0 < -33.5) || (e0 > -177.5 && w0 < -175.5 && n0 > -44.5 && s0 < -43.5);
+  if (!inNZ || !fxKey) return null;
+  const dz = Math.max(0, z - 15), zz = z - dz, n = 2 ** dz;
+  const px = Math.floor(x / n), py = Math.floor(y / n);
+  try {
+    const r = await fetch(`https://basemaps.linz.govt.nz/v1/tiles/elevation/WebMercatorQuad/${zz}/${px}/${py}.png?pipeline=terrain-rgb&api=${fxKey}`, { signal });
+    if (!r.ok) return null;
+    const bmp = await createImageBitmap(await r.blob());
+    const c = new OffscreenCanvas(w, h), g = c.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingEnabled = false;
+    const sw = bmp.width / n, sh = bmp.height / n;
+    g.drawImage(bmp, (x - px * n) * sw, (y - py * n) * sh, sw, sh, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data, m = new Uint8Array(w * h);
+    let any = false;
+    for (let i = 0, p = 0; p < m.length; i += 4, p++) {
+      const el = -10000 + (d[i] * 65536 + d[i + 1] * 256 + d[i + 2]) * 0.1;
+      if (d[i + 3] > 0 && el <= 0.05) { m[p] = 1; any = true; }
+    }
+    return any ? m : null;
+  } catch { return null; }
+}
+
 export function registerFx() {
   if (registered) return;
   registered = true;
@@ -33,7 +67,7 @@ export function registerFx() {
     const g = c.getContext('2d', { willReadFrequently: true });
     g.drawImage(bmp, 0, 0);
     const im = g.getImageData(0, 0, c.width, c.height);
-    const ctx = { z: +z, x: +x, y: +y, k: parseFloat(strength) };
+    const ctx = { z: +z, x: +x, y: +y, k: parseFloat(strength), sea: await seaMask(+z, +x, +y, c.width, c.height, abort.signal) };
     if (mode === 'poster') poster(im, ctx);
     else if (mode === 'watercolour') watercolour(im, ctx);
     g.putImageData(im, 0, 0);
@@ -110,7 +144,7 @@ function classify(r, g, b) {
   if (sat < 0.1) return lum > 165 ? 7 : 6;                                   // grey: built-up / rock
   return 5;                                                                  // browns & golds: tussock
 }
-function poster(im, { k }) {
+function poster(im, { k, sea }) {
   const w = im.width, h = im.height, d = im.data;
   const f = blur(toFloat(im), w, h, 2);
   const cls = new Uint8Array(w * h);
@@ -126,7 +160,7 @@ function poster(im, { k }) {
       }
       let best = cls[yy * w + xx], bc = 0;
       for (let c = 0; c < counts.length; c++) if (counts[c] > bc) { bc = counts[c]; best = c; }
-      const o = PAL[KEYS[best]], i = (yy * w + xx) * 4, j = (yy * w + xx) * 3;
+      const o = sea && sea[yy * w + xx] ? PAL.water : PAL[KEYS[best]], i = (yy * w + xx) * 4, j = (yy * w + xx) * 3;
       // k blends from the photo (0) to fully flat (1).
       d[i] = o[0] * k + f[j] * (1 - k); d[i + 1] = o[1] * k + f[j + 1] * (1 - k); d[i + 2] = o[2] * k + f[j + 2] * (1 - k);
     }
@@ -136,7 +170,8 @@ function poster(im, { k }) {
 // ---- Watercolour ---------------------------------------------------------------------
 // Transparent pigment over paper: out = paper − (paper − pigment) × opacity.
 const PAPER_RGB = [246, 239, 225];
-function watercolour(im, { x, y, k }) {
+const SEA_WASH = [92, 150, 198];
+function watercolour(im, { x, y, k, sea }) {
   const w = im.width, h = im.height, d = im.data;
   const soft = blur(toFloat(im), w, h, 3);
   // Livelier colour, then flatten tones into a few washes (luminance steps, hue kept).
@@ -163,8 +198,10 @@ function watercolour(im, { x, y, k }) {
       const blotch = valueNoise(wx, wy, 56, 7) * 0.65 + valueNoise(wx, wy, 15, 3) * 0.35;
       const grain = hash(wx, wy, 11);
       const opacity = 0.42 + 0.3 * (blotch - 0.5) + 0.28 * edge;                // thin washes, darker rims
+      const isSea = sea && sea[yy * w + xx];
       for (let c = 0; c < 3; c++) {
-        let v = PAPER_RGB[c] - (PAPER_RGB[c] - washes[j + c]) * opacity;
+        const pig = isSea ? SEA_WASH[c] : washes[j + c];
+        let v = PAPER_RGB[c] - (PAPER_RGB[c] - pig) * (isSea ? opacity * 0.9 : opacity);
         v *= 0.975 + grain * 0.04;                                                // paper tooth
         d[i + c] = Math.max(0, Math.min(255, v * k + d[i + c] * (1 - k)));
       }

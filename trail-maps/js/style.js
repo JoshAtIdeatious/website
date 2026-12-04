@@ -115,6 +115,18 @@ function pointLayers(L, srcProps) {
 
 // ---- Roads (LINZ topographic vector tiles) -------------------------------------------
 const GRAVEL = ['in', ['coalesce', ['get', 'surface'], ''], ['literal', ['metalled', 'unmetalled']]];
+// Same classes from OpenStreetMap tags (used when a Roads layer's data is set to OSM).
+const OSM_UNPAVED = ['in', ['coalesce', ['get', 'surface'], ''], ['literal', ['unpaved', 'gravel', 'fine_gravel', 'compacted', 'dirt', 'ground', 'earth', 'pebblestone']]];
+const hw = list => ['in', ['coalesce', ['get', 'highway'], ''], ['literal', list]];
+export const OSM_ROAD_FILTERS = {
+  rail: ['==', ['get', 'railway'], 'rail'],
+  gravel: ['all', hw(['secondary', 'tertiary', 'unclassified', 'residential', 'living_street']), OSM_UNPAVED],
+  local: ['all', hw(['unclassified', 'residential', 'living_street']), ['!', OSM_UNPAVED]],
+  main: ['all', hw(['secondary', 'secondary_link', 'tertiary', 'tertiary_link']), ['!', OSM_UNPAVED]],
+  highway: hw(['motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'primary_link']),
+};
+export const OSM_ROADS_QUERY = '(way["highway"~"^(motorway|trunk|primary|secondary|tertiary)(_link)?$"]({{bbox}});way["highway"~"^(unclassified|residential|living_street)$"]({{bbox}});way["railway"="rail"]({{bbox}}););out tags geom;';
+
 export const ROAD_CLASSES = [
   { k: 'rail', label: 'Railway', filter: ['==', ['get', 'class'], 'rail'], w: 0.7 },
   { k: 'gravel', label: 'Gravel roads', filter: ['all', ['==', ['get', 'class'], 'secondary'], GRAVEL], w: 0.85 },
@@ -135,8 +147,9 @@ export function roadLook(s, c) {
 function roadLayers(L) {
   const s = L.style;
   const id = `u-${L.id}`;
-  const base = { source: 'linz', 'source-layer': 'transportation' };
-  const on = ROAD_CLASSES.filter(c => s.classes?.[c.k]);
+  const osm = L.source === 'osm';
+  const base = osm ? { source: `u-${L.id}` } : { source: 'linz', 'source-layer': 'transportation' };
+  const on = ROAD_CLASSES.filter(c => s.classes?.[c.k]).map(c => osm ? { ...c, filter: OSM_ROAD_FILTERS[c.k] } : c);
   const lines = [], labels = [];
   // All casings first, then fills, so junctions merge cleanly.
   for (const c of on) {
@@ -242,7 +255,8 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
   for (const L of visible) {
     let src;
     if (L.kind === 'roads') {
-      if (!sources.linz) continue;
+      if (L.source === 'osm') sources[`u-${L.id}`] = { type: 'geojson', data: L.data || EMPTY };
+      else if (!sources.linz) continue;
       const r = roadLayers(L);
       layers.push(...r.lines); pointLs.push(...r.labels);
       continue;
