@@ -1,3 +1,6 @@
+---
+published: false   # GitHub Pages: don't publish this README as a web page
+---
 # Trail Map Studio
 
 Make print-ready trail maps from aerial imagery plus trail data. It's a static page that runs entirely in the browser (MapLibre GL, no build step). Open `trail-maps/index.html` through any web server.
