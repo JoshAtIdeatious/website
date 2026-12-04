@@ -33,6 +33,10 @@ Style options: show everything / bike-friendly only / walkable only. Bike-friend
 
 When the data exists, new OSM and DOC layers default to **Pre-built NZ (instant)**. Any layer can be switched to **Live** to pull the latest edits for the current area from Overpass. The data branch carries its own ODbL notice.
 
+## Satellite by date (Copernicus Sentinel-2)
+
+On the Imagery tab, pick a season or date range and a cloud limit. The app registers a least-cloudy mosaic with Microsoft Planetary Computer (free, no key) and shows its tiles, with the latest LINZ aerial filling any gaps. The imagery is 10 m per pixel and appears from zoom 9 (about 1:600,000) in. It's good for seasonal looks like snow or autumn colour, and for big areas. Credit is added automatically: "Contains modified Copernicus Sentinel data [years]".
+
 ## Map looks (Imagery tab)
 
 - **Photo**: the imagery as photographed.

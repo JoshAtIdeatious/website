@@ -22,6 +22,13 @@ export const LICENCES = {
     credit: 'Track & hut data: Department of Conservation, CC BY 4.0',
     note: 'Commercial use allowed with attribution. Track info changes — check closures before printing.',
   },
+  copernicus: {
+    name: 'Copernicus Sentinel-2',
+    licence: 'Copernicus open licence',
+    url: 'https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice',
+    credit: 'Contains modified Copernicus Sentinel data',
+    note: 'Free, full and open, including commercial use. Required credit: “Contains modified Copernicus Sentinel data [year]” (added automatically with the image dates). Imagery served by Microsoft Planetary Computer.',
+  },
   eox: {
     name: 'Copernicus Sentinel-2 (EOX)',
     licence: 'CC BY 4.0',

@@ -207,7 +207,7 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
   const ts = 256 / Math.pow(2, tileScale);
   const img = state.imagery;
   const sources = {
-    base: baseSource(img.base, key, ts),
+    base: baseSource(img.base, key, ts, img),
   };
   const layers = [{ id: 'bg', type: 'background', paint: { 'background-color': '#e8e4da' } }];
 

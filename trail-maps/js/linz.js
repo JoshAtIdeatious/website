@@ -56,7 +56,32 @@ export const EXTERNAL = {
   'eox-s2-2016': { tiles: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', maxzoom: 15 },
 };
 
-export function baseSource(id, key, tileSize) {
+// ---- Copernicus Sentinel-2 by date (Microsoft Planetary Computer, no key) -------------
+// Register a date/cloud-filtered mosaic once, then fetch XYZ tiles. Tiles exist from
+// zoom 9 (empty below); the imagery is 10 m so detail stops growing past ~z14.
+export const PC = 'https://planetarycomputer.microsoft.com/api/data/v1';
+export async function registerS2({ from, to, cloud }) {
+  const body = {
+    collections: ['sentinel-2-l2a'], 'filter-lang': 'cql2-json',
+    filter: { op: 'and', args: [
+      { op: 'anyinteracts', args: [{ property: 'datetime' }, { interval: [`${from}T00:00:00Z`, `${to}T23:59:59Z`] }] },
+      { op: '<=', args: [{ property: 'eo:cloud_cover' }, cloud] },
+    ] },
+    sortby: [{ field: 'eo:cloud_cover', direction: 'asc' }],
+  };
+  const r = await fetch(`${PC}/mosaic/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`Sentinel-2 search failed (${r.status})`);
+  const j = await r.json();
+  if (!j.searchid && !j.id) throw new Error('Sentinel-2 search returned no id');
+  return j.searchid || j.id;
+}
+export const s2TileUrl = id => `${PC}/mosaic/${id}/tiles/WebMercatorQuad/{z}/{x}/{y}?collection=sentinel-2-l2a&assets=visual&nodata=0&format=png`;
+
+export function baseSource(id, key, tileSize, img) {
+  if (id === 's2') {
+    if (img?.s2?.searchid) return { type: 'raster', tiles: [s2TileUrl(img.s2.searchid)], tileSize, minzoom: 9, maxzoom: 14 };
+    id = 'aerial';
+  }
   const ext = EXTERNAL[id];
   return { type: 'raster', tiles: [ext ? ext.tiles : tileUrl(id, key)], tileSize, maxzoom: ext ? ext.maxzoom : 22 };
 }
@@ -125,7 +150,11 @@ export function loadCatalog() {
   return catalogPromise;
 }
 
-export function findBase(catalog, id) {
+export function findBase(catalog, id, img) {
+  if (id === 's2') {
+    const s = img?.s2 || {};
+    return { id, title: `Sentinel-2 satellite · ${s.label || 'by date'}`, category: 'Satellite Imagery', res: 10, licence: 'copernicus', s2: true, bbox: [-180, -85, 180, 85] };
+  }
   return FIXED_BASES.find(b => b.id === id) || (catalog || []).find(b => b.id === id) || { id, title: id, category: '', bbox: null };
 }
 

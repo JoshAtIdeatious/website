@@ -1,4 +1,4 @@
-import { getKey, setCustomKey, isCustomKey, loadCatalog, loadTopoStyle, FIXED_BASES, findBase, intersects, coverage, BASEMAPS } from './linz.js';
+import { getKey, setCustomKey, isCustomKey, loadCatalog, loadTopoStyle, FIXED_BASES, findBase, intersects, coverage, BASEMAPS, registerS2 } from './linz.js';
 import { PRESETS, LICENCES, GRADES, fetchOSM, fetchDOC, parseFile, bboxOf } from './sources.js';
 import { buildStyle, attachIcons, FONTS, DASHES, ROAD_CLASSES, PLACE_CATS, roadLook, OSM_ROADS_QUERY } from './style.js';
 import { checkData } from './data.js';
@@ -12,7 +12,7 @@ const STORE = 'tm.state.v1';
 
 const DEFAULTS = {
   view: { center: [168.6626, -45.0312], zoom: 12.5 },
-  imagery: { base: 'aerial', opacity: 1, brightness: 0, contrast: 0, saturation: 0, fillGaps: true },
+  imagery: { base: 'aerial', opacity: 1, brightness: 0, contrast: 0, saturation: 0, fillGaps: true, s2: { from: '', to: '', cloud: 20, label: '', searchid: null } },
   terrain: { hillshade: false, hillshadeStrength: 0.35, contours: false, contourColor: '#c8691a', contourOpacity: 0.7, labels: true },
   labelFont: 'Open Sans Bold',
   look: { mode: 'photo', strength: 1 },
@@ -237,7 +237,7 @@ function stepSets() {
 }
 
 function updateBaseCard() {
-  const b = findBase(catalog, state.imagery.base);
+  const b = findBase(catalog, state.imagery.base, state.imagery);
   $('#base-title').textContent = b.title;
   $('#base-meta').textContent = [b.category, b.res ? `${b.res} m/pixel` : '', b.year ? yearLabel(b) : ''].filter(Boolean).join(' · ');
   const steps = stepSets();
@@ -268,6 +268,59 @@ $('#year-chips').addEventListener('click', e => { const b = e.target.closest('.c
 $('#show-scanned').addEventListener('change', renderImageryList);
 $('#year-prev').addEventListener('click', () => step(-1));
 $('#year-next').addEventListener('click', () => step(1));
+
+// ---- Sentinel-2 by date ----------------------------------------------------------------
+const iso = d => d.toISOString().slice(0, 10);
+function s2Preset(kind) {
+  // Southern-hemisphere seasons; pick the most recent complete one.
+  const now = new Date(), y = now.getUTCFullYear(), m = now.getUTCMonth() + 1;
+  const season = (startM, endM, label) => {
+    // most recent year where the season has ended
+    let sy = y;
+    const endDate = yy => new Date(Date.UTC(endM < startM ? yy + 1 : yy, endM, 0));
+    while (endDate(sy) > now) sy--;
+    return { from: iso(new Date(Date.UTC(sy, startM - 1, 1))), to: iso(endDate(sy)), label: `${label} ${endM < startM ? `${sy}–${String(sy + 1).slice(2)}` : sy}` };
+  };
+  if (kind === 'winter') return season(6, 8, 'Winter');
+  if (kind === 'spring') return season(9, 11, 'Spring');
+  if (kind === 'summer') return season(12, 2, 'Summer');
+  if (kind === 'autumn') return season(3, 5, 'Autumn');
+  const from = new Date(now); from.setUTCMonth(from.getUTCMonth() - 3);
+  return { from: iso(from), to: iso(now), label: 'Last 3 months' };
+}
+function renderS2() {
+  const s = state.imagery.s2;
+  if (!s.from) Object.assign(s, s2Preset('winter'));
+  $('#s2-from').value = s.from; $('#s2-to').value = s.to;
+  $('#s2-cloud').value = s.cloud; $('#s2-cloud-v').textContent = `${s.cloud}%`;
+}
+async function showS2(label) {
+  const s = state.imagery.s2;
+  s.from = $('#s2-from').value; s.to = $('#s2-to').value; s.cloud = parseInt($('#s2-cloud').value, 10);
+  if (!s.from || !s.to || s.from > s.to) { toast('Pick a valid date range'); return; }
+  s.label = label || `${s.from} → ${s.to}`;
+  const st = $('#s2-status');
+  st.innerHTML = '<i class="spin"></i> Finding the clearest Sentinel-2 images…';
+  try {
+    s.searchid = await registerS2(s);
+    if (map.getZoom() < 9) map.easeTo({ zoom: 9.2 });
+    setBase('s2');
+    st.textContent = `Showing ${s.label}, ≤${s.cloud}% cloud. Least-cloudy scenes on top; small cloud patches can remain. Gaps show the latest aerial.`;
+  } catch (err) {
+    st.textContent = `Couldn’t load Sentinel-2: ${err.message}`;
+  }
+}
+$('#s2-presets').addEventListener('click', e => {
+  const b = e.target.closest('[data-s2]');
+  if (!b) return;
+  const p = s2Preset(b.dataset.s2);
+  $('#s2-from').value = p.from; $('#s2-to').value = p.to;
+  showS2(p.label);
+});
+$('#s2-cloud').addEventListener('input', e => { $('#s2-cloud-v').textContent = `${e.target.value}%`; });
+$('#s2-show').addEventListener('click', () => showS2());
+renderS2();
+if (state.imagery.base === 's2') showS2(state.imagery.s2.label);   // re-register on reload (ids are deterministic)
 
 loadCatalog().then(c => { catalog = c; renderImageryList(); refreshCredits(); })
   .catch(err => { $('#imagery-list').innerHTML = `<li class="muted small" style="padding:10px">Couldn’t load LINZ catalogue (${esc(err.message)}).</li>`; });
@@ -650,7 +703,7 @@ function updateSummary(g = printGeometry(map, state.print)) {
   const mb = (g.devW * g.devH * 4 / 1e6);
   const warn = g.devW * g.devH > 250e6 ? '<div class="warn">Too large for the browser — lower DPI or paper size.</div>'
     : mb > 400 ? '<div class="warn">Big render — may take a few minutes and lots of memory.</div>' : '';
-  const base = findBase(catalog, state.imagery.base);
+  const base = findBase(catalog, state.imagery.base, state.imagery);
   const ground = (g.scale * 25.4 / p.dpi / 1000);
   const imgNote = base.res && ground < base.res * 0.5 ? `<div class="warn">Imagery is ${base.res} m/px; at this scale you’re printing ${ground.toFixed(2)} m/px — expect softness. Try a smaller scale number or newer imagery.</div>` : '';
   $('#p-summary').innerHTML = `
@@ -739,6 +792,7 @@ function updateFinePreview() { $('#p-fine-preview').textContent = finePrintText(
 const providerCache = new Map();
 async function imageryProviders(id) {
   if (providerCache.has(id)) return providerCache.get(id);
+  if (id === 's2') return [];
   if (id.startsWith('eox')) return [];
   const p = fetch(`${BASEMAPS}/v1/tiles/${id}/WebMercatorQuad/attribution.json?api=${key}`)
     .then(r => r.ok ? r.json() : null)
@@ -757,16 +811,21 @@ async function imageryProviders(id) {
 function activeSources() {
   const s = new Set(['linz']);
   if (state.imagery.base.startsWith('eox')) s.add('eox');
+  if (state.imagery.base === 's2') s.add('copernicus');
   for (const L of state.layers) if (L.visible) s.add(L.source);
   return [...s];
 }
 
 async function buildCredits() {
-  const base = findBase(catalog, state.imagery.base);
+  const base = findBase(catalog, state.imagery.base, state.imagery);
   const providers = await imageryProviders(state.imagery.base);
   const parts = [];
   if (base.licence === 'eox') parts.push(LICENCES.eox.credit);
-  else {
+  else if (base.licence === 'copernicus') {
+    const s = state.imagery.s2, y1 = (s.from || '').slice(0, 4), y2 = (s.to || '').slice(0, 4);
+    parts.push(`Satellite imagery: contains modified Copernicus Sentinel data ${y1 === y2 ? y1 : `${y1}–${y2}`}, via Microsoft Planetary Computer`);
+    if (state.imagery.fillGaps) parts.push('Aerial imagery: Toitū Te Whenua LINZ, CC BY 4.0');
+  } else {
   const imgName = base.id === 'aerial' ? 'LINZ aerial imagery basemap' : base.title;
   parts.push(`Imagery: ${imgName}${providers.length ? ` (${providers.join(', ')})` : ''} – Toitū Te Whenua LINZ, CC BY 4.0`);
   }

@@ -68,6 +68,24 @@
       </div>
 
       <div class="group">
+        <h2>Satellite by date <span class="muted small" style="text-transform:none;letter-spacing:0">· Copernicus Sentinel-2</span></h2>
+        <div class="chips" id="s2-presets">
+          <button type="button" class="chip" data-s2="winter">Latest winter</button>
+          <button type="button" class="chip" data-s2="spring">Spring</button>
+          <button type="button" class="chip" data-s2="summer">Latest summer</button>
+          <button type="button" class="chip" data-s2="autumn">Autumn</button>
+          <button type="button" class="chip" data-s2="recent">Last 3 months</button>
+        </div>
+        <div class="grid2">
+          <label>From <input type="date" id="s2-from"></label>
+          <label>To <input type="date" id="s2-to"></label>
+        </div>
+        <label class="row">Max cloud <span class="split"><input type="range" id="s2-cloud" min="1" max="60" step="1"><span class="muted small" id="s2-cloud-v"></span></span></label>
+        <button type="button" class="btn small" id="s2-show">Show satellite for these dates</button>
+        <p class="muted small" id="s2-status">10 m per pixel. Great for seasons (snow, autumn colour) and big areas; trails themselves are too narrow to see. Shows from about 1:600,000 in.</p>
+      </div>
+
+      <div class="group">
         <div class="group__head">
           <h2>Imagery for this area</h2>
           <label class="check small"><input type="checkbox" id="show-scanned" checked> Historic scans</label>
