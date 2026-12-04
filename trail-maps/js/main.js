@@ -33,7 +33,7 @@ const DEFAULTS = {
     scaleMode: 'fit', scale: 25000, title: '', subtitle: '', titleFont: 'Barlow Condensed',
     showTitle: true, showLegend: true, showScale: true, showNorth: true, showAttribution: true, showCropMarks: false,
     credits: '', creditsEdited: false, format: 'png', worldFile: false, frame: true,
-    publisher: '', showFinePrint: true, safety: true,
+    publisher: '', showFinePrint: true, safety: true, creditsPlacement: 'strip',
   },
 };
 
@@ -480,7 +480,7 @@ $('#looks').addEventListener('click', e => {
   const b = e.target.closest('[data-look]');
   if (!b) return;
   state.look.mode = b.dataset.look;
-  renderImagery(); syncMap();
+  renderImagery(); syncMap(); refreshCredits();
 });
 let lookTimer;
 $('#look-strength').addEventListener('input', e => {
@@ -846,6 +846,7 @@ const printSetters = [
   bind('#p-show-crop', PR, 'showCropMarks', { check: true, after: save }),
   bind('#p-format', PR, 'format', { after: save }),
   bind('#p-publisher', PR, 'publisher', { after: updateFinePreview }),
+  bind('#p-credits-pos', PR, 'creditsPlacement', { after: save }),
   bind('#p-show-fine', PR, 'showFinePrint', { check: true, after: updateFinePreview }),
   bind('#p-safety', PR, 'safety', { check: true, after: updateFinePreview }),
   bind('#p-world', PR, 'worldFile', { check: true, after: save }),
@@ -934,7 +935,9 @@ async function buildCredits() {
   const base = findBase(catalog, state.imagery.base, state.imagery);
   const providers = await imageryProviders(state.imagery.base);
   const parts = [];
-  if (base.licence === 'eox') parts.push(LICENCES.eox.credit);
+  const illustrated = state.look.mode === 'illustrated';
+  if (illustrated) parts.push('Map data: Toitū Te Whenua LINZ topographic data, CC BY 4.0');
+  else if (base.licence === 'eox') parts.push(LICENCES.eox.credit);
   else if (base.licence === 'copernicus') {
     const s = state.imagery.s2, y1 = (s.from || '').slice(0, 4), y2 = (s.to || '').slice(0, 4);
     parts.push(`Satellite imagery: contains modified Copernicus Sentinel data ${y1 === y2 ? y1 : `${y1}–${y2}`}, via Microsoft Planetary Computer`);
@@ -944,7 +947,7 @@ async function buildCredits() {
   parts.push(`Imagery: ${imgName}${providers.length ? ` (${providers.join(', ')})` : ''} – Toitū Te Whenua LINZ, CC BY 4.0`);
   }
   const srcs = activeSources();
-  if (state.terrain.contours || state.terrain.labels || state.terrain.hillshade || state.layers.some(l => l.visible && l.source === 'linz')) parts.push('Topographic data: LINZ, CC BY 4.0');
+  if (!illustrated && (state.terrain.contours || state.terrain.labels || state.terrain.hillshade || state.layers.some(l => l.visible && l.source === 'linz'))) parts.push('Topographic data: LINZ, CC BY 4.0');
   if (srcs.includes('osm')) parts.push('© OpenStreetMap contributors (ODbL)');
   if (srcs.includes('doc')) parts.push('Department of Conservation, CC BY 4.0');
   for (const L of state.layers) if (L.visible && L.source === 'file' && L.attribution) parts.push(L.attribution);

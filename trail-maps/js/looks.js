@@ -130,6 +130,20 @@ const PAL = {
   pasture: [172, 202, 132], tussock: [228, 212, 166], rock: [196, 190, 182], built: [221, 212, 201],
 };
 const KEYS = Object.keys(PAL);
+
+// Colour keys for the printed legend.
+const hex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+export const LEGEND_KEYS = {
+  illustrated: [
+    ['Forest', '#8fb27e'], ['Grass & farmland', '#d9e4b4'], ['Tussock & open land', '#ece4cf'],
+    ['Scree, rock & shingle', '#d4cec6'], ['Permanent snow & ice', '#ffffff'], ['Wetland', '#c6dbbf'],
+    ['Water', '#a9cfe8'], ['Built-up', '#e3d9cc'],
+  ],
+  poster: [
+    ['Snow & ice', hex(PAL.snow)], ['Forest', hex(PAL.forest)], ['Scrub', hex(PAL.scrub)], ['Pasture', hex(PAL.pasture)],
+    ['Tussock & dry grass', hex(PAL.tussock)], ['Rock & scree', hex(PAL.rock)], ['Built-up', hex(PAL.built)], ['Water', hex(PAL.water)],
+  ],
+};
 function classify(r, g, b) {
   b = Math.min(b, (r + g) / 2 + 4);          // remove the blue cast of shadows (water comes from LINZ vectors)
   const max = Math.max(r, g, b), min = Math.min(r, g, b);

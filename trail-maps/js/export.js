@@ -1,6 +1,7 @@
 // Print geometry, high-resolution tiled rendering, map furniture and file encoding.
 import { buildStyle, attachIcons, DASHES, ROAD_CLASSES, roadLook } from './style.js';
 import { GRADES } from './sources.js';
+import { LEGEND_KEYS } from './looks.js';
 
 const EARTH = 40075016.686;          // equatorial circumference (m)
 const CSS_DPI = 96;
@@ -210,6 +211,19 @@ function paperGrain(ctx, w, h, unit) {
   ctx.restore();
 }
 
+// Same shapes as the map's point icons (style.js attachIcons), for the legend.
+function drawPointIcon(ctx, shape, cx, cy, S, fill, stroke) {
+  const x = cx - S / 2, y = cy - S / 2;
+  ctx.save(); ctx.lineJoin = 'round'; ctx.beginPath();
+  if (shape === 'peak') { ctx.moveTo(x + S * 0.5, y + S * 0.12); ctx.lineTo(x + S * 0.9, y + S * 0.84); ctx.lineTo(x + S * 0.1, y + S * 0.84); ctx.closePath(); }
+  else if (shape === 'hut') {
+    ctx.moveTo(x + S * 0.5, y + S * 0.1); ctx.lineTo(x + S * 0.9, y + S * 0.46); ctx.lineTo(x + S * 0.78, y + S * 0.46); ctx.lineTo(x + S * 0.78, y + S * 0.88);
+    ctx.lineTo(x + S * 0.22, y + S * 0.88); ctx.lineTo(x + S * 0.22, y + S * 0.46); ctx.lineTo(x + S * 0.1, y + S * 0.46); ctx.closePath();
+  } else ctx.arc(cx, cy, S * 0.38, 0, Math.PI * 2);
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = S * 0.12; ctx.stroke(); }
+  ctx.fillStyle = fill; ctx.fill(); ctx.restore();
+}
+
 function wrap(ctx, text, maxW) {
   const lines = [];
   let cur = '';
@@ -267,11 +281,11 @@ export async function drawFurniture(ctx, state, geo) {
   let bottom = Y + th - margin;
   const attrSize = unit * 1.25, fineSize = unit * 1.02;
   // Credits (+ fine print) block, bottom right. Laid out once, used for spacing and drawing.
-  const credit = (() => {
+  const creditsInLegend = p.creditsPlacement === 'legend' && p.showLegend;
+  const layoutCredit = maxW => {
     const text = p.showAttribution ? (p.credits || '') : '';
     const fine = p.finePrint || '';
     if (!text && !fine) return null;
-    const maxW = Math.min(tw - margin * 2 - unit * 2, mm(260));
     ctx.font = `500 ${attrSize}px "Barlow", sans-serif`;
     const cl = text ? wrap(ctx, text, maxW) : [];
     const cw = cl.map(l => ctx.measureText(l).width);
@@ -282,7 +296,16 @@ export async function drawFurniture(ctx, state, geo) {
     const w = Math.max(...cw, ...fw) + unit * 2;
     const h = cl.length * lh + fl.length * flh + (cl.length && fl.length ? unit * 0.4 : 0) + attrSize * 0.6;
     return { cl, fl, lh, flh, w, h };
-  })();
+  };
+  const drawCreditLines = (c, x, y) => {
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#333'; ctx.font = `500 ${attrSize}px "Barlow", sans-serif`;
+    for (const l of c.cl) { ctx.fillText(l, x, y + c.lh / 2); y += c.lh; }
+    if (c.cl.length && c.fl.length) y += unit * 0.4;
+    ctx.fillStyle = '#5a5a5a'; ctx.font = `400 ${fineSize}px "Barlow", sans-serif`;
+    for (const l of c.fl) { ctx.fillText(l, x, y + c.flh / 2); y += c.flh; }
+  };
+  const credit = creditsInLegend ? null : layoutCredit(Math.min(tw - margin * 2 - unit * 2, mm(260)));
   if (credit) bottom -= credit.h + unit;
 
   if (p.showScale) {
@@ -312,6 +335,7 @@ export async function drawFurniture(ctx, state, geo) {
 
   if (p.showLegend) {
     const items = [];
+    const look = state.look?.mode || 'photo';
     for (const L of state.layers.filter(l => l.visible)) {
       if (L.kind === 'roads') {
         const on = ROAD_CLASSES.slice().reverse().filter(c => L.style.classes?.[c.k]);
@@ -326,23 +350,39 @@ export async function drawFurniture(ctx, state, geo) {
       const bm = (L.source === 'osm' || L.source === 'file') && L.kind !== 'point' ? L.style.bike : 'none';
       if (bm && bm !== 'none' && L.style.show !== 'walk') items.push({ label: 'Bike-friendly', L, color: bm === 'side' ? L.style.color : L.style.bikeColor, stripe: bm === 'side', indent: true });
     }
-    if (items.length) {
+    if (state.terrain.contours) items.push({ label: 'Contours (20 m interval)', contour: state.terrain.contourColor });
+    const key = look === 'illustrated' ? LEGEND_KEYS.illustrated : look === 'poster' ? LEGEND_KEYS.poster : null;
+    if (key) { items.push({ head: 'Land cover' }); for (const [label, color] of key) items.push({ label, fill: color, indent: true }); }
+
+    const cr = creditsInLegend ? true : null;
+    if (items.length || cr) {
       const fs = unit * 1.8, row = fs * 1.75, sw = unit * 6, padX = unit * 1.6, padY = unit * 1.2;
       ctx.font = `600 ${fs}px "${body}", sans-serif`;
-      const maxW = Math.max(...items.map(i => ctx.measureText(i.head || i.label).width + (i.indent ? unit * 1.5 : 0)));
-      const bw = padX * 3 + sw + maxW, bh = padY * 2 + items.length * row;
+      const itemsW = items.length ? Math.max(...items.map(i => ctx.measureText(i.head || i.label).width + (i.indent ? unit * 1.5 : 0))) + padX + sw : 0;
+      // With credits inside, give the box a readable width for the small print.
+      const innerW = creditsInLegend ? Math.max(itemsW, Math.min(tw * 0.42, mm(110))) : itemsW;
+      const c = creditsInLegend ? layoutCredit(innerW) : null;
+      const bw = padX * 2 + innerW;
+      const bh = padY * 2 + items.length * row + (c ? c.h + (items.length ? unit : 0) : 0);
       const bx = X + margin, by = bottom - bh;
       ctx.fillStyle = panel; roundRect(ctx, bx, by, bw, bh, unit * 0.6); ctx.fill();
       items.forEach((it, i) => {
         const cy = by + padY + row * i + row / 2;
         ctx.textBaseline = 'middle';
         if (it.head) { ctx.fillStyle = ink; ctx.font = `700 ${fs}px "${body}", sans-serif`; ctx.fillText(it.head, bx + padX, cy); return; }
-        const s = it.L.style;
         const sx = bx + padX + (it.indent ? unit * 1.5 : 0);
-        const wpx = mm((s.width || 2) * MM_PER_IN / CSS_DPI);
         const px = v => mm(v * MM_PER_IN / CSS_DPI);
-        if (it.road) {
-          const r = it.road;
+        if (it.fill) {
+          ctx.fillStyle = it.fill; ctx.fillRect(sx, cy - fs * 0.45, sw, fs * 0.9);
+          ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = Math.max(1, unit * 0.08); ctx.strokeRect(sx, cy - fs * 0.45, sw, fs * 0.9);
+        } else if (it.contour) {
+          ctx.strokeStyle = it.contour; ctx.lineWidth = Math.max(1, px(0.8)); ctx.setLineDash([]);
+          for (const dy of [-fs * 0.3, 0, fs * 0.3]) {
+            ctx.beginPath(); ctx.moveTo(sx, cy + dy);
+            ctx.bezierCurveTo(sx + sw * 0.35, cy + dy - fs * 0.25, sx + sw * 0.65, cy + dy + fs * 0.25, sx + sw, cy + dy); ctx.stroke();
+          }
+        } else if (it.road) {
+          const s = it.L.style, r = it.road;
           ctx.lineCap = 'butt';
           if (r.casing) {
             ctx.setLineDash([]); ctx.strokeStyle = s.casingColor; ctx.lineWidth = px(r.width + s.casingWidth * 2);
@@ -353,15 +393,16 @@ export async function drawFurniture(ctx, state, geo) {
           ctx.beginPath(); ctx.moveTo(sx, cy); ctx.lineTo(sx + sw, cy); ctx.stroke();
           ctx.setLineDash([]);
         } else if (it.L.kind === 'point') {
-          const r = mm((s.size || 5) * MM_PER_IN / CSS_DPI) * (s.icon && s.icon !== 'circle' ? 0.9 : 1);
-          ctx.beginPath(); ctx.arc(sx + sw / 2, cy, r, 0, Math.PI * 2);
-          ctx.fillStyle = it.color; ctx.fill();
-          if (s.casing) { ctx.strokeStyle = s.casingColor; ctx.lineWidth = r * 0.3; ctx.stroke(); }
+          const s = it.L.style;
+          const size = Math.max(fs * 0.9, px((s.size || 5) * 2.2));
+          drawPointIcon(ctx, s.icon || 'circle', sx + sw / 2, cy, size, it.color, s.casing ? s.casingColor : null);
         } else {
+          const s = it.L.style;
+          const wpx = px(s.width || 2);
           ctx.lineCap = s.dash === 'dot' || s.dash === 'dashdot' ? 'round' : 'butt';
           if (s.casing) {
             ctx.setLineDash([]); ctx.strokeStyle = s.casingColor;
-            ctx.lineWidth = wpx + mm(s.casingWidth * 2 * MM_PER_IN / CSS_DPI);
+            ctx.lineWidth = wpx + px(s.casingWidth * 2);
             ctx.beginPath(); ctx.moveTo(sx, cy); ctx.lineTo(sx + sw, cy); ctx.stroke();
           }
           ctx.setLineDash((DASHES[s.dash] || []).map(v => Math.max(0.01, v) * wpx));
@@ -369,15 +410,20 @@ export async function drawFurniture(ctx, state, geo) {
           ctx.beginPath(); ctx.moveTo(sx, cy); ctx.lineTo(sx + sw, cy); ctx.stroke();
           ctx.setLineDash([]);
           if (it.stripe) {
-            const bw = mm(Math.max(1.2, s.width * 0.65) * MM_PER_IN / CSS_DPI);
-            const off = wpx / 2 + mm((s.casing ? s.casingWidth : 0.6) * MM_PER_IN / CSS_DPI) + bw / 2;
-            ctx.lineCap = 'round'; ctx.strokeStyle = s.bikeColor; ctx.lineWidth = bw;
+            const bw2 = px(Math.max(1.2, s.width * 0.65));
+            const off = wpx / 2 + px(s.casing ? s.casingWidth : 0.6) + bw2 / 2;
+            ctx.lineCap = 'round'; ctx.strokeStyle = s.bikeColor; ctx.lineWidth = bw2;
             ctx.beginPath(); ctx.moveTo(sx, cy + off); ctx.lineTo(sx + sw, cy + off); ctx.stroke();
           }
         }
-        ctx.fillStyle = ink; ctx.font = `600 ${fs}px "${body}", sans-serif`;
+        ctx.fillStyle = ink; ctx.font = `600 ${fs}px "${body}", sans-serif`; ctx.textBaseline = 'middle';
         ctx.fillText(it.label, sx + sw + padX, cy);
       });
+      if (c) {
+        const cyTop = by + padY + items.length * row + (items.length ? unit : 0);
+        if (items.length) { ctx.strokeStyle = 'rgba(0,0,0,0.15)'; ctx.lineWidth = Math.max(1, unit * 0.08); ctx.beginPath(); ctx.moveTo(bx + padX, cyTop - unit * 0.5); ctx.lineTo(bx + bw - padX, cyTop - unit * 0.5); ctx.stroke(); }
+        drawCreditLines(c, bx + padX, cyTop);
+      }
       bottom = by - unit;
     }
   }
@@ -396,16 +442,9 @@ export async function drawFurniture(ctx, state, geo) {
   }
 
   if (credit) {
-    const { cl, fl, lh, flh, w, h } = credit;
-    const bx = X + tw - margin - w, by = Y + th - margin - h;
-    ctx.fillStyle = panel; roundRect(ctx, bx, by, w, h, unit * 0.4); ctx.fill();
-    ctx.textBaseline = 'middle';
-    let y = by + attrSize * 0.3;
-    ctx.fillStyle = '#333'; ctx.font = `500 ${attrSize}px "Barlow", sans-serif`;
-    for (const l of cl) { ctx.fillText(l, bx + unit, y + lh / 2); y += lh; }
-    if (cl.length && fl.length) y += unit * 0.4;
-    ctx.fillStyle = '#5a5a5a'; ctx.font = `400 ${fineSize}px "Barlow", sans-serif`;
-    for (const l of fl) { ctx.fillText(l, bx + unit, y + flh / 2); y += flh; }
+    const bx = X + tw - margin - credit.w, by = Y + th - margin - credit.h;
+    ctx.fillStyle = panel; roundRect(ctx, bx, by, credit.w, credit.h, unit * 0.4); ctx.fill();
+    drawCreditLines(credit, bx + unit, by + attrSize * 0.3);
   }
 
   if (p.showCropMarks && geo.paper.bleed > 0) {
