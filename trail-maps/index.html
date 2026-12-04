@@ -45,63 +45,87 @@
 
     <section class="tab" id="tab-imagery">
       <div class="group">
-        <h2>Map look</h2>
+        <h2>Map type</h2>
+        <div class="kinds" id="kinds">
+          <button type="button" data-kind="aerial"><i class="lk lk-photo"></i><b>Aerial photo</b><span>Sharpest detail</span></button>
+          <button type="button" data-kind="satellite"><i class="lk lk-sat"></i><b>Satellite</b><span>Pick a season</span></button>
+          <button type="button" data-kind="topo"><i class="lk lk-topo"></i><b>Topo map</b><span>Classic NZ topo</span></button>
+          <button type="button" data-kind="illustrated"><i class="lk lk-ill"></i><b>Illustrated</b><span>Clean shapes</span></button>
+        </div>
+        <div class="showing"><b id="base-title"></b><span id="base-meta" class="muted small"></span></div>
+      </div>
+
+      <div class="group" id="panel-aerial">
+        <div class="group__head">
+          <h2>Year</h2>
+          <label class="check small"><input type="checkbox" id="show-scanned"> Include historic (B&amp;W)</label>
+        </div>
+        <div id="year-chips" class="chips years"></div>
+        <p class="muted small" id="year-note"></p>
+        <details class="more">
+          <summary>All imagery sets for this area</summary>
+          <ul id="imagery-list" class="imagery-list"><li class="muted small">Loading…</li></ul>
+        </details>
+      </div>
+
+      <div class="group" id="panel-satellite" hidden>
+        <div class="group__head">
+          <h2>Season</h2>
+          <div class="cycle">
+            <button type="button" class="btn ghost small" id="s2-prev" title="Older ( [ )">◀</button>
+            <span class="muted small" id="s2-pos"></span>
+            <button type="button" class="btn ghost small" id="s2-next" title="Newer ( ] )">▶</button>
+          </div>
+        </div>
+        <div class="s2-grid" id="s2-grid"></div>
+        <div class="chips" id="s2-presets" style="margin-top:8px">
+          <button type="button" class="chip" data-s2="recent">Last 3 months</button>
+          <button type="button" class="chip" data-s2="eox" title="A single cloud-free mosaic of the whole world (EOX, 2016)">Cloud-free 2016</button>
+        </div>
+        <details class="more">
+          <summary>Custom dates &amp; cloud limit</summary>
+          <div class="grid2">
+            <label>From <input type="date" id="s2-from"></label>
+            <label>To <input type="date" id="s2-to"></label>
+          </div>
+          <label class="row">Max cloud <span class="split"><input type="range" id="s2-cloud" min="1" max="60" step="1"><span class="muted small" id="s2-cloud-v"></span></span></label>
+          <button type="button" class="btn small" id="s2-show">Show these dates</button>
+        </details>
+        <p class="muted small" id="s2-status">Copernicus Sentinel-2, 10 m per pixel: great for seasons (snow, autumn colour) and big areas, but trails themselves are too narrow to see. Shows from about 1:600,000 in.</p>
+      </div>
+
+      <div class="group" id="panel-topo" hidden>
+        <h2>Detail</h2>
+        <div class="chips" id="topo-chips">
+          <button type="button" class="chip" data-topo="nz-topo50-new-zealand-mainland">Topo50 · detailed</button>
+          <button type="button" class="chip" data-topo="nz-topo250-new-zealand-mainland">Topo250 · overview</button>
+        </div>
+        <label class="check"><input type="checkbox" id="topo-grid"> Show map grid</label>
+        <p class="muted small">The official LINZ topographic maps, scanned. Best printed near their own scale (1:50,000 or 1:250,000).</p>
+      </div>
+
+      <div class="group" id="panel-illustrated" hidden>
+        <p class="muted small" style="margin:0">Forest, grass, scree, permanent snow &amp; ice, lakes and rivers drawn as clean shapes from LINZ topographic data, with hillshade. No photo, so it prints razor-sharp at any size.</p>
+      </div>
+
+      <div class="group" id="panel-style">
+        <h2>Style</h2>
         <div class="looks" id="looks">
-          <button type="button" data-look="photo"><i class="lk lk-photo"></i>Photo</button>
-          <button type="button" data-look="illustrated"><i class="lk lk-ill"></i>Illustrated</button>
+          <button type="button" data-look="photo"><i class="lk lk-photo"></i>Natural</button>
           <button type="button" data-look="poster"><i class="lk lk-poster"></i>Posterised</button>
           <button type="button" data-look="watercolour"><i class="lk lk-wc"></i>Watercolour</button>
         </div>
         <p class="muted small" id="look-hint"></p>
         <label class="row" id="look-strength-row">Strength <input type="range" id="look-strength" min="0.2" max="1" step="0.05"></label>
-      </div>
-
-      <div class="current-base">
-        <div class="eyebrow">Showing</div>
-        <div id="base-title" class="base-title">Latest aerial imagery</div>
-        <div id="base-meta" class="muted small"></div>
-        <div class="stepper">
-          <button class="btn ghost" id="year-prev" title="Older imagery ( [ )">◀ Older</button>
-          <span id="year-pos" class="muted small"></span>
-          <button class="btn ghost" id="year-next" title="Newer imagery ( ] )">Newer ▶</button>
-        </div>
-      </div>
-
-      <div class="group">
-        <h2>Satellite by date <span class="muted small" style="text-transform:none;letter-spacing:0">· Copernicus Sentinel-2</span></h2>
-        <div class="chips" id="s2-presets">
-          <button type="button" class="chip" data-s2="winter">Latest winter</button>
-          <button type="button" class="chip" data-s2="spring">Spring</button>
-          <button type="button" class="chip" data-s2="summer">Latest summer</button>
-          <button type="button" class="chip" data-s2="autumn">Autumn</button>
-          <button type="button" class="chip" data-s2="recent">Last 3 months</button>
-        </div>
-        <div class="grid2">
-          <label>From <input type="date" id="s2-from"></label>
-          <label>To <input type="date" id="s2-to"></label>
-        </div>
-        <label class="row">Max cloud <span class="split"><input type="range" id="s2-cloud" min="1" max="60" step="1"><span class="muted small" id="s2-cloud-v"></span></span></label>
-        <button type="button" class="btn small" id="s2-show">Show satellite for these dates</button>
-        <p class="muted small" id="s2-status">10 m per pixel. Great for seasons (snow, autumn colour) and big areas; trails themselves are too narrow to see. Shows from about 1:600,000 in.</p>
-      </div>
-
-      <div class="group">
-        <div class="group__head">
-          <h2>Imagery for this area</h2>
-          <label class="check small"><input type="checkbox" id="show-scanned" checked> Historic scans</label>
-        </div>
-        <div id="year-chips" class="chips"></div>
-        <ul id="imagery-list" class="imagery-list"><li class="muted small">Loading LINZ catalogue…</li></ul>
-      </div>
-
-      <div class="group">
-        <h2>Adjust imagery</h2>
-        <label class="row">Opacity <input type="range" id="img-opacity" min="0" max="1" step="0.05"></label>
-        <label class="row">Brightness <input type="range" id="img-brightness" min="-0.5" max="0.5" step="0.02"></label>
-        <label class="row">Contrast <input type="range" id="img-contrast" min="-0.6" max="0.6" step="0.02"></label>
-        <label class="row">Saturation <input type="range" id="img-saturation" min="-1" max="0.6" step="0.05"></label>
-        <label class="check"><input type="checkbox" id="img-fill"> Fill gaps with latest aerial</label>
-        <button class="btn ghost small" id="img-reset" type="button">Reset adjustments</button>
+        <details class="more">
+          <summary>Adjust colours</summary>
+          <label class="row">Opacity <input type="range" id="img-opacity" min="0" max="1" step="0.05"></label>
+          <label class="row">Brightness <input type="range" id="img-brightness" min="-0.5" max="0.5" step="0.02"></label>
+          <label class="row">Contrast <input type="range" id="img-contrast" min="-0.6" max="0.6" step="0.02"></label>
+          <label class="row">Saturation <input type="range" id="img-saturation" min="-1" max="0.6" step="0.05"></label>
+          <label class="check"><input type="checkbox" id="img-fill"> Fill gaps with latest aerial</label>
+          <button class="btn ghost small" id="img-reset" type="button">Reset</button>
+        </details>
       </div>
 
       <div class="group">

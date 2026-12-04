@@ -157,7 +157,7 @@ map.on('error', e => {
 map.on('move', updateFrame);
 let liveTimer;
 map.on('moveend', () => {
-  renderImageryList(); save();
+  renderImagery(); save();
   // Live layers follow the map: reload once the view goes beyond what they loaded.
   clearTimeout(liveTimer);
   liveTimer = setTimeout(() => {
@@ -189,8 +189,7 @@ document.querySelectorAll('.tabs [role=tab]').forEach(b => b.addEventListener('c
 }));
 
 // ---- Imagery -----------------------------------------------------------------------------
-
-let yearFilter = null;
+// The tab asks three questions: what kind of map, when, and in what style.
 
 function viewBbox() {
   const b = map.getBounds();
@@ -200,74 +199,141 @@ function viewBbox() {
 function setsInView() {
   if (!catalog) return [];
   const v = viewBbox();
-  const scanned = $('#show-scanned').checked;
   return catalog
     .filter(c => intersects(v, c.bbox))
-    .filter(c => scanned || c.category !== 'Scanned Aerial Imagery')
     .filter(c => c.category !== 'Topographic')
     .map(c => ({ ...c, cov: coverage(v, c.bbox) }))
     .filter(c => c.cov > 0.02);
 }
+const isAerialSet = c => c.category !== 'Satellite Imagery' && c.category !== 'Topographic';
 
 const yearLabel = c => c.year ? (c.yearEnd && c.yearEnd !== c.year ? `${c.year}–${String(c.yearEnd).slice(2)}` : `${c.year}`) : '—';
 
-function renderImageryList() {
-  const list = $('#imagery-list');
-  if (!catalog) return;
-  const sets = setsInView();
-  const years = [...new Set(sets.map(s => s.yearEnd || s.year).filter(Boolean))].sort((a, b) => b - a);
-  const decades = [...new Set(years.map(y => Math.floor(y / 10) * 10))];
-  $('#year-chips').innerHTML = ['All', ...decades.map(d => `${d}s`)].map(d =>
-    `<button type="button" class="chip" data-d="${d}" aria-pressed="${(yearFilter ?? 'All') === d}">${d}</button>`).join('');
-  const shown = sets.filter(s => !yearFilter || yearFilter === 'All' || `${Math.floor((s.yearEnd || s.year) / 10) * 10}s` === yearFilter);
-  const rows = [...FIXED_BASES.filter(f => !yearFilter || yearFilter === 'All'), ...shown];
-  list.innerHTML = rows.map(c => `
-    <li><button type="button" data-id="${c.id}" aria-current="${c.id === state.imagery.base}">
-      <span class="yr">${c.fixed ? c.short : yearLabel(c)}</span>
-      <span><span class="t">${esc(c.title)}</span>
-      <span class="m">${c.res ? `${c.res} m` : ''}${c.cov != null ? ` <span class="cov" title="${Math.round(c.cov * 100)}% of view"><i style="width:${Math.round(c.cov * 100)}%"></i></span>` : ''}
-      ${c.category && !c.fixed ? `<span class="tag">${esc(c.category.replace(' Aerial Photos', '').replace('Scanned Aerial Imagery', 'Historic scan'))}</span>` : ''}${c.draft ? '<span class="tag">Draft</span>' : ''}</span></span>
-    </button></li>`).join('') || '<li class="muted small" style="padding:10px">No imagery sets here — try zooming in over New Zealand.</li>';
-  updateBaseCard();
+function mapKind() {
+  const id = state.imagery.base;
+  if (state.look.mode === 'illustrated') return 'illustrated';
+  if (id === 's2' || id.startsWith('eox')) return 'satellite';
+  if (id.startsWith('nz-topo')) return 'topo';
+  const c = catalog?.find(x => x.id === id);
+  if (c?.category === 'Satellite Imagery') return 'satellite';
+  if (c?.category === 'Topographic') return 'topo';
+  return 'aerial';
 }
 
-function stepSets() {
-  // Chronological list of sets covering most of the view, for the Older/Newer buttons.
-  return setsInView().filter(s => s.cov > 0.5).sort((a, b) => (a.yearEnd || 0) - (b.yearEnd || 0) || (b.res || 9) - (a.res || 9));
+// One entry per year: the set that covers most of the view, then the sharpest.
+function yearOptions() {
+  const scanned = $('#show-scanned').checked;
+  const byYear = new Map();
+  for (const c of setsInView().filter(isAerialSet)) {
+    if (!scanned && c.category === 'Scanned Aerial Imagery') continue;
+    const y = c.yearEnd || c.year;
+    if (!y) continue;
+    const cur = byYear.get(y);
+    const score = x => (x.cov >= 0.6 ? 1 : 0) * 10 + x.cov - (x.res || 1) * 0.5 - (x.draft ? 2 : 0);
+    if (!cur || score(c) > score(cur)) byYear.set(y, c);
+  }
+  return [...byYear.entries()].sort((a, b) => b[0] - a[0]).map(([y, c]) => ({ y, c }));
 }
 
-function updateBaseCard() {
+function renderImagery() {
+  const kind = mapKind();
+  document.querySelectorAll('#kinds [data-kind]').forEach(b => b.setAttribute('aria-pressed', b.dataset.kind === kind));
+  for (const k of ['aerial', 'satellite', 'topo', 'illustrated']) $(`#panel-${k}`).hidden = k !== kind;
+  $('#panel-style').hidden = kind === 'topo' || kind === 'illustrated';
+
   const b = findBase(catalog, state.imagery.base, state.imagery);
-  $('#base-title').textContent = b.title;
-  $('#base-meta').textContent = [b.category, b.res ? `${b.res} m/pixel` : '', b.year ? yearLabel(b) : ''].filter(Boolean).join(' · ');
-  const steps = stepSets();
-  const i = steps.findIndex(s => s.id === state.imagery.base);
-  $('#year-pos').textContent = steps.length ? (i >= 0 ? `${i + 1} of ${steps.length} here` : `${steps.length} sets here`) : '';
-  $('#year-prev').disabled = !steps.length || i === 0;
-  $('#year-next').disabled = !steps.length || i === steps.length - 1;
+  const src = b.licence === 'copernicus' ? 'Copernicus Sentinel-2' : b.licence === 'eox' ? 'Sentinel-2 cloudless by EOX' : 'Toitū Te Whenua LINZ';
+  $('#base-title').textContent = kind === 'illustrated' ? 'Illustrated map' : b.id === 'aerial' ? 'Latest aerial photos (best available)' : b.title;
+  $('#base-meta').textContent = kind === 'illustrated' ? 'Source: LINZ topographic data' :
+    [b.res ? `${b.res} m per pixel` : '', `Source: ${src}`].filter(Boolean).join(' · ');
+
+  if (kind === 'aerial' && catalog) {
+    const opts = yearOptions();
+    const cur = state.imagery.base;
+    $('#year-chips').innerHTML = `<button type="button" class="chip" data-id="aerial" aria-pressed="${cur === 'aerial'}" title="LINZ's newest imagery everywhere, stitched together">Latest</button>` +
+      opts.map(({ y, c }) => `<button type="button" class="chip ${c.cov < 0.9 ? 'partial' : ''}" data-id="${c.id}" aria-pressed="${c.id === cur}"
+        title="${esc(c.title)} · ${c.res} m · covers ${Math.round(c.cov * 100)}% of view">${y}</button>`).join('');
+    const sel = opts.find(o => o.c.id === cur)?.c || catalog.find(x => x.id === cur);
+    $('#year-note').textContent = cur === 'aerial'
+      ? `${opts.length} years of photos for this area. Dashed years only cover part of the view (gaps are filled with the latest photos).`
+      : sel ? `${esc(sel.title)} · ${sel.res} m · ${sel.cov != null ? `covers ${Math.round(sel.cov * 100)}% of view` : ''}` : '';
+    renderImageryList();
+  }
+  if (kind === 'topo') {
+    const grid = !state.imagery.base.endsWith('-gridless');
+    $('#topo-grid').checked = grid;
+    document.querySelectorAll('#topo-chips [data-topo]').forEach(x => x.setAttribute('aria-pressed', state.imagery.base.startsWith(x.dataset.topo)));
+    document.querySelectorAll('#topo-chips .chip').forEach(x => x.classList.add('chip'));
+  }
+  if (kind === 'satellite') {
+    renderS2Grid();
+    document.querySelectorAll('#s2-presets [data-s2]').forEach(x => x.setAttribute('aria-pressed',
+      x.dataset.s2 === 'eox' ? state.imagery.base.startsWith('eox') : state.imagery.base === 's2' && state.imagery.s2.preset === x.dataset.s2));
+  }
+  renderLook();
+}
+
+// The detailed list (in "All imagery sets") for anyone who wants a specific survey.
+function renderImageryList() {
+  const sets = setsInView().filter(isAerialSet).filter(c => $('#show-scanned').checked || c.category !== 'Scanned Aerial Imagery')
+    .sort((a, b) => (b.yearEnd || 0) - (a.yearEnd || 0) || (a.res || 9) - (b.res || 9));
+  $('#imagery-list').innerHTML = sets.map(c => `
+    <li><button type="button" data-id="${c.id}" aria-current="${c.id === state.imagery.base}">
+      <span class="yr">${yearLabel(c)}</span>
+      <span><span class="t">${esc(c.title)}</span>
+      <span class="m">${c.res ? `${c.res} m` : ''} <span class="cov" title="${Math.round(c.cov * 100)}% of view"><i style="width:${Math.round(c.cov * 100)}%"></i></span>
+      ${c.draft ? '<span class="tag">Draft</span>' : ''}</span></span>
+    </button></li>`).join('') || '<li class="muted small" style="padding:10px">No aerial photo sets here. Try zooming in over New Zealand.</li>';
 }
 
 function setBase(id) {
   state.imagery.base = id;
+  if (state.look.mode === 'illustrated') state.look.mode = state.look.prevMode || 'photo';
   syncMap();
-  renderImageryList();
+  renderImagery();
   refreshCredits();
 }
 
-function step(dir) {
-  const steps = stepSets();
-  if (!steps.length) return;
-  let i = steps.findIndex(s => s.id === state.imagery.base);
-  i = i < 0 ? (dir < 0 ? steps.length - 1 : 0) : Math.max(0, Math.min(steps.length - 1, i + dir));
-  setBase(steps[i].id);
-  toast(steps[i].title, 1800);
+function setKind(kind) {
+  if (kind === 'illustrated') {
+    if (state.look.mode !== 'illustrated') state.look.prevMode = state.look.mode;
+    state.look.mode = 'illustrated';
+    syncMap(); renderImagery(); refreshCredits();
+    return;
+  }
+  if (state.look.mode === 'illustrated') state.look.mode = state.look.prevMode || 'photo';
+  if (kind === 'aerial') setBase(state.imagery.lastAerial || 'aerial');
+  else if (kind === 'topo') setBase('nz-topo50-new-zealand-mainland-gridless');
+  else if (kind === 'satellite') {
+    if (state.imagery.s2.searchid) setBase('s2');
+    else pickS2((s2Options().find(o => o.k === 'win' && !o.label.includes('so far')) || s2Options()[0]).key);
+  }
 }
 
-$('#imagery-list').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) setBase(b.dataset.id); });
-$('#year-chips').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { yearFilter = b.dataset.d; renderImageryList(); } });
-$('#show-scanned').addEventListener('change', renderImageryList);
-$('#year-prev').addEventListener('click', () => step(-1));
-$('#year-next').addEventListener('click', () => step(1));
+// Older/newer with [ and ] (aerial years for this area).
+function step(dir) {
+  if (mapKind() === 'satellite') { stepS2(dir); return; }
+  if (mapKind() !== 'aerial') return;
+  const ids = ['aerial', ...yearOptions().map(o => o.c.id)];   // newest → oldest
+  let i = ids.indexOf(state.imagery.base);
+  i = Math.max(0, Math.min(ids.length - 1, (i < 0 ? 0 : i) + (dir < 0 ? 1 : -1)));
+  setBase(ids[i]);
+}
+
+$('#kinds').addEventListener('click', e => { const b = e.target.closest('[data-kind]'); if (b) setKind(b.dataset.kind); });
+$('#year-chips').addEventListener('click', e => {
+  const b = e.target.closest('[data-id]');
+  if (!b) return;
+  state.imagery.lastAerial = b.dataset.id;
+  setBase(b.dataset.id);
+});
+$('#imagery-list').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) { state.imagery.lastAerial = b.dataset.id; setBase(b.dataset.id); } });
+$('#show-scanned').addEventListener('change', renderImagery);
+$('#topo-chips').addEventListener('click', e => {
+  const b = e.target.closest('[data-topo]');
+  if (b) setBase(b.dataset.topo + ($('#topo-grid').checked ? '' : '-gridless'));
+});
+$('#topo-grid').addEventListener('change', () => setBase(state.imagery.base.replace(/-gridless$/, '') + ($('#topo-grid').checked ? '' : '-gridless')));
 
 // ---- Sentinel-2 by date ----------------------------------------------------------------
 const iso = d => d.toISOString().slice(0, 10);
@@ -288,6 +354,51 @@ function s2Preset(kind) {
   const from = new Date(now); from.setUTCMonth(from.getUTCMonth() - 3);
   return { from: iso(from), to: iso(now), label: 'Last 3 months' };
 }
+// Every season back to 2018 (southern hemisphere), newest first, for the grid and ◀ ▶.
+const SEASONS = [['sum', 'Summer', 12, 2], ['aut', 'Autumn', 3, 5], ['win', 'Winter', 6, 8], ['spr', 'Spring', 9, 11]];
+function s2Options() {
+  const now = new Date(), out = [];
+  for (let y = now.getUTCFullYear(); y >= 2018; y--) {
+    for (const [k, name, sm, em] of SEASONS) {
+      const fromY = sm > em ? y - 1 : y;                         // summer starts in December of the year before
+      const from = new Date(Date.UTC(fromY, sm - 1, 1)), to = new Date(Date.UTC(y, em, 0));
+      if (from > now) continue;
+      const partial = to > now;
+      if (partial && now - from < 30 * 86400000) continue;      // under a month of imagery so far
+      out.push({ key: `${y}-${k}`, y, k, from: iso(from), to: iso(partial ? now : to),
+        label: `${name} ${k === 'sum' ? `${fromY}–${String(y).slice(2)}` : y}${partial ? ' (so far)' : ''}` });
+    }
+  }
+  return out.sort((a, b) => b.from.localeCompare(a.from));
+}
+function renderS2Grid() {
+  const opts = s2Options(), cur = state.imagery.base === 's2' ? state.imagery.s2.preset : null;
+  const years = [...new Set(opts.map(o => o.y))];
+  $('#s2-grid').innerHTML = '<span></span>' + SEASONS.map(([, n]) => `<span class="h">${n}</span>`).join('') +
+    years.map(y => `<span class="y">${y}</span>` + SEASONS.map(([k]) => {
+      const o = opts.find(x => x.key === `${y}-${k}`);
+      return o ? `<button type="button" class="ssn-${k}" data-s2key="${o.key}" aria-pressed="${cur === o.key}" title="${o.label}: ${o.from} to ${o.to}">${k === 'sum' ? `’${String(y - 1).slice(2)}–${String(y).slice(2)}` : y}</button>` : '<span></span>';
+    }).join('')).join('');
+  const i = opts.findIndex(o => o.key === cur);
+  $('#s2-pos').textContent = i >= 0 ? `${i + 1} / ${opts.length}` : `${opts.length} seasons`;
+}
+function pickS2(key) {
+  const o = s2Options().find(x => x.key === key);
+  if (!o) return;
+  state.imagery.s2.preset = key;
+  $('#s2-from').value = o.from; $('#s2-to').value = o.to;
+  showS2(o.label);
+}
+function stepS2(dir) {   // dir −1 = older
+  const opts = s2Options();
+  let i = opts.findIndex(o => o.key === state.imagery.s2.preset);
+  i = i < 0 ? 0 : Math.max(0, Math.min(opts.length - 1, i - dir));
+  pickS2(opts[i].key);
+}
+$('#s2-grid').addEventListener('click', e => { const b = e.target.closest('[data-s2key]'); if (b) pickS2(b.dataset.s2key); });
+$('#s2-prev').addEventListener('click', () => stepS2(-1));
+$('#s2-next').addEventListener('click', () => stepS2(1));
+
 function renderS2() {
   const s = state.imagery.s2;
   if (!s.from) Object.assign(s, s2Preset('winter'));
@@ -313,16 +424,18 @@ async function showS2(label) {
 $('#s2-presets').addEventListener('click', e => {
   const b = e.target.closest('[data-s2]');
   if (!b) return;
+  if (b.dataset.s2 === 'eox') { setBase('eox-s2-2016'); return; }
+  state.imagery.s2.preset = b.dataset.s2;
   const p = s2Preset(b.dataset.s2);
   $('#s2-from').value = p.from; $('#s2-to').value = p.to;
   showS2(p.label);
 });
 $('#s2-cloud').addEventListener('input', e => { $('#s2-cloud-v').textContent = `${e.target.value}%`; });
-$('#s2-show').addEventListener('click', () => showS2());
+$('#s2-show').addEventListener('click', () => { state.imagery.s2.preset = 'custom'; showS2(); });
 renderS2();
 if (state.imagery.base === 's2') showS2(state.imagery.s2.label);   // re-register on reload (ids are deterministic)
 
-loadCatalog().then(c => { catalog = c; renderImageryList(); refreshCredits(); })
+loadCatalog().then(c => { catalog = c; renderImagery(); refreshCredits(); })
   .catch(err => { $('#imagery-list').innerHTML = `<li class="muted small" style="padding:10px">Couldn’t load LINZ catalogue (${esc(err.message)}).</li>`; });
 
 // Sliders and toggles bound straight to state.
@@ -356,7 +469,7 @@ const LOOK_HINTS = {
   watercolour: 'Painted washes with pigment edges and paper grain; soft trails, ink labels, and a handwritten title on export.',
 };
 function renderLook() {
-  const m = state.look.mode;
+  const m = state.look.mode === 'illustrated' ? (state.look.prevMode || 'photo') : state.look.mode;
   document.querySelectorAll('#looks [data-look]').forEach(b => b.setAttribute('aria-pressed', b.dataset.look === m));
   $('#look-hint').textContent = LOOK_HINTS[m];
   $('#look-strength-row').hidden = m === 'photo' || m === 'illustrated';
@@ -366,7 +479,7 @@ $('#looks').addEventListener('click', e => {
   const b = e.target.closest('[data-look]');
   if (!b) return;
   state.look.mode = b.dataset.look;
-  renderLook(); syncMap();
+  renderImagery(); syncMap();
 });
 let lookTimer;
 $('#look-strength').addEventListener('input', e => {
@@ -945,10 +1058,10 @@ function loadState(s) {
   state = merge(clone(DEFAULTS), s);
   state.layers.forEach(l => { l.status = l.data ? 'ok' : 'empty'; l.error = null; });
   map.jumpTo({ center: state.view.center, zoom: state.view.zoom });
-  setters.forEach(x => x()); printSetters.forEach(x => x()); renderPlaceEditor(); renderLook();
+  setters.forEach(x => x()); printSetters.forEach(x => x()); renderPlaceEditor(); renderImagery();
   $('#place-editor').hidden = !state.terrain.labels;
   $('#p-credits').value = state.print.credits;
-  renderLayers(); syncMap(); renderImageryList(); printChanged(); refreshCredits();
+  renderLayers(); syncMap(); renderImagery(); printChanged(); refreshCredits();
 }
 
 // ---- Search (OSM Nominatim) -----------------------------------------------------------------------
@@ -1058,7 +1171,7 @@ checkData().then(meta => {
 
 $('#p-credits').value = state.print.credits;
 renderPlaceEditor();
-renderLook();
+renderImagery();
 $('#place-editor').hidden = !state.terrain.labels;
 renderLayers();
 updateFinePreview();
