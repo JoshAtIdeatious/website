@@ -71,9 +71,12 @@ let topo = null;
 
 // ---- Map ----------------------------------------------------------------------------
 
+// Remember exactly what the map was created with: syncMap diffs against this, so
+// state changes made before the map finishes loading are still applied.
+const initialStyle = buildStyle(state, { key });
 const map = new maplibregl.Map({
   container: 'map',
-  style: buildStyle(state, { key }),
+  style: initialStyle,
   center: state.view.center,
   zoom: state.view.zoom,
   maxZoom: 21,
@@ -133,7 +136,7 @@ function syncMap() {
 }
 
 map.on('load', () => {
-  const init = buildStyle(state, { key });
+  const init = initialStyle;
   for (const [id, src] of Object.entries(init.sources)) {
     applied.sources.set(id, JSON.stringify({ ...src, data: undefined }));
     applied.data.set(id, src.data);
@@ -148,7 +151,19 @@ map.on('error', e => {
   if (/401|403/.test(msg) || e?.error?.status === 403) toast('LINZ rejected the API key — check Settings.');
 });
 map.on('move', updateFrame);
-map.on('moveend', () => { renderImageryList(); save(); });
+let liveTimer;
+map.on('moveend', () => {
+  renderImageryList(); save();
+  // Live layers follow the map: reload once the view goes beyond what they loaded.
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => {
+    const need = fetchBbox();
+    for (const L of state.layers) {
+      if (!isLive(L) || !L.visible || L.status === 'loading' || !L.loadedBbox) continue;
+      if (!inside(need, L.loadedBbox)) loadLayer(L);
+    }
+  }, 700);
+});
 window.addEventListener('resize', updateFrame);
 
 // ---- Toast ------------------------------------------------------------------------------
@@ -363,10 +378,20 @@ function fetchBbox() {
 }
 
 const controllers = new Map();
+function padBbox(b, f) {
+  const dx = (b[2] - b[0]) * f, dy = (b[3] - b[1]) * f;
+  return [b[0] - dx, b[1] - dy, b[2] + dx, b[3] + dy];
+}
+const inside = (a, b) => a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
+
 async function loadLayer(L) {
-  const b = fetchBbox();
-  const area = (b[2] - b[0]) * (b[3] - b[1]);
-  if (area > 3) { L.status = 'error'; L.error = 'Area too big — zoom in to load'; renderLayers(); return; }
+  const need = fetchBbox();
+  if ((need[2] - need[0]) * (need[3] - need[1]) > 3) {
+    L.status = 'error'; L.error = 'Too zoomed out for live loading — zoom in, or use Pre-built data'; renderLayers(); return;
+  }
+  // Load a margin around the view so small pans don't trigger a reload.
+  let b = padBbox(need, 0.35);
+  if ((b[2] - b[0]) * (b[3] - b[1]) > 3) b = need;
   controllers.get(L.id)?.abort();
   const ctl = new AbortController();
   controllers.set(L.id, ctl);
@@ -461,6 +486,10 @@ function layerBody(L) {
       <label class="row">Size <input type="range" data-s="size" data-num min="2" max="16" step="0.5" value="${s.size}"></label>
       <div class="row">Outline <div class="split"><input type="checkbox" data-s="casing" ${s.casing ? 'checked' : ''}><input type="color" data-s="casingColor" value="${s.casingColor}"></div></div>`;
   }
+  if (L.kind === 'line' || L.kind === 'vector') {
+    const roads = state.layers.find(r => r.kind === 'roads');
+    h += `<label class="check"><input type="checkbox" data-roads ${roads?.visible ? 'checked' : ''}> Show roads underneath (LINZ, whole country)</label>`;
+  }
   if (L.kind === 'line' && (L.source === 'osm' || L.source === 'file')) {
     h += `<label class="row">Show <select data-s="show">${opt('all', s.show || 'all', 'Everything')}${opt('bike', s.show, 'Bike-friendly only')}${opt('walk', s.show, 'Walkable only')}</select></label>
       <div class="row">Bike-friendly <div class="split"><select data-s="bike">${opt('none', s.bike || 'none', 'No highlight')}${opt('side', s.bike, 'Stripe alongside')}${opt('color', s.bike, 'Recolour trail')}</select><input type="color" data-s="bikeColor" value="${s.bikeColor || '#ffd400'}"></div></div>
@@ -478,7 +507,7 @@ function layerBody(L) {
     h += `<label class="row">Data <select data-k="mode"><option value="tiles" ${L.mode === 'tiles' ? 'selected' : ''}>Pre-built NZ (instant, weekly)</option><option value="live" ${L.mode !== 'tiles' ? 'selected' : ''}>Live (latest edits, this area)</option></select></label>`;
   }
   const lic = LICENCES[L.source];
-  h += `<p class="layer__src">${esc(lic.name)} · ${esc(lic.licence)}${L.loadedBbox ? ' · loaded for previous view' : ''}</p><div class="split" style="margin-top:8px">`;
+  h += `<p class="layer__src">${esc(lic.name)} · ${esc(lic.licence)}${isLive(L) ? ' · live: reloads as you move the map' : ''}</p><div class="split" style="margin-top:8px">`;
   if (isLive(L)) h += `<button type="button" class="btn small" data-act="reload">Reload for this area</button>`;
   if (L.data && L.mode !== 'tiles') h += `<button type="button" class="btn ghost small" data-act="geojson" title="${L.source === 'osm' ? 'OSM data is ODbL: if you share or sell this file it must stay ODbL and credit OpenStreetMap contributors' : 'Keep the source credit with the data'}">Download GeoJSON</button>`;
   h += '</div>';
@@ -530,11 +559,17 @@ $('#layer-list').addEventListener('input', e => {
   const el = e.target;
   const L = layerOf(el);
   if (!L) return;
+  if (el.dataset.roads != null) {
+    const roads = state.layers.find(r => r.kind === 'roads');
+    if (roads) { roads.visible = el.checked; renderLayers(); syncMap(); refreshCredits(); }
+    else if (el.checked) addLayer('linz-roads');
+    return;
+  }
   if (el.dataset.k) {
     L[el.dataset.k] = el.value;
     if (el.dataset.k === 'name') el.closest('.layer').querySelector('.layer__name b').textContent = el.value;
     if (el.dataset.k === 'attribution') refreshCredits();
-    if (el.dataset.k === 'mode') { if (isLive(L) && !L.data) loadLayer(L); renderLayers(); syncMap(); return; }
+    if (el.dataset.k === 'mode') { L.modeChosen = true; if (isLive(L) && !L.data) loadLayer(L); renderLayers(); syncMap(); return; }
     save(); return;
   }
   if (el.dataset.c) { L.style.classes[el.dataset.c] = el.checked; el.closest('.layer').querySelector('.layer__sw').outerHTML = swatch(L); syncMap(); return; }
@@ -904,6 +939,16 @@ document.addEventListener('keydown', e => {
 
 checkData().then(meta => {
   dataMeta = meta;
+  if (meta) {
+    // Layers added before the pre-built data existed were live-only: upgrade them,
+    // unless the user deliberately picked Live.
+    for (const L of state.layers) {
+      if (PRESETS[L.preset]?.tiles && !PRESETS[L.preset].custom && L.mode !== 'tiles' && !L.modeChosen) {
+        L.mode = 'tiles'; L.data = null; L.status = 'ok'; L.error = null; L.loadedBbox = null;
+      }
+    }
+    syncMap();
+  }
   $('#data-status').innerHTML = meta
     ? `⚡ Pre-built NZ trail data from <b>${builtDate()}</b>: OSM and DOC layers show instantly everywhere. Switch a layer to <i>Live</i> in its settings for edits made since.`
     : 'Pre-built NZ trail data isn’t available yet, so layers load live for the area you’re viewing.';
