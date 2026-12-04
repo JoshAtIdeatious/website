@@ -2,6 +2,7 @@ import { getKey, setCustomKey, isCustomKey, loadCatalog, loadTopoStyle, FIXED_BA
 import { PRESETS, LICENCES, GRADES, fetchOSM, fetchDOC, parseFile, bboxOf } from './sources.js';
 import { buildStyle, attachIcons, FONTS, DASHES, ROAD_CLASSES, PLACE_CATS, roadLook } from './style.js';
 import { checkData } from './data.js';
+import { registerFx, LOOKS } from './looks.js';
 import { printGeometry, boundsOf, niceScale, renderPrint, encode, worldFile, download, paperSize } from './export.js';
 
 const $ = s => document.querySelector(s);
@@ -14,6 +15,7 @@ const DEFAULTS = {
   imagery: { base: 'aerial', opacity: 1, brightness: 0, contrast: 0, saturation: 0, fillGaps: true },
   terrain: { hillshade: false, hillshadeStrength: 0.35, contours: false, contourColor: '#c8691a', contourOpacity: 0.7, labels: true },
   labelFont: 'Open Sans Bold',
+  look: { mode: 'photo', strength: 1 },
   places: {
     halo: '#ffffff', haloWidth: 1.6,
     cats: {
@@ -73,6 +75,7 @@ let topo = null;
 
 // Remember exactly what the map was created with: syncMap diffs against this, so
 // state changes made before the map finishes loading are still applied.
+registerFx();
 const initialStyle = buildStyle(state, { key });
 const map = new maplibregl.Map({
   container: 'map',
@@ -291,6 +294,32 @@ const setters = [
   bind('#t-contour-opacity', TER, 'contourOpacity', { num: true }),
   bind('#t-labels', TER, 'labels', { check: true }),
 ];
+// ---- Map look --------------------------------------------------------------------------
+const LOOK_HINTS = {
+  photo: 'The imagery as photographed.',
+  illustrated: 'Clean vector land cover from LINZ: forest, grass, scree, permanent snow & ice, water. Razor-sharp at any print size. Imagery choice is ignored.',
+  poster: 'The chosen imagery simplified into flat map colours, so snow on the day it was photographed shows as white. Pick a winter image for snowy peaks.',
+  watercolour: 'Painted washes with pigment edges and paper grain; soft trails, ink labels, and a handwritten title on export.',
+};
+function renderLook() {
+  const m = state.look.mode;
+  document.querySelectorAll('#looks [data-look]').forEach(b => b.setAttribute('aria-pressed', b.dataset.look === m));
+  $('#look-hint').textContent = LOOK_HINTS[m];
+  $('#look-strength-row').hidden = m === 'photo' || m === 'illustrated';
+  $('#look-strength').value = state.look.strength;
+}
+$('#looks').addEventListener('click', e => {
+  const b = e.target.closest('[data-look]');
+  if (!b) return;
+  state.look.mode = b.dataset.look;
+  renderLook(); syncMap();
+});
+let lookTimer;
+$('#look-strength').addEventListener('input', e => {
+  state.look.strength = parseFloat(e.target.value);
+  clearTimeout(lookTimer); lookTimer = setTimeout(syncMap, 250);   // re-processes tiles, so debounce
+});
+
 // ---- Place labels -----------------------------------------------------------------------
 function renderPlaceEditor() {
   const P = state.places;
@@ -844,7 +873,7 @@ function loadState(s) {
   state = merge(clone(DEFAULTS), s);
   state.layers.forEach(l => { l.status = l.data ? 'ok' : 'empty'; l.error = null; });
   map.jumpTo({ center: state.view.center, zoom: state.view.zoom });
-  setters.forEach(x => x()); printSetters.forEach(x => x()); renderPlaceEditor();
+  setters.forEach(x => x()); printSetters.forEach(x => x()); renderPlaceEditor(); renderLook();
   $('#place-editor').hidden = !state.terrain.labels;
   $('#p-credits').value = state.print.credits;
   renderLayers(); syncMap(); renderImageryList(); printChanged(); refreshCredits();
@@ -957,6 +986,7 @@ checkData().then(meta => {
 
 $('#p-credits').value = state.print.credits;
 renderPlaceEditor();
+renderLook();
 $('#place-editor').hidden = !state.terrain.labels;
 renderLayers();
 updateFinePreview();

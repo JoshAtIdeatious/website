@@ -2,6 +2,7 @@
 import { GLYPHS, tileUrl, demUrl, topoVectorUrl, baseSource } from './linz.js';
 import { GRADES, PRESETS } from './sources.js';
 import { TILES_URL } from './data.js';
+import { applyLook } from './looks.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
@@ -207,19 +208,23 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
   });
 
   const t = state.terrain;
-  if (t.hillshade) {
+  const lookMode = state.look?.mode || 'photo';
+  // Flat-colour looks need relief to read as terrain, so they always get hillshade.
+  const shade = t.hillshade || lookMode === 'illustrated' || lookMode === 'poster';
+  const shadeStrength = t.hillshade ? t.hillshadeStrength : 0.35;
+  if (shade) {
     sources.dem = { type: 'raster-dem', tiles: [demUrl(key)], tileSize: ts, maxzoom: 18, encoding: 'mapbox' };
     layers.push({
       id: 'hillshade', type: 'hillshade', source: 'dem',
       paint: {
-        'hillshade-exaggeration': t.hillshadeStrength, 'hillshade-shadow-color': '#1d1a14',
+        'hillshade-exaggeration': shadeStrength, 'hillshade-shadow-color': '#1d1a14',
         'hillshade-highlight-color': 'rgba(255,255,255,0.25)', 'hillshade-accent-color': '#1d1a14',
         'hillshade-illumination-direction': 315,
       },
     });
   }
 
-  const needVector = t.contours || t.labels || state.layers.some(l => l.source === 'linz' && l.visible);
+  const needVector = t.contours || t.labels || lookMode !== 'photo' || state.layers.some(l => l.source === 'linz' && l.visible);
   if (needVector) sources.linz = { type: 'vector', url: topoVectorUrl(key) };
 
   if (t.contours && topo) {
@@ -267,7 +272,7 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
   if (t.labels && state.places) layers.push(...placeLabels(state.places));
   layers.push(...pointLs);
 
-  return { version: 8, glyphs: GLYPHS, sources, layers };
+  return applyLook({ version: 8, glyphs: GLYPHS, sources, layers }, state.look);
 }
 
 // ---- Icons -------------------------------------------------------------------------

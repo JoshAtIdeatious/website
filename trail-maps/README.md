@@ -33,6 +33,15 @@ Style options: show everything / bike-friendly only / walkable only. Bike-friend
 
 When the data exists, new OSM and DOC layers default to **Pre-built NZ (instant)**. Any layer can be switched to **Live** to pull the latest edits for the current area from Overpass. The data branch carries its own ODbL notice.
 
+## Map looks (Imagery tab)
+
+- **Photo**: the imagery as photographed.
+- **Illustrated**: LINZ vector land cover (forest, grass, scree, permanent snow and ice, water) plus hillshade. No photo, so it stays razor-sharp at any print size.
+- **Posterised**: the chosen imagery simplified into flat map colours, so the snow present on the photo date shows as white. Lakes and rivers come from LINZ vectors.
+- **Watercolour**: transparent washes over paper, pigment-darkened edges and world-anchored paper grain, so tiles join seamlessly. Trails get softened strokes, labels go to ink italics, and exports get a handwritten title and legend plus a paper texture.
+
+The raster effects run per tile in the browser through a custom `fx://` MapLibre protocol (`js/looks.js`), so the screen and the print match.
+
 ## Export
 
 - Paper A5–A0, Letter, Tabloid, DL or custom size. 150–600 dpi, bleed and crop marks.

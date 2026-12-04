@@ -190,6 +190,26 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
+// Subtle watercolour-paper tooth over the whole sheet (multiply, tiled noise).
+function paperGrain(ctx, w, h, unit) {
+  const S = 256, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d'), im = g.createImageData(S, S);
+  for (let i = 0; i < im.data.length; i += 4) {
+    const v = 236 + Math.floor(Math.random() * 20);
+    im.data[i] = v; im.data[i + 1] = v - 2; im.data[i + 2] = v - 6; im.data[i + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  ctx.save();
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.globalAlpha = 0.55;
+  const pat = ctx.createPattern(c, 'repeat');
+  const sc = Math.max(1, unit / 12);
+  pat.setTransform(new DOMMatrix().scale(sc, sc));
+  ctx.fillStyle = pat; ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+}
+
 function wrap(ctx, text, maxW) {
   const lines = [];
   let cur = '';
@@ -215,17 +235,20 @@ export async function drawFurniture(ctx, state, geo) {
   const short = Math.min(geo.paper.w, geo.paper.h);
   const margin = mm(Math.max(6, short * 0.03));
   const unit = mm(short / 100);                     // 1% of the short side, in px
-  const titleFont = p.titleFont || 'Barlow Condensed';
-  try { await document.fonts.load(`700 40px "${titleFont}"`); await document.fonts.load(`500 20px "Barlow"`); } catch { /* fallback fonts */ }
+  const wc = state.look?.mode === 'watercolour';
+  const titleFont = wc ? 'Caveat' : (p.titleFont || 'Barlow Condensed');
+  const body = wc ? 'Caveat' : 'Barlow';
+  if (wc) paperGrain(ctx, ctx.canvas.width, ctx.canvas.height, unit);
+  try { await document.fonts.load(`700 40px "${titleFont}"`); await document.fonts.load(`500 20px "${body}"`); await document.fonts.load(`500 20px "Barlow"`); } catch { /* fallback fonts */ }
   const X = bleed, Y = bleed;
-  const ink = '#1b1b1b';
-  const panel = 'rgba(255,255,255,0.9)';
+  const ink = wc ? '#3d3428' : '#1b1b1b';
+  const panel = wc ? 'rgba(244,236,220,0.9)' : 'rgba(255,255,255,0.9)';
 
   if (p.showTitle && p.title) {
     const ts = unit * 6, ss = unit * 2.6;
     ctx.font = `700 ${ts}px "${titleFont}", sans-serif`;
     const tW = ctx.measureText(p.title).width;
-    ctx.font = `500 ${ss}px "Barlow", sans-serif`;
+    ctx.font = `500 ${ss}px "${body}", sans-serif`;
     const sW = p.subtitle ? ctx.measureText(p.subtitle).width : 0;
     const padX = unit * 2.4, padY = unit * 1.8;
     const bw = Math.max(tW, sW) + padX * 2;
@@ -235,7 +258,7 @@ export async function drawFurniture(ctx, state, geo) {
     ctx.font = `700 ${ts}px "${titleFont}", sans-serif`;
     ctx.fillText(p.title, X + margin + padX, Y + margin + padY);
     if (p.subtitle) {
-      ctx.font = `500 ${ss}px "Barlow", sans-serif`; ctx.fillStyle = '#444';
+      ctx.font = `500 ${ss}px "${body}", sans-serif`; ctx.fillStyle = '#444';
       ctx.fillText(p.subtitle, X + margin + padX, Y + margin + padY + ts * 1.08);
     }
   }
@@ -279,10 +302,10 @@ export async function drawFurniture(ctx, state, geo) {
     }
     ctx.strokeStyle = ink; ctx.lineWidth = Math.max(1, unit * 0.12);
     ctx.strokeRect(bx + padX, by + fs * 1.6, px, barH);
-    ctx.fillStyle = ink; ctx.font = `600 ${fs}px "Barlow", sans-serif`; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = ink; ctx.font = `600 ${fs}px "${body}", sans-serif`; ctx.textBaseline = 'alphabetic';
     ctx.fillText('0', bx + padX - fs * 0.25, by + fs * 1.3);
     ctx.fillText(label, bx + padX + px - fs * 0.3, by + fs * 1.3);
-    ctx.font = `500 ${fs * 0.85}px "Barlow", sans-serif`; ctx.fillStyle = '#444';
+    ctx.font = `500 ${fs * 0.85}px "${body}", sans-serif`; ctx.fillStyle = '#444';
     ctx.fillText(`Scale 1:${Math.round(geo.scale).toLocaleString('en-NZ')}`, bx + padX, by + fs * 1.6 + barH + fs * 1.15);
     bottom = by - unit;
   }
@@ -305,7 +328,7 @@ export async function drawFurniture(ctx, state, geo) {
     }
     if (items.length) {
       const fs = unit * 1.8, row = fs * 1.75, sw = unit * 6, padX = unit * 1.6, padY = unit * 1.2;
-      ctx.font = `600 ${fs}px "Barlow", sans-serif`;
+      ctx.font = `600 ${fs}px "${body}", sans-serif`;
       const maxW = Math.max(...items.map(i => ctx.measureText(i.head || i.label).width + (i.indent ? unit * 1.5 : 0)));
       const bw = padX * 3 + sw + maxW, bh = padY * 2 + items.length * row;
       const bx = X + margin, by = bottom - bh;
@@ -313,7 +336,7 @@ export async function drawFurniture(ctx, state, geo) {
       items.forEach((it, i) => {
         const cy = by + padY + row * i + row / 2;
         ctx.textBaseline = 'middle';
-        if (it.head) { ctx.fillStyle = ink; ctx.font = `700 ${fs}px "Barlow", sans-serif`; ctx.fillText(it.head, bx + padX, cy); return; }
+        if (it.head) { ctx.fillStyle = ink; ctx.font = `700 ${fs}px "${body}", sans-serif`; ctx.fillText(it.head, bx + padX, cy); return; }
         const s = it.L.style;
         const sx = bx + padX + (it.indent ? unit * 1.5 : 0);
         const wpx = mm((s.width || 2) * MM_PER_IN / CSS_DPI);
@@ -352,7 +375,7 @@ export async function drawFurniture(ctx, state, geo) {
             ctx.beginPath(); ctx.moveTo(sx, cy + off); ctx.lineTo(sx + sw, cy + off); ctx.stroke();
           }
         }
-        ctx.fillStyle = ink; ctx.font = `600 ${fs}px "Barlow", sans-serif`;
+        ctx.fillStyle = ink; ctx.font = `600 ${fs}px "${body}", sans-serif`;
         ctx.fillText(it.label, sx + sw + padX, cy);
       });
       bottom = by - unit;
@@ -368,7 +391,7 @@ export async function drawFurniture(ctx, state, geo) {
     ctx.beginPath(); ctx.moveTo(cx, top); ctx.lineTo(cx + s * 0.32, base); ctx.lineTo(cx, base - s * 0.25); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = ink; ctx.lineWidth = unit * 0.15;
     ctx.beginPath(); ctx.moveTo(cx, top); ctx.lineTo(cx - s * 0.32, base); ctx.lineTo(cx, base - s * 0.25); ctx.closePath(); ctx.stroke();
-    ctx.font = `700 ${s * 0.42}px "Barlow", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.font = `700 ${s * 0.42}px "${body}", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillText('N', cx, ny + s * 0.08); ctx.textAlign = 'left';
   }
 
