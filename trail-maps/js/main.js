@@ -1,7 +1,7 @@
 import { getKey, setCustomKey, isCustomKey, loadCatalog, loadTopoStyle, FIXED_BASES, findBase, intersects, coverage, BASEMAPS, registerS2 } from './linz.js';
 import { PRESETS, LICENCES, GRADES, fetchOSM, fetchDOC, parseFile, bboxOf } from './sources.js';
 import { buildStyle, attachIcons, FONTS, DASHES, ROAD_CLASSES, PLACE_CATS, roadLook, OSM_ROADS_QUERY } from './style.js';
-import { checkData } from './data.js';
+import { checkData, register as registerPmtiles } from './data.js';
 import { registerFx, setFxKey, LOOKS } from './looks.js';
 import { printGeometry, boundsOf, niceScale, renderPrint, encode, worldFile, download, paperSize } from './export.js';
 
@@ -77,6 +77,7 @@ let topo = null;
 // state changes made before the map finishes loading are still applied.
 registerFx();
 setFxKey(key);
+registerPmtiles();
 const initialStyle = buildStyle(state, { key });
 const map = new maplibregl.Map({
   container: 'map',

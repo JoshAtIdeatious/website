@@ -53,6 +53,10 @@ The raster effects run per tile in the browser through a custom `fx://` MapLibre
 - PNG (DPI embedded), JPEG, or PDF at the exact page size. Optional world file (EPSG:3857) to take the image back into QGIS.
 - Renders in a single GPU pass up to 8192 px a side, so the result is seamless. Bigger sheets render in overlapping equal-sized parts with deterministic label placement, so nothing is cut at the joins.
 
+## Deploying
+
+Run `python3 trail-maps/tools/stamp-version.py` before committing changes. It versions every JS and CSS URL (with an import map), so browsers never mix cached old files with new ones.
+
 ## LINZ API key
 
 On first load the app makes a temporary developer key, the same way basemaps.linz.govt.nz does. For a site you sell from, request a free permanent key from LINZ and paste it into Settings.

@@ -3,7 +3,8 @@ export const DATA_BASE = 'https://raw.githubusercontent.com/JoshAtIdeatious/webs
 export const TILES_URL = `pmtiles://${DATA_BASE}/nz-trails.pmtiles`;
 
 let registered = false;
-function register() {
+// Must run before the map is created: saved layers may use pmtiles:// straight away.
+export function register() {
   if (registered || !window.pmtiles) return;
   maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile);
   registered = true;
