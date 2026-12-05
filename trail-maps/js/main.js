@@ -1,6 +1,6 @@
 import { getKey, setCustomKey, isCustomKey, loadCatalog, loadTopoStyle, FIXED_BASES, findBase, intersects, coverage, BASEMAPS, registerS2 } from './linz.js';
 import { PRESETS, LICENCES, GRADES, fetchOSM, fetchDOC, parseFile, bboxOf } from './sources.js';
-import { buildStyle, attachIcons, FONTS, DASHES, ROAD_CLASSES, PLACE_CATS, roadLook, OSM_ROADS_QUERY } from './style.js';
+import { buildStyle, attachIcons, FONTS, DASHES, ROAD_CLASSES, PLACE_CATS, roadLook, OSM_ROADS_QUERY, bikeStripe } from './style.js';
 import { checkData, register as registerPmtiles } from './data.js';
 import { registerFx, setFxKey, LOOKS } from './looks.js';
 import { printGeometry, boundsOf, niceScale, renderPrint, encode, worldFile, download, paperSize } from './export.js';
@@ -646,7 +646,8 @@ function swatch(L) {
   const w = Math.min(6, s.width + 1);
   const da = dash ? `stroke-dasharray="${dash.map(v => Math.max(v, 0.3) * w).join(' ')}"` : '';
   const lines = col.map((c, i) => `<line x1="${i * 26 / col.length}" y1="7" x2="${(i + 1) * 26 / col.length}" y2="7" stroke="${c}" stroke-width="${w}" ${da} stroke-linecap="${dash && s.dash.includes('dot') ? 'round' : 'butt'}"/>`).join('');
-  const stripe = (L.source === 'osm' || L.source === 'file') && s.bike === 'side' ? `<line x1="0" y1="${Math.min(13, 7 + w / 2 + 2.2)}" x2="26" y2="${Math.min(13, 7 + w / 2 + 2.2)}" stroke="${s.bikeColor}" stroke-width="2"/>` : '';
+  const bs = bikeStripe(s), k = w / s.width, sy = Math.min(13, 7 + bs.off * k);
+  const stripe = (L.source === 'osm' || L.source === 'file') && s.bike === 'side' ? `<line x1="0" y1="${sy}" x2="26" y2="${sy}" stroke="${s.bikeColor}" stroke-width="${Math.max(0.6, Math.min(4, bs.bw * k))}"/>` : '';
   return `<svg class="layer__sw" viewBox="0 0 26 14" style="background:#8a8f7a">${s.casing ? `<line x1="0" y1="7" x2="26" y2="7" stroke="${s.casingColor}" stroke-width="${w + 3}"/>` : ''}${lines}${stripe}</svg>`;
 }
 
@@ -700,6 +701,7 @@ function layerBody(L) {
   if (L.kind === 'line' && (L.source === 'osm' || L.source === 'file')) {
     h += `<label class="row">Show <select data-s="show">${opt('all', s.show || 'all', 'Everything')}${opt('bike', s.show, 'Bike-friendly only')}${opt('walk', s.show, 'Walkable only')}</select></label>
       <div class="row">Bike-friendly <div class="split"><select data-s="bike">${opt('none', s.bike || 'none', 'No highlight')}${opt('side', s.bike, 'Stripe alongside')}${opt('color', s.bike, 'Recolour trail')}</select><input type="color" data-s="bikeColor" value="${s.bikeColor || '#ffd400'}"></div></div>
+      ${s.bike === 'side' ? `<label class="row">Stripe width <span class="split"><input type="range" data-s="bikeWidth" data-num min="0.3" max="6" step="0.1" value="${bikeStripe(s).bw}"><span class="muted small" data-mm>${mm(bikeStripe(s).bw)} mm</span></span></label>` : ''}
       ${p.combined ? `<label class="check"><input type="checkbox" data-s="hideRoads" ${s.hideRoads ? 'checked' : ''}> Hide road sections of cycle routes</label>` : ''}`;
   }
   h += `<label class="row">Opacity <input type="range" data-s="opacity" data-num min="0.1" max="1" step="0.05" value="${s.opacity}"></label>
@@ -789,7 +791,9 @@ $('#layer-list').addEventListener('input', e => {
   const k = el.dataset.s;
   if (!k) return;
   L.style[k] = el.type === 'checkbox' ? el.checked : el.dataset.num != null ? parseFloat(el.value) : el.value;
-  if (k === 'width') el.parentElement.querySelector('[data-mm]').textContent = `${(L.style.width * 25.4 / 96).toFixed(2)} mm`;
+  const mmLabel = el.parentElement.querySelector('[data-mm]');
+  if (mmLabel && el.dataset.num != null) mmLabel.textContent = `${(L.style[k] * 25.4 / 96).toFixed(2)} mm`;
+  if (k === 'bike') { renderLayers(); syncMap(); return; }      // show or hide the stripe width slider
   el.closest('.layer').querySelector('.layer__sw').outerHTML = swatch(L);
   syncMap();
 });

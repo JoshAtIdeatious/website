@@ -1,5 +1,5 @@
 // Print geometry, high-resolution tiled rendering, map furniture and file encoding.
-import { buildStyle, attachIcons, DASHES, ROAD_CLASSES, roadLook, effectiveLook } from './style.js';
+import { buildStyle, attachIcons, DASHES, ROAD_CLASSES, roadLook, effectiveLook, bikeStripe } from './style.js';
 import { GRADES } from './sources.js';
 import { LEGEND_KEYS } from './looks.js';
 
@@ -425,9 +425,10 @@ export async function drawFurniture(ctx, state, geo) {
           ctx.beginPath(); ctx.moveTo(sx, cy); ctx.lineTo(sx + sw, cy); ctx.stroke();
           ctx.setLineDash([]);
           if (it.stripe) {
-            const bw2 = px(Math.max(1.2, s.width * 0.65));
-            const off = wpx / 2 + px(s.casing ? s.casingWidth : 0.6) + bw2 / 2;
-            ctx.lineCap = 'round'; ctx.strokeStyle = s.bikeColor; ctx.lineWidth = bw2;
+            const st = bikeStripe(s), bw2 = px(st.bw), off = px(st.off);
+            ctx.lineCap = 'round';
+            if (st.halo) { ctx.strokeStyle = s.casingColor; ctx.lineWidth = bw2 + px(st.halo * 2); ctx.beginPath(); ctx.moveTo(sx, cy + off); ctx.lineTo(sx + sw, cy + off); ctx.stroke(); }
+            ctx.strokeStyle = s.bikeColor; ctx.lineWidth = bw2;
             ctx.beginPath(); ctx.moveTo(sx, cy + off); ctx.lineTo(sx + sw, cy + off); ctx.stroke();
           }
         }

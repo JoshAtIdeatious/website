@@ -23,6 +23,14 @@ function gradeColor(fallback) {
   return m;
 }
 
+// Bike-friendly stripe geometry, shared by the map, the legend and the layer swatch.
+// Width is set by the user (default ~⅔ of the trail); gap and halo scale with it.
+export function bikeStripe(s) {
+  const bw = s.bikeWidth ?? Math.round(s.width * 0.65 * 10) / 10;
+  const gap = s.casing ? Math.min(s.casingWidth, Math.max(0.3, bw * 0.6)) : Math.max(0.2, bw * 0.3);
+  return { bw, off: s.width / 2 + gap + bw / 2, halo: s.casing ? Math.max(0.3, bw * 0.5) : 0 };
+}
+
 function lineLayers(L, srcProps) {
   const s = L.style;
   const id = `u-${L.id}`;
@@ -51,12 +59,11 @@ function lineLayers(L, srcProps) {
   out.push({ id: `${id}-line`, type: 'line', ...base, layout: { 'line-cap': round ? 'round' : 'butt', 'line-join': 'round' }, paint });
   if (bikeMode === 'side') {
     // A parallel stripe beside bike-friendly trails (sits just outside the halo).
-    const bw = Math.max(1.2, s.width * 0.65);
-    const off = s.width / 2 + (s.casing ? s.casingWidth : 0.6) + bw / 2;
+    const { bw, off, halo } = bikeStripe(s);
     const bf = ['all', ...(filter ? [filter] : []), ['==', ['get', '_bike'], true]];
     if (s.casing) {
       out.push({ id: `${id}-bike-casing`, type: 'line', ...base, filter: bf, layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': s.casingColor, 'line-width': bw + 1.6, 'line-offset': off, 'line-opacity': s.opacity * 0.9 } });
+        paint: { 'line-color': s.casingColor, 'line-width': bw + halo * 2, 'line-offset': off, 'line-opacity': s.opacity * 0.9 } });
     }
     out.push({ id: `${id}-bike`, type: 'line', ...base, filter: bf, layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': s.bikeColor, 'line-width': bw, 'line-offset': off, 'line-opacity': s.opacity } });
