@@ -1,6 +1,7 @@
 // Pre-built NZ trail tiles (see .github/workflows/trail-data.yml).
 export const DATA_BASE = 'https://raw.githubusercontent.com/JoshAtIdeatious/website/trail-data';
 export const TILES_URL = `pmtiles://${DATA_BASE}/nz-trails.pmtiles`;
+export const ROADS_URL = `pmtiles://${DATA_BASE}/nz-roads.pmtiles`;
 
 let registered = false;
 // Must run before the map is created: saved layers may use pmtiles:// straight away.

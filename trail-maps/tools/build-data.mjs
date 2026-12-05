@@ -38,7 +38,18 @@ console.log(`route relations: ${routesOf.size} member ways`);
 
 // ---- 2. Ways and nodes -> classified features ----
 const out = name => { const s = createWriteStream(join(outDir, `${name}.geojsonl`)); return { s, n: 0 }; };
-const files = { trails: out('trails'), pois: out('pois') };
+const files = {
+  trails: out('trails'), trails_major: out('trails_major'), pois: out('pois'),
+  roads: out('roads'), roads_z5: out('roads_z5'), roads_z6: out('roads_z6'), roads_z7: out('roads_z7'),
+};
+
+// Zoom each feature first appears at. Below z8 only major routes and roads show
+// (at country scale every footpath would merge into a solid smear); from z8 everything.
+// Written as one file per zoom band and merged with tile-join: tippecanoe 2.49 drops
+// most lines when given per-feature "tippecanoe": {"minzoom"} settings.
+const ROAD_Z = { motorway: 5, trunk: 5, primary: 5, motorway_link: 7, trunk_link: 7, primary_link: 7,
+  secondary: 6, secondary_link: 8, tertiary: 7, tertiary_link: 8, unclassified: 8, residential: 8, living_street: 8 };
+const ROAD = new RegExp(`^(${Object.keys(ROAD_Z).join('|')})$`);
 const write = (f, feature) => { f.s.write(JSON.stringify(feature) + '\n'); f.n++; };
 
 function poiKind(t) {
@@ -84,6 +95,17 @@ for await (const raw of rl) {
   }
   if (type !== 'way' || !/LineString/.test(g.type)) continue;
   const routes = routesOf.get(id) || [];
+
+  // Roads and rail (their own file, so the trails file stays under GitHub's size limit).
+  if ((ROAD.test(t.highway || '') && !routes.length) || t.railway === 'rail') {
+    const minzoom = t.railway === 'rail' ? 6 : ROAD_Z[t.highway];
+    const f = { type: 'Feature', geometry: g, properties: { ...pick(t), railway: t.railway, _id: `w${id}` } };
+    write(files.roads, f);
+    if (minzoom <= 5) write(files.roads_z5, f);
+    if (minzoom <= 6) write(files.roads_z6, f);
+    if (minzoom <= 7) write(files.roads_z7, f);
+    continue;
+  }
   if (!TRAIL.test(t.highway || '') && !routes.length) continue;
   if (/^(private|no)$/.test(t.access || '')) continue;
   if (!t.highway || /^(proposed|construction|platform)$/.test(t.highway)) continue;   // ferries, gondolas etc. in routes
@@ -94,15 +116,18 @@ for await (const raw of rl) {
     p._rtypes = [...new Set(routes.map(r => r.route))].join(',');
     if (!p.name && p._routes) p.name = p._routes;
   }
-  write(files.trails, { type: 'Feature', geometry: g, properties: p });
+  // Named routes (Great Rides, Great Walks, MTB networks) show from z5, the rest from z8.
+  const feat = { type: 'Feature', geometry: g, properties: p };
+  write(files.trails, feat);
+  if (routes.length) write(files.trails_major, feat);
 }
 await new Promise(r => exp.on('close', r));
 for (const f of Object.values(files)) await new Promise(r => f.s.end(r));
-console.log(`trails: ${files.trails.n}, pois: ${files.pois.n}`);
+console.log(`trails: ${files.trails.n}, pois: ${files.pois.n}, roads: ${files.roads.n}`);
 
 // ---- 3. DOC tracks and huts (whole country) ----
 const NZ = [165, -48, 179, -34];
-const counts = { trails: files.trails.n, pois: files.pois.n };
+const counts = { trails: files.trails.n, pois: files.pois.n, roads: files.roads.n };
 for (const [name, service] of [['doc_tracks', 'DOC_Tracks_Open_Data'], ['doc_huts', 'DOC_Huts_Open_Data']]) {
   let feats = [];
   if (!process.env.SKIP_DOC) {

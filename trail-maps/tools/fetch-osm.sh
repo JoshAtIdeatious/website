@@ -25,11 +25,17 @@ for attempt in 1 2 3 4 5 6; do
     echo "Attempt $attempt: $url"
     if "${CURL[@]}" -o "$OUT" "$url" && osmium fileinfo "$OUT" >/dev/null 2>&1; then
       osmium fileinfo "$OUT" | grep -E 'Size|Timestamp|osmosis_replication_timestamp' || true
+      mkdir -p cache && cp "$OUT" cache/nz.osm.pbf && touch cache/.fresh   # refresh the cache
       exit 0
     fi
     rm -f "$OUT"
   done
   [ $attempt -lt 6 ] && { echo "Both sources failed; waiting 5 minutes"; sleep 300; }
 done
+# Fall back to the last extract we downloaded successfully (kept in the Actions cache).
+if [ -s cache/nz.osm.pbf ]; then
+  echo "::warning::Download failed; rebuilding from the cached extract ($(osmium fileinfo -g header.option.timestamp cache/nz.osm.pbf 2>/dev/null || echo 'unknown date'))."
+  cp cache/nz.osm.pbf "$OUT" && exit 0
+fi
 echo "Could not download the NZ extract; keeping the previously published data."
 exit 1

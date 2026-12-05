@@ -1,7 +1,7 @@
 // Builds a MapLibre style from app state. Used for both the live map and the print renderer.
 import { GLYPHS, tileUrl, demUrl, topoVectorUrl, baseSource } from './linz.js';
 import { GRADES, PRESETS } from './sources.js';
-import { TILES_URL } from './data.js';
+import { TILES_URL, ROADS_URL } from './data.js';
 import { applyLook } from './looks.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -155,7 +155,8 @@ function roadLayers(L) {
   const s = L.style;
   const id = `u-${L.id}`;
   const osm = L.source === 'osm';
-  const base = osm ? { source: `u-${L.id}` } : { source: 'linz', 'source-layer': 'transportation' };
+  const pre = osm && L.mode === 'tiles';          // pre-built OSM roads, all of NZ at every zoom
+  const base = pre ? { source: 'nzr', 'source-layer': 'roads' } : osm ? { source: `u-${L.id}` } : { source: 'linz', 'source-layer': 'transportation' };
   const on = ROAD_CLASSES.filter(c => s.classes?.[c.k]).map(c => osm ? { ...c, filter: OSM_ROAD_FILTERS[c.k] } : c);
   const lines = [], labels = [];
   // All casings first, then fills, so junctions merge cleanly.
@@ -270,7 +271,8 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
   for (const L of visible) {
     let src;
     if (L.kind === 'roads') {
-      if (L.source === 'osm') sources[`u-${L.id}`] = { type: 'geojson', data: L.data || EMPTY };
+      if (L.source === 'osm' && L.mode === 'tiles') sources.nzr ||= { type: 'vector', url: ROADS_URL };
+      else if (L.source === 'osm') sources[`u-${L.id}`] = { type: 'geojson', data: L.data || EMPTY };
       else if (!sources.linz) continue;
       const r = roadLayers(L);
       layers.push(...r.lines); pointLs.push(...r.labels);

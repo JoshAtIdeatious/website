@@ -562,7 +562,11 @@ function addLayer(presetId, extra = {}) {
     query: p.custom ? p.query : undefined, attribution: '',
     mode: dataMeta && p.tiles ? 'tiles' : 'live', ...extra,
   };
-  if (L.kind === 'roads') { L.style.labelFont = 'Open Sans Regular'; state.layers.push(L); } else state.layers.unshift(L);
+  if (L.kind === 'roads') {
+    L.style.labelFont = 'Open Sans Regular';
+    if (hasRoadTiles()) { L.source = 'osm'; L.mode = 'tiles'; L.status = 'ok'; }
+    state.layers.push(L);
+  } else state.layers.unshift(L);
   renderLayers(); syncMap(); refreshCredits();
   if (isLive(L)) loadLayer(L);
   else if (L.source === 'linz' && L.kind !== 'roads') toast('LINZ tracks appear as you zoom in.');
@@ -587,12 +591,12 @@ const inside = (a, b) => a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <=
 
 async function loadLayer(L) {
   const need = fetchBbox();
-  if ((need[2] - need[0]) * (need[3] - need[1]) > 3) {
+  if ((need[2] - need[0]) * (need[3] - need[1]) > 8) {
     L.status = 'error'; L.error = 'Too far out to load live. Zoom in, or switch to pre-built data.'; renderLayers(); return;
   }
   // Load a margin around the view so small pans don't trigger a reload.
   let b = padBbox(need, 0.35);
-  if ((b[2] - b[0]) * (b[3] - b[1]) > 3) b = need;
+  if ((b[2] - b[0]) * (b[3] - b[1]) > 8) b = need;
   controllers.get(L.id)?.abort();
   const ctl = new AbortController();
   controllers.set(L.id, ctl);
@@ -652,6 +656,7 @@ function swatch(L) {
 }
 
 const isLive = L => (L.source === 'osm' || L.source === 'doc') && L.mode !== 'tiles';
+const hasRoadTiles = () => !!dataMeta?.counts?.roads;
 const builtDate = () => dataMeta ? new Date(dataMeta.built).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 
 function statusText(L) {
@@ -670,11 +675,14 @@ function layerBody(L) {
   const mm = v => (v * 25.4 / 96).toFixed(2);
   let h = `<label class="row">Name <input type="text" data-k="name" value="${esc(L.name)}"></label>`;
   if (L.kind === 'roads') {
+    const rsrc = L.source !== 'osm' ? 'linz' : L.mode === 'tiles' ? 'pre' : 'osm';
     h += `<label class="row">Data <select data-roadsrc>
-        <option value="linz" ${L.source !== 'osm' ? 'selected' : ''}>LINZ (instant, all of NZ)</option>
-        <option value="osm" ${L.source === 'osm' ? 'selected' : ''}>OpenStreetMap (every road, any scale)</option></select></label>
-      <p class="muted small" style="margin:0 0 8px">${L.source === 'osm'
-        ? 'Loads roads for the area on screen and follows you as you move.'
+        ${hasRoadTiles() ? `<option value="pre" ${rsrc === 'pre' ? 'selected' : ''}>OpenStreetMap, pre-built (all zooms)</option>` : ''}
+        <option value="linz" ${rsrc === 'linz' ? 'selected' : ''}>LINZ (instant, all of NZ)</option>
+        <option value="osm" ${rsrc === 'osm' ? 'selected' : ''}>OpenStreetMap, live (newest edits)</option></select></label>
+      <p class="muted small" style="margin:0 0 8px">${rsrc === 'pre'
+        ? 'Every road in NZ. Highways show from country scale, every street from about 1:1,000,000.'
+        : rsrc === 'osm' ? 'Loads roads for the area on screen and follows you as you move.'
         : 'Small roads appear from about 1:150,000. Further out you’ll only see highways on screen, though exports still include them. Switch to OpenStreetMap to see every road.'}</p>
       <div class="row">Show <div class="road-classes">${ROAD_CLASSES.slice().reverse().map(c => `<label class="check"><input type="checkbox" data-c="${c.k}" ${s.classes[c.k] ? 'checked' : ''}> ${c.label}</label>`).join('')}</div></div>
       <div class="row">Highways <input type="color" data-s="hwyColor" value="${s.hwyColor}"></div>
@@ -769,7 +777,8 @@ $('#layer-list').addEventListener('input', e => {
   const L = layerOf(el);
   if (!L) return;
   if (el.dataset.roadsrc != null) {
-    if (el.value === 'osm') { L.source = 'osm'; L.mode = 'live'; L.query = OSM_ROADS_QUERY; L.status = 'empty'; L.data = null; loadLayer(L); }
+    if (el.value === 'pre') { L.source = 'osm'; L.mode = 'tiles'; L.data = null; L.status = 'ok'; L.error = null; L.loadedBbox = null; }
+    else if (el.value === 'osm') { L.source = 'osm'; L.mode = 'live'; L.query = OSM_ROADS_QUERY; L.status = 'empty'; L.data = null; loadLayer(L); }
     else { L.source = 'linz'; L.mode = undefined; L.query = undefined; L.data = null; L.status = 'ok'; L.error = null; L.loadedBbox = null; }
     renderLayers(); syncMap(); refreshCredits();
     return;

@@ -30,14 +30,31 @@ jobs:
       - name: Install osmium and tippecanoe
         run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool tippecanoe
 
+      # The last extract that downloaded successfully, used if both mirrors refuse us.
+      - name: Restore cached extract
+        uses: actions/cache/restore@v4
+        with:
+          path: cache
+          key: nz-osm-${{ github.run_id }}
+          restore-keys: nz-osm-
+
       - name: Get NZ OpenStreetMap extract (Geofabrik / OSM France, with retries)
         timeout-minutes: 45
         run: bash trail-maps/tools/fetch-osm.sh nz.osm.pbf
 
-      - name: Filter to trails, routes and outdoor points
+      - name: Save fresh extract to the cache
+        if: hashFiles('cache/.fresh') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: cache
+          key: nz-osm-${{ github.run_id }}
+
+      - name: Filter to trails, roads, routes and outdoor points
         run: |
           osmium tags-filter nz.osm.pbf \
             w/highway=path,footway,bridleway,cycleway,steps,track \
+            w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link \
+            w/highway=tertiary,tertiary_link,unclassified,residential,living_street w/railway=rail \
             r/route=mtb,bicycle,hiking,foot,walking \
             nwr/tourism=alpine_hut,wilderness_hut nwr/amenity=shelter \
             n/natural=peak,volcano n/place=village,hamlet,locality,isolated_dwelling \
@@ -46,28 +63,40 @@ jobs:
       - name: Classify features and fetch DOC data
         run: node trail-maps/tools/build-data.mjs filtered.osm.pbf out
 
+      # No thinning. Each zoom band is built separately and merged, so whatever shows
+      # at a zoom shows completely: major routes and roads from z5, everything from z8.
+      # (Bands rather than per-feature min zooms: tippecanoe 2.49 drops lines with those.)
       - name: Build PMTiles
         run: |
-          build() {
-            tippecanoe -q --force -o out/nz-trails.pmtiles -Z"$1" -z"$2" -r1 \
-              --drop-densest-as-needed --extend-zooms-if-still-dropping \
-              -L trails:out/trails.geojsonl -L pois:out/pois.geojsonl \
-              -L doc_tracks:out/doc_tracks.geojsonl -L doc_huts:out/doc_huts.geojsonl
+          band() {    # out-file min-zoom max-zoom layers...
+            local f=$1 lo=$2 hi=$3; shift 3
+            tippecanoe -q --force -o "out/$f" -Z"$lo" -z"$hi" -r1 --no-feature-limit --no-tile-size-limit "$@"
           }
-          build 8 14
-          # GitHub rejects files over 100 MB: trim detail until it fits.
-          for z in "9 14" "10 13" "10 12"; do
-            size=$(stat -c %s out/nz-trails.pmtiles)
-            echo "size: $((size / 1000000)) MB"
-            [ "$size" -lt 95000000 ] && break
-            build $z
+          DOC="-L doc_tracks:out/doc_tracks.geojsonl -L doc_huts:out/doc_huts.geojsonl"
+          build() {   # max zoom for the detailed band
+            local Z=$1
+            band t-lo.pmtiles 5 7 -L trails:out/trails_major.geojsonl $DOC
+            band t-hi.pmtiles 8 "$Z" -L trails:out/trails.geojsonl -L pois:out/pois.geojsonl $DOC
+            tile-join -q --force --no-tile-size-limit -o out/nz-trails.pmtiles out/t-lo.pmtiles out/t-hi.pmtiles
+            band r5.pmtiles 5 5 -L roads:out/roads_z5.geojsonl
+            band r6.pmtiles 6 6 -L roads:out/roads_z6.geojsonl
+            band r7.pmtiles 7 7 -L roads:out/roads_z7.geojsonl
+            band r8.pmtiles 8 "$Z" -L roads:out/roads.geojsonl
+            tile-join -q --force --no-tile-size-limit -o out/nz-roads.pmtiles out/r5.pmtiles out/r6.pmtiles out/r7.pmtiles out/r8.pmtiles
+          }
+          # GitHub rejects files over 100 MB: trim top-end detail until both fit.
+          for Z in 14 13 12; do
+            build "$Z"
+            t=$(stat -c %s out/nz-trails.pmtiles); r=$(stat -c %s out/nz-roads.pmtiles)
+            echo "z$Z: trails $((t / 1000000)) MB, roads $((r / 1000000)) MB"
+            [ "$t" -lt 95000000 ] && [ "$r" -lt 95000000 ] && break
           done
           ls -la out
 
       - name: Publish to trail-data branch
         run: |
           mkdir publish
-          cp out/nz-trails.pmtiles out/meta.json publish/
+          cp out/nz-trails.pmtiles out/nz-roads.pmtiles out/meta.json publish/
           cat > publish/README.md <<'EOF'
           Pre-built NZ trail data for Trail Map Studio, rebuilt weekly by .github/workflows/trail-data.yml.
           Contains OpenStreetMap data © OpenStreetMap contributors (ODbL 1.0, https://www.openstreetmap.org/copyright)
