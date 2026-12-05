@@ -62,7 +62,9 @@ export function registerFx() {
     const [, mode, strength, z, x, y, src] = m;
     const res = await fetch(src, { signal: abort.signal });
     if (!res.ok) throw new Error(`tile ${res.status}`);
-    const bmp = await createImageBitmap(await res.blob());
+    const srcBlob = await res.blob();
+    if (res.status === 204 || !srcBlob.size) return { data: await emptyTile() };   // no imagery here
+    const bmp = await createImageBitmap(srcBlob);
     const c = new OffscreenCanvas(bmp.width, bmp.height);
     const g = c.getContext('2d', { willReadFrequently: true });
     g.drawImage(bmp, 0, 0);
@@ -74,6 +76,12 @@ export function registerFx() {
     const blob = await c.convertToBlob({ type: 'image/png' });
     return { data: await blob.arrayBuffer() };
   });
+}
+
+let emptyPng = null;
+async function emptyTile() {
+  if (!emptyPng) emptyPng = await (await new OffscreenCanvas(1, 1).convertToBlob({ type: 'image/png' })).arrayBuffer();
+  return emptyPng.slice(0);
 }
 
 export function fxTiles(tiles, mode, strength) {

@@ -198,6 +198,13 @@ function placeLabels(P) {
   });
 }
 
+// Posterised / Watercolour only make sense on photos: a scanned topo map stays as printed.
+export function effectiveLook(state) {
+  const look = state.look || { mode: 'photo' };
+  if (look.mode !== 'illustrated' && /topo\d/.test(state.imagery.base)) return { ...look, mode: 'photo' };
+  return look;
+}
+
 function brightness(b) {
   return b >= 0 ? { 'raster-brightness-min': b, 'raster-brightness-max': 1 } : { 'raster-brightness-min': 0, 'raster-brightness-max': 1 + b };
 }
@@ -221,7 +228,8 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
   });
 
   const t = state.terrain;
-  const lookMode = state.look?.mode || 'photo';
+  const look = effectiveLook(state);
+  const lookMode = look.mode;
   // Flat-colour looks need relief to read as terrain, so they always get hillshade.
   const shade = t.hillshade || lookMode === 'illustrated' || lookMode === 'poster';
   const shadeStrength = t.hillshade ? t.hillshadeStrength : 0.35;
@@ -286,7 +294,7 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
   if (t.labels && state.places) layers.push(...placeLabels(state.places));
   layers.push(...pointLs);
 
-  return applyLook({ version: 8, glyphs: GLYPHS, sources, layers }, state.look);
+  return applyLook({ version: 8, glyphs: GLYPHS, sources, layers }, look);
 }
 
 // ---- Icons -------------------------------------------------------------------------

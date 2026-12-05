@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700&family=Caveat:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="css/app.css?v=20261204231747">
+  <link rel="stylesheet" href="css/app.css?v=20261205003245">
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
 </head>
@@ -80,7 +80,7 @@
         <div class="s2-grid" id="s2-grid"></div>
         <div class="chips" id="s2-presets" style="margin-top:8px">
           <button type="button" class="chip" data-s2="recent">Last 3 months</button>
-          <button type="button" class="chip" data-s2="eox" title="A single cloud-free mosaic of the whole world (EOX, 2016)">Cloud-free 2016</button>
+          <button type="button" class="chip" data-s2="eox" title="One cloud-free picture of the whole world (EOX, 2016)">Cloud-free 2016</button>
         </div>
         <details class="more">
           <summary>Custom dates &amp; cloud limit</summary>
@@ -91,7 +91,7 @@
           <label class="row">Max cloud <span class="split"><input type="range" id="s2-cloud" min="1" max="60" step="1"><span class="muted small" id="s2-cloud-v"></span></span></label>
           <button type="button" class="btn small" id="s2-show">Show these dates</button>
         </details>
-        <p class="muted small" id="s2-status">Copernicus Sentinel-2, 10 m per pixel: great for seasons (snow, autumn colour) and big areas, but trails themselves are too narrow to see. Shows from about 1:600,000 in.</p>
+        <p class="muted small" id="s2-status">Copernicus Sentinel-2. 10 m detail: good for seasons and big areas, though trails are too thin to see. Appears from about 1:600,000.</p>
       </div>
 
       <div class="group" id="panel-topo" hidden>
@@ -101,11 +101,11 @@
           <button type="button" class="chip" data-topo="nz-topo250-new-zealand-mainland">Topo250 · overview</button>
         </div>
         <label class="check"><input type="checkbox" id="topo-grid"> Show map grid</label>
-        <p class="muted small">The official LINZ topographic maps, scanned. Best printed near their own scale (1:50,000 or 1:250,000).</p>
+        <p class="muted small">Official LINZ topo maps. They look best printed near their own scale (1:50k or 1:250k).</p>
       </div>
 
       <div class="group" id="panel-illustrated" hidden>
-        <p class="muted small" style="margin:0">Forest, grass, scree, permanent snow &amp; ice, lakes and rivers drawn as clean shapes from LINZ topographic data, with hillshade. No photo, so it prints razor-sharp at any size.</p>
+        <p class="muted small" style="margin:0">Forest, grass, rock, snow and water as clean shapes, with hill shading. No photo, so it stays sharp at any size.</p>
       </div>
 
       <div class="group" id="panel-style">
@@ -142,7 +142,7 @@
           <label class="check small"><input type="checkbox" id="t-labels"> Show</label>
         </div>
         <div id="place-editor">
-          <p class="muted small">Official NZ place names from LINZ. Pick which kinds show and how they look. For small villages and localities, add <b>Villages &amp; localities</b> on the Trails tab.</p>
+          <p class="muted small">Official NZ place names. Choose which show and how they look. For villages, add <b>Villages &amp; localities</b> on the Trails tab.</p>
           <div id="place-cats"></div>
           <div class="row">Halo <div class="split"><input type="color" id="place-halo"><input type="range" id="place-halo-w" min="0" max="4" step="0.1" aria-label="Halo width"></div></div>
         </div>
@@ -155,14 +155,14 @@
           <h2>Trail layers</h2>
           <button class="btn primary small" id="btn-add-layer" type="button">+ Add layer</button>
         </div>
-        <p class="muted small" id="layers-empty">Add trails from OpenStreetMap, DOC or LINZ — or upload your own GPX. Top of the list draws on top.</p>
+        <p class="muted small" id="layers-empty">Add trails from OpenStreetMap, DOC or LINZ, or upload a GPX. Layers higher in the list draw on top.</p>
         <ul id="layer-list" class="layer-list"></ul>
       </div>
       <div class="group">
         <h2>Loading trails</h2>
-        <p class="small data-status" id="data-status">Checking for pre-built trail data…</p>
-        <p class="muted small">OSM and DOC layers load for the area you’re looking at (or the print frame, if bigger). Move the map, then hit <b>Reload</b> on a layer — or:</p>
-        <button class="btn small" id="btn-reload-all" type="button">Reload all for this area</button>
+        <p class="small data-status" id="data-status">Checking for trail data…</p>
+        <p class="muted small">Live layers load for the area on screen and follow you as you move. To refresh them all:</p>
+        <button class="btn small" id="btn-reload-all" type="button">Reload live layers</button>
       </div>
     </section>
 
@@ -219,13 +219,13 @@
           <label class="check"><input type="checkbox" id="p-show-crop"> Crop marks</label>
         </div>
         <label class="stack">Credits position
-          <select id="p-credits-pos"><option value="strip">Separate strip (bottom right)</option><option value="legend">Inside the legend box</option></select>
+          <select id="p-credits-pos"><option value="strip">Bottom-right strip</option><option value="legend">Inside the legend</option></select>
         </label>
         <label class="stack">Credits line
           <textarea id="p-credits" rows="3"></textarea>
         </label>
         <button class="btn ghost small" id="p-credits-auto" type="button">Rebuild credits from layers</button>
-        <label class="stack" style="margin-top:10px">Published by (for the © line) <input type="text" id="p-publisher" placeholder="e.g. Ideatious Ltd"></label>
+        <label class="stack" style="margin-top:10px">Your name or business (for the © line) <input type="text" id="p-publisher" placeholder="e.g. Ideatious Ltd"></label>
         <div class="checks">
           <label class="check"><input type="checkbox" id="p-show-fine"> Fine print</label>
           <label class="check"><input type="checkbox" id="p-safety"> Safety note</label>
@@ -275,7 +275,7 @@
       <div id="preset-grid"></div>
       <label class="upload">
         <input type="file" id="file-input" accept=".gpx,.kml,.geojson,.json" multiple>
-        <span><b>Upload GPX / KML / GeoJSON</b><br><span class="muted small">Your own recordings or data you hold rights to</span></span>
+        <span><b>Upload GPX / KML / GeoJSON</b><br><span class="muted small">Your own recordings, or data you have rights to</span></span>
       </label>
       <div class="dlg__foot"><button class="btn" value="cancel">Close</button></div>
     </form>
@@ -283,7 +283,7 @@
 
   <dialog id="dlg-credits" class="dlg">
     <form method="dialog">
-      <h2>Licences &amp; commercial use</h2>
+      <h2>Licences &amp; selling your maps</h2>
       <div id="credits-body"></div>
       <div class="dlg__foot"><button class="btn" value="cancel">Close</button></div>
     </form>
@@ -293,9 +293,9 @@
     <form method="dialog">
       <h2>Settings</h2>
       <label class="stack">LINZ Basemaps API key
-        <input type="text" id="s-key" placeholder="Leave blank to use a temporary developer key" spellcheck="false">
+        <input type="text" id="s-key" placeholder="Leave blank to use a temporary key" spellcheck="false">
       </label>
-      <p class="muted small">A temporary key is made automatically (like basemaps.linz.govt.nz does). For a site you sell from, ask LINZ for a free permanent key: <a href="https://www.linz.govt.nz/products-services/data/types-linz-data/basemaps" target="_blank" rel="noopener">LINZ Basemaps</a>.</p>
+      <p class="muted small">A temporary key is made for you. Before selling from a public site, get a free permanent one from LINZ: <a href="https://www.linz.govt.nz/products-services/data/types-linz-data/basemaps" target="_blank" rel="noopener">LINZ Basemaps</a>.</p>
       <label class="stack">Trail label font
         <select id="s-font"></select>
       </label>
@@ -309,7 +309,7 @@
   <dialog id="dlg-project" class="dlg">
     <form method="dialog">
       <h2>Project</h2>
-      <p class="muted small">Projects save your view, imagery, styles and loaded trail data in one file.</p>
+      <p class="muted small">Saves your view, imagery, styles and trail data in one file.</p>
       <div class="stack-btns">
         <button class="btn primary" type="button" id="proj-save">Save project file</button>
         <label class="btn"><input type="file" id="proj-open" accept=".json,.tmap" hidden>Open project file</label>
@@ -328,19 +328,22 @@
 
   
   
+  
+  
+  
   <script type="importmap">
   {
     "imports": {
-      "./js/data.js": "./js/data.js?v=20261204231747",
-      "./js/export.js": "./js/export.js?v=20261204231747",
-      "./js/linz.js": "./js/linz.js?v=20261204231747",
-      "./js/looks.js": "./js/looks.js?v=20261204231747",
-      "./js/main.js": "./js/main.js?v=20261204231747",
-      "./js/sources.js": "./js/sources.js?v=20261204231747",
-      "./js/style.js": "./js/style.js?v=20261204231747"
+      "./js/data.js": "./js/data.js?v=20261205003245",
+      "./js/export.js": "./js/export.js?v=20261205003245",
+      "./js/linz.js": "./js/linz.js?v=20261205003245",
+      "./js/looks.js": "./js/looks.js?v=20261205003245",
+      "./js/main.js": "./js/main.js?v=20261205003245",
+      "./js/sources.js": "./js/sources.js?v=20261205003245",
+      "./js/style.js": "./js/style.js?v=20261205003245"
     }
   }
   </script>
-  <script type="module" src="js/main.js?v=20261204231747"></script>
+  <script type="module" src="js/main.js?v=20261205003245"></script>
 </body>
 </html>

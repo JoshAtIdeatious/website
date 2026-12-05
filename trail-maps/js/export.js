@@ -1,5 +1,5 @@
 // Print geometry, high-resolution tiled rendering, map furniture and file encoding.
-import { buildStyle, attachIcons, DASHES, ROAD_CLASSES, roadLook } from './style.js';
+import { buildStyle, attachIcons, DASHES, ROAD_CLASSES, roadLook, effectiveLook } from './style.js';
 import { GRADES } from './sources.js';
 import { LEGEND_KEYS } from './looks.js';
 
@@ -68,20 +68,29 @@ export function boundsOf(map, geo) {
   return [Math.min(a.lng, b.lng), Math.min(a.lat, b.lat), Math.max(a.lng, b.lng), Math.max(a.lat, b.lat)];
 }
 
+// Probe the GPU once, then release the context: browsers only allow ~16 live
+// WebGL contexts and kill the oldest (possibly the main map) beyond that.
+let glLimitCache = 0;
 function glLimit() {
+  if (glLimitCache) return glLimitCache;
   try {
     const gl = document.createElement('canvas').getContext('webgl');
     const r = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE);
     const v = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
-    return Math.min(r, v[0], v[1]);
-  } catch { return 4096; }
+    glLimitCache = Math.min(r, v[0], v[1]);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch { glLimitCache = 4096; }
+  return glLimitCache;
 }
 
-function waitIdle(map, ms = 120000) {
-  return new Promise(resolve => {
+function waitIdle(map, signal, ms = 120000) {
+  return new Promise((resolve, reject) => {
     let done = false;
-    const t = setTimeout(() => { if (!done) { done = true; resolve(false); } }, ms);
-    map.once('idle', () => { if (!done) { done = true; clearTimeout(t); resolve(true); } });
+    const finish = fn => { if (!done) { done = true; clearTimeout(t); signal?.removeEventListener('abort', onAbort); fn(); } };
+    const onAbort = () => finish(() => reject(new DOMException('Cancelled', 'AbortError')));
+    const t = setTimeout(() => finish(() => resolve(false)), ms);
+    signal?.addEventListener('abort', onAbort);
+    map.once('idle', () => finish(() => resolve(true)));
     map.triggerRepaint();
   });
 }
@@ -161,11 +170,17 @@ export async function renderPrint({ state, key, topo, geo, onProgress, signal })
             fadeDuration: 0, maxZoom: 24, renderWorldCopies: false, maxTileCacheSize: 2000,
           });
           attachIcons(map);
-          await new Promise((res, rej) => { map.once('load', res); map.once('error', e => console.warn('render error', e?.error)); setTimeout(() => rej(new Error('Map failed to load')), 60000); });
+          map.on('error', e => console.warn('render error', e?.error));
+          await new Promise((res, rej) => {
+            const t = setTimeout(() => rej(new Error('The map didn’t load')), 60000);
+            const onAbort = () => { clearTimeout(t); rej(new DOMException('Cancelled', 'AbortError')); };
+            signal?.addEventListener('abort', onAbort, { once: true });
+            map.once('load', () => { clearTimeout(t); signal?.removeEventListener('abort', onAbort); res(); });
+          });
         } else {
           map.jumpTo({ center: ctr, zoom: exportZoom });
         }
-        const ok = await waitIdle(map);
+        const ok = await waitIdle(map, signal);
         if (!ok && !warned) { warned = true; console.warn('Some tiles timed out; continuing.'); }
         const src = map.getCanvas();
         ctx.save();
@@ -249,7 +264,7 @@ export async function drawFurniture(ctx, state, geo) {
   const short = Math.min(geo.paper.w, geo.paper.h);
   const margin = mm(Math.max(6, short * 0.03));
   const unit = mm(short / 100);                     // 1% of the short side, in px
-  const wc = state.look?.mode === 'watercolour';
+  const wc = effectiveLook(state).mode === 'watercolour';
   const titleFont = wc ? 'Caveat' : (p.titleFont || 'Barlow Condensed');
   const body = wc ? 'Caveat' : 'Barlow';
   if (wc) paperGrain(ctx, ctx.canvas.width, ctx.canvas.height, unit);
@@ -335,7 +350,7 @@ export async function drawFurniture(ctx, state, geo) {
 
   if (p.showLegend) {
     const items = [];
-    const look = state.look?.mode || 'photo';
+    const look = effectiveLook(state).mode;
     for (const L of state.layers.filter(l => l.visible)) {
       if (L.kind === 'roads') {
         const on = ROAD_CLASSES.slice().reverse().filter(c => L.style.classes?.[c.k]);

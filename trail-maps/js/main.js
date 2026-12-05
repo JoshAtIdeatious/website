@@ -147,13 +147,13 @@ map.on('load', () => {
     applied.data.set(id, src.data);
   }
   for (const l of init.layers) applied.layers.set(l.id, JSON.stringify(l));
-  loadTopoStyle().then(s => { topo = s; syncMap(); }).catch(err => toast(`Couldn’t load LINZ contours/labels: ${err.message}`));
+  loadTopoStyle().then(s => { topo = s; syncMap(); }).catch(err => toast(`Couldn’t load contours and labels: ${err.message}`));
   syncMap();
   updateFrame();
 });
 map.on('error', e => {
   const msg = e?.error?.message || '';
-  if (/401|403/.test(msg) || e?.error?.status === 403) toast('LINZ rejected the API key — check Settings.');
+  if (/401|403/.test(msg) || e?.error?.status === 403) toast('LINZ didn’t accept the map key. Check Settings.');
 });
 map.on('move', updateFrame);
 let liveTimer;
@@ -251,13 +251,13 @@ function renderImagery() {
   if (kind === 'aerial' && catalog) {
     const opts = yearOptions();
     const cur = state.imagery.base;
-    $('#year-chips').innerHTML = `<button type="button" class="chip" data-id="aerial" aria-pressed="${cur === 'aerial'}" title="LINZ's newest imagery everywhere, stitched together">Latest</button>` +
+    $('#year-chips').innerHTML = `<button type="button" class="chip" data-id="aerial" aria-pressed="${cur === 'aerial'}" title="The newest photos everywhere, stitched together">Latest</button>` +
       opts.map(({ y, c }) => `<button type="button" class="chip ${c.cov < 0.9 ? 'partial' : ''}" data-id="${c.id}" aria-pressed="${c.id === cur}"
         title="${esc(c.title)} · ${c.res} m · covers ${Math.round(c.cov * 100)}% of view">${y}</button>`).join('');
     const sel = opts.find(o => o.c.id === cur)?.c || catalog.find(x => x.id === cur);
     $('#year-note').textContent = cur === 'aerial'
-      ? `${opts.length} years of photos for this area. Dashed years only cover part of the view (gaps are filled with the latest photos).`
-      : sel ? `${esc(sel.title)} · ${sel.res} m · ${sel.cov != null ? `covers ${Math.round(sel.cov * 100)}% of view` : ''}` : '';
+      ? `${opts.length} years of photos here. Dashed years only cover part of the view; the latest photos fill the gaps.`
+      : sel ? `${sel.title} · ${sel.res} m · ${sel.cov != null ? `covers ${Math.round(sel.cov * 100)}% of view` : ''}` : '';
     renderImageryList();
   }
   if (kind === 'topo') {
@@ -406,20 +406,24 @@ function renderS2() {
   $('#s2-from').value = s.from; $('#s2-to').value = s.to;
   $('#s2-cloud').value = s.cloud; $('#s2-cloud-v').textContent = `${s.cloud}%`;
 }
+let s2Req = 0;
 async function showS2(label) {
   const s = state.imagery.s2;
-  s.from = $('#s2-from').value; s.to = $('#s2-to').value; s.cloud = parseInt($('#s2-cloud').value, 10);
-  if (!s.from || !s.to || s.from > s.to) { toast('Pick a valid date range'); return; }
-  s.label = label || `${s.from} → ${s.to}`;
+  const want = { from: $('#s2-from').value, to: $('#s2-to').value, cloud: parseInt($('#s2-cloud').value, 10) };
+  if (!want.from || !want.to || want.from > want.to) { toast('Pick a valid date range'); return; }
+  want.label = label || `${want.from} → ${want.to}`;
+  const req = ++s2Req;                       // only the newest request may change the map
   const st = $('#s2-status');
-  st.innerHTML = '<i class="spin"></i> Finding the clearest Sentinel-2 images…';
+  st.innerHTML = '<i class="spin"></i> Finding the clearest images…';
   try {
-    s.searchid = await registerS2(s);
+    const id = await registerS2(want);
+    if (req !== s2Req) return;
+    Object.assign(s, want, { searchid: id });
     if (map.getZoom() < 9) map.easeTo({ zoom: 9.2 });
     setBase('s2');
-    st.textContent = `Showing ${s.label}, ≤${s.cloud}% cloud. Least-cloudy scenes on top; small cloud patches can remain. Gaps show the latest aerial.`;
+    st.textContent = `${s.label}, up to ${s.cloud}% cloud. The clearest days are used, but small patches of cloud can slip through.`;
   } catch (err) {
-    st.textContent = `Couldn’t load Sentinel-2: ${err.message}`;
+    if (req === s2Req) st.textContent = `Couldn’t load satellite imagery: ${err.message}`;
   }
 }
 $('#s2-presets').addEventListener('click', e => {
@@ -464,10 +468,10 @@ const setters = [
 ];
 // ---- Map look --------------------------------------------------------------------------
 const LOOK_HINTS = {
-  photo: 'The imagery as photographed.',
-  illustrated: 'Clean vector land cover from LINZ: forest, grass, scree, permanent snow & ice, water. Razor-sharp at any print size. Imagery choice is ignored.',
-  poster: 'The chosen imagery simplified into flat map colours, so snow on the day it was photographed shows as white. Pick a winter image for snowy peaks.',
-  watercolour: 'Painted washes with pigment edges and paper grain; soft trails, ink labels, and a handwritten title on export.',
+  photo: 'As photographed.',
+  illustrated: 'Clean shapes instead of a photo.',
+  poster: 'Flat map colours from the photo. Snow on the day shows as white, so pick a winter image for snowy peaks.',
+  watercolour: 'Painted washes on paper, soft trails and ink labels. Exports get a handwritten title.',
 };
 function renderLook() {
   const m = state.look.mode === 'illustrated' ? (state.look.prevMode || 'photo') : state.look.mode;
@@ -561,7 +565,7 @@ function addLayer(presetId, extra = {}) {
   if (L.kind === 'roads') { L.style.labelFont = 'Open Sans Regular'; state.layers.push(L); } else state.layers.unshift(L);
   renderLayers(); syncMap(); refreshCredits();
   if (isLive(L)) loadLayer(L);
-  else if (L.source === 'linz' && L.kind !== 'roads') toast('LINZ tracks show from zoom ~12 — zoom in if you don’t see them.');
+  else if (L.source === 'linz' && L.kind !== 'roads') toast('LINZ tracks appear as you zoom in.');
   return L;
 }
 
@@ -584,7 +588,7 @@ const inside = (a, b) => a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <=
 async function loadLayer(L) {
   const need = fetchBbox();
   if ((need[2] - need[0]) * (need[3] - need[1]) > 3) {
-    L.status = 'error'; L.error = 'Too zoomed out for live loading — zoom in, or use Pre-built data'; renderLayers(); return;
+    L.status = 'error'; L.error = 'Too far out to load live. Zoom in, or switch to pre-built data.'; renderLayers(); return;
   }
   // Load a margin around the view so small pans don't trigger a reload.
   let b = padBbox(need, 0.35);
@@ -597,7 +601,7 @@ async function loadLayer(L) {
     const p = PRESETS[L.preset];
     const data = L.source === 'osm' ? await fetchOSM(L.query || p.query, b, ctl.signal) : await fetchDOC(p.service, b, ctl.signal);
     L.data = data; L.status = 'ok'; L.loadedBbox = b;
-    if (!data.features.length) toast(`${L.name}: nothing found here`);
+    if (!data.features.length) toast(`${L.name}: nothing here`);
   } catch (err) {
     if (err.name === 'AbortError') return;
     L.status = 'error'; L.error = err.message;
@@ -650,10 +654,10 @@ const isLive = L => (L.source === 'osm' || L.source === 'doc') && L.mode !== 'ti
 const builtDate = () => dataMeta ? new Date(dataMeta.built).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 
 function statusText(L) {
-  if (L.mode === 'tiles') return `<span>NZ-wide, instant · data ${builtDate()}</span>`;
+  if (L.mode === 'tiles') return `<span>All of NZ · updated ${builtDate()}</span>`;
   if (L.status === 'loading') return '<span><i class="spin"></i> Loading…</span>';
   if (L.status === 'error') return `<span class="err">${esc(L.error)}</span>`;
-  if (L.source === 'linz') return '<span>LINZ · whole country, instant</span>';
+  if (L.source === 'linz') return '<span>All of NZ</span>';
   if (L.data) return `<span>${L.data.features.length.toLocaleString()} features · ${LICENCES[L.source].name}</span>`;
   return '<span>Not loaded</span>';
 }
@@ -666,11 +670,11 @@ function layerBody(L) {
   let h = `<label class="row">Name <input type="text" data-k="name" value="${esc(L.name)}"></label>`;
   if (L.kind === 'roads') {
     h += `<label class="row">Data <select data-roadsrc>
-        <option value="linz" ${L.source !== 'osm' ? 'selected' : ''}>LINZ: instant, whole country</option>
-        <option value="osm" ${L.source === 'osm' ? 'selected' : ''}>OpenStreetMap: every road at any scale (live)</option></select></label>
+        <option value="linz" ${L.source !== 'osm' ? 'selected' : ''}>LINZ (instant, all of NZ)</option>
+        <option value="osm" ${L.source === 'osm' ? 'selected' : ''}>OpenStreetMap (every road, any scale)</option></select></label>
       <p class="muted small" style="margin:0 0 8px">${L.source === 'osm'
-        ? 'Loads roads for the area you’re viewing and follows the map as you move.'
-        : 'LINZ includes minor roads from about 1:150,000 (zoom 10). Zoomed out further it shows state highways only. Exports at that scale still include them. For every road on screen at any scale, switch to OpenStreetMap.'}</p>
+        ? 'Loads roads for the area on screen and follows you as you move.'
+        : 'Small roads appear from about 1:150,000. Further out you’ll only see highways on screen, though exports still include them. Switch to OpenStreetMap to see every road.'}</p>
       <div class="row">Show <div class="road-classes">${ROAD_CLASSES.slice().reverse().map(c => `<label class="check"><input type="checkbox" data-c="${c.k}" ${s.classes[c.k] ? 'checked' : ''}> ${c.label}</label>`).join('')}</div></div>
       <div class="row">Highways <input type="color" data-s="hwyColor" value="${s.hwyColor}"></div>
       <div class="row">Roads <input type="color" data-s="color" value="${s.color}"></div>
@@ -691,7 +695,7 @@ function layerBody(L) {
   }
   if (L.kind === 'line' || L.kind === 'vector') {
     const roads = state.layers.find(r => r.kind === 'roads');
-    h += `<label class="check"><input type="checkbox" data-roads ${roads?.visible ? 'checked' : ''}> Show roads underneath (LINZ, whole country)</label>`;
+    h += `<label class="check"><input type="checkbox" data-roads ${roads?.visible ? 'checked' : ''}> Show roads underneath</label>`;
   }
   if (L.kind === 'line' && (L.source === 'osm' || L.source === 'file')) {
     h += `<label class="row">Show <select data-s="show">${opt('all', s.show || 'all', 'Everything')}${opt('bike', s.show, 'Bike-friendly only')}${opt('walk', s.show, 'Walkable only')}</select></label>
@@ -707,12 +711,12 @@ function layerBody(L) {
     h += `<label class="stack">Credit for this data <input type="text" data-k="attribution" value="${esc(L.attribution)}" placeholder="e.g. GPS data © Your Name"></label>`;
   }
   if (p.tiles && dataMeta && !p.custom) {
-    h += `<label class="row">Data <select data-k="mode"><option value="tiles" ${L.mode === 'tiles' ? 'selected' : ''}>Pre-built NZ (instant, weekly)</option><option value="live" ${L.mode !== 'tiles' ? 'selected' : ''}>Live (latest edits, this area)</option></select></label>`;
+    h += `<label class="row">Data <select data-k="mode"><option value="tiles" ${L.mode === 'tiles' ? 'selected' : ''}>Pre-built (instant, all of NZ)</option><option value="live" ${L.mode !== 'tiles' ? 'selected' : ''}>Live (newest edits, this area)</option></select></label>`;
   }
   const lic = LICENCES[L.source];
-  h += `<p class="layer__src">${esc(lic.name)} · ${esc(lic.licence)}${isLive(L) ? ' · live: reloads as you move the map' : ''}</p><div class="split" style="margin-top:8px">`;
+  h += `<p class="layer__src">${esc(lic.name)} · ${esc(lic.licence)}${isLive(L) ? ' · live' : ''}</p><div class="split" style="margin-top:8px">`;
   if (isLive(L)) h += `<button type="button" class="btn small" data-act="reload">Reload for this area</button>`;
-  if (L.data && L.mode !== 'tiles') h += `<button type="button" class="btn ghost small" data-act="geojson" title="${L.source === 'osm' ? 'OSM data is ODbL: if you share or sell this file it must stay ODbL and credit OpenStreetMap contributors' : 'Keep the source credit with the data'}">Download GeoJSON</button>`;
+  if (L.data && L.mode !== 'tiles') h += `<button type="button" class="btn ghost small" data-act="geojson" title="${L.source === 'osm' ? 'If you share or sell this file, it stays under the ODbL and must credit OpenStreetMap contributors' : 'Keep the source credit with the data'}">Download GeoJSON</button>`;
   h += '</div>';
   return h;
 }
@@ -815,16 +819,16 @@ function updateFrame() {
 function updateSummary(g = printGeometry(map, state.print)) {
   const p = state.print;
   const mb = (g.devW * g.devH * 4 / 1e6);
-  const warn = g.devW * g.devH > 250e6 ? '<div class="warn">Too large for the browser — lower DPI or paper size.</div>'
-    : mb > 400 ? '<div class="warn">Big render — may take a few minutes and lots of memory.</div>' : '';
+  const warn = g.devW * g.devH > 250e6 ? '<div class="warn">Too big for a browser. Lower the DPI or paper size.</div>'
+    : mb > 400 ? '<div class="warn">Big file. This can take a few minutes.</div>' : '';
   const base = findBase(catalog, state.imagery.base, state.imagery);
   const ground = (g.scale * 25.4 / p.dpi / 1000);
-  const imgNote = base.res && ground < base.res * 0.5 ? `<div class="warn">Imagery is ${base.res} m/px; at this scale you’re printing ${ground.toFixed(2)} m/px — expect softness. Try a smaller scale number or newer imagery.</div>` : '';
+  const imgNote = base.res && ground < base.res * 0.5 ? `<div class="warn">The imagery is ${base.res} m per pixel but this print needs ${ground.toFixed(2)} m, so it may look soft. Zoom out or pick sharper imagery.</div>` : '';
   $('#p-summary').innerHTML = `
     <b>${g.devW.toLocaleString()} × ${g.devH.toLocaleString()} px</b> at ${p.dpi} dpi<br>
     Scale <b>1:${Math.round(g.scale).toLocaleString('en-NZ')}</b> · covers ${(g.groundW / 1000).toFixed(2)} × ${(g.groundH / 1000).toFixed(2)} km<br>
     Sheet ${g.paper.w}×${g.paper.h} mm${g.paper.bleed ? ` + ${g.paper.bleed} mm bleed` : ''}${warn}${imgNote}`;
-  $('#p-scale-hint').textContent = p.scaleMode === 'fit' ? `Frame fits your screen. Zoom the map to change scale (now 1:${Math.round(g.scale).toLocaleString('en-NZ')}).` : 'Pan the map to move the frame. 1 cm on paper = ' + (p.scale / 100000).toFixed(p.scale < 100000 ? 2 : 1) + ' km.';
+  $('#p-scale-hint').textContent = p.scaleMode === 'fit' ? `Zoom the map to change the scale (now 1:${Math.round(g.scale).toLocaleString('en-NZ')}).` : 'Drag the map to move the frame. 1 cm on paper = ' + (p.scale / 100000).toFixed(p.scale < 100000 ? 2 : 1) + ' km.';
 }
 
 const printSetters = [
@@ -896,8 +900,8 @@ function finePrintText() {
   const adjusted = img.brightness || img.contrast || img.saturation || img.opacity < 1;
   const srcs = activeSources();
   const out = [];
-  out.push(`${p.publisher ? `Map © ${new Date().getFullYear()} ${p.publisher}. ` : ''}Compiled from the credited sources; data has been modified (cropped, re-projected, restyled${adjusted ? ', colour-adjusted' : ''}). No endorsement by any data provider is implied. Licences: CC BY 4.0 creativecommons.org/licenses/by/4.0${srcs.includes('osm') ? ' · ODbL openstreetmap.org/copyright' : ''}.`);
-  if (p.safety) out.push('Tracks, closures and access change: check DOC and local alerts before you go. Not a navigation device; use at your own risk.');
+  out.push(`${p.publisher ? `Map © ${new Date().getFullYear()} ${p.publisher}. ` : ''}Made from the sources credited, with changes (cropped, reprojected, restyled${adjusted ? ', recoloured' : ''}). None of them endorse this map. Licences: CC BY 4.0 creativecommons.org/licenses/by/4.0${srcs.includes('osm') ? ' · ODbL openstreetmap.org/copyright' : ''}.`);
+  if (p.safety) out.push('Tracks and access change, so check DOC and local alerts before you go. Not for navigation; use at your own risk.');
   return out.join(' ');
 }
 function updateFinePreview() { $('#p-fine-preview').textContent = finePrintText(); save(); }
@@ -944,7 +948,8 @@ async function buildCredits() {
     if (state.imagery.fillGaps) parts.push('Aerial imagery: Toitū Te Whenua LINZ, CC BY 4.0');
   } else {
   const imgName = base.id === 'aerial' ? 'LINZ aerial imagery basemap' : base.title;
-  parts.push(`Imagery: ${imgName}${providers.length ? ` (${providers.join(', ')})` : ''} – Toitū Te Whenua LINZ, CC BY 4.0`);
+  const isTopo = /topo\d/.test(base.id);
+  parts.push(`${isTopo ? 'Topographic map' : 'Imagery'}: ${imgName}${providers.length ? ` (${providers.join(', ')})` : ''} – Toitū Te Whenua LINZ, CC BY 4.0`);
   }
   const srcs = activeSources();
   if (!illustrated && (state.terrain.contours || state.terrain.labels || state.terrain.hillshade || state.layers.some(l => l.visible && l.source === 'linz'))) parts.push('Topographic data: LINZ, CC BY 4.0');
@@ -954,8 +959,11 @@ async function buildCredits() {
   return parts.join(' · ');
 }
 
+let creditReq = 0;
 async function refreshCredits() {
+  const req = ++creditReq;
   const text = await buildCredits();
+  if (req !== creditReq) return;                // a newer refresh is on its way
   if ($('#p-fine-preview')) $('#p-fine-preview').textContent = finePrintText();
   if (!state.print.creditsEdited) { state.print.credits = text; $('#p-credits').value = text; save(); }
   updateAttribution(text);
@@ -966,6 +974,7 @@ function updateAttribution(text) {
   const html = ['<a href="https://basemaps.linz.govt.nz" target="_blank" rel="noopener">© LINZ CC BY 4.0</a>'];
   if (srcs.includes('osm')) html.push('<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>');
   if (srcs.includes('doc')) html.push('DOC CC BY 4.0');
+  if (srcs.includes('copernicus')) html.push('Contains modified Copernicus Sentinel data');
   if (srcs.includes('eox')) html.push('<a href="https://cloudless.eox.at" target="_blank" rel="noopener">Sentinel-2 cloudless 2016 by EOX (Copernicus data)</a>');
   attrib.options.customAttribution = html.join(' | ');
   attrib._updateAttributions?.();
@@ -976,39 +985,37 @@ $('#btn-credits').addEventListener('click', async () => {
   const credit = await buildCredits();
   const L = LICENCES;
   const card = (id, body) => `<div class="lic" style="${srcs.has(id) || !L[id] ? '' : 'opacity:.65'}">${body}</div>`;
-  const head = id => `<b>${esc(L[id].name)}</b> <span class="tag">${esc(L[id].licence)}</span> ${id !== 'file' ? '<span class="ok">✓ commercial use</span>' : ''} ${srcs.has(id) ? '<span class="tag">in this map</span>' : ''}`;
+  const head = id => `<b>${esc(L[id].name)}</b> <span class="tag">${esc(L[id].licence)}</span> ${id !== 'file' ? '<span class="ok">✓ OK to sell</span>' : ''} ${srcs.has(id) ? '<span class="tag">on your map</span>' : ''}`;
   $('#credits-body').innerHTML = `
-    <p class="small">Every data source here can be used on maps you <b>sell</b>, as long as you meet its terms. The Print tab’s <b>credits line</b> and <b>fine print</b> cover the attribution. Keep both switched on.</p>
+    <p class="small">You can sell maps made with every source here, as long as you credit them. Keep the <b>credits</b> and <b>fine print</b> switched on in the Print tab and that's covered.</p>
     ${card('linz', `${head('linz')}<ul>
-      <li>Credit LINZ, plus the council or partner named for the imagery (added for you), and name the licence: CC BY 4.0.</li>
-      <li>Say the data was modified. Cropping, restyling and colour changes all count, and the fine print says so.</li>
-      <li>Don’t suggest LINZ endorses your map, and don’t use the LINZ or Toitū Te Whenua logos.</li>
-      <li>Basemaps API: free, fair use. Use your own permanent key for a public or commercial site (Settings).</li>
-      <li>Place names come from the NZ Gazetteer. Keep official spellings and macrons.</li></ul>
-      <p><a href="https://www.linz.govt.nz/products-services/data/licensing-and-using-data/attributing-linz-data" target="_blank" rel="noopener">Attributing LINZ data</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p>`)}
+      <li>Credit LINZ and any council or partner named for the imagery (added for you), and name the licence.</li>
+      <li>Say you changed the data. Cropping and restyling count, and the fine print says so.</li>
+      <li>Don't use LINZ logos or suggest they endorse your map.</li>
+      <li>Use your own free LINZ key for a public site (Settings). Keep official place-name spellings and macrons.</li></ul>
+      <p><a href="https://www.linz.govt.nz/products-services/data/licensing-and-using-data/attributing-linz-data" target="_blank" rel="noopener">LINZ attribution</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p>`)}
     ${card('osm', `${head('osm')}<ul>
-      <li>A printed map is a “Produced Work”. Show “© OpenStreetMap contributors” where people will see it. Adding openstreetmap.org/copyright is recommended (in the fine print).</li>
-      <li>Selling prints doesn’t trigger share-alike. Sharing or selling the <i>data</i> does: a GeoJSON export, or the trail database in an app, must stay ODbL.</li>
-      <li>Overpass and Nominatim are free community servers. Light, interactive use only. No bulk scraping, and don’t point a busy public site at them (pre-built tiles fix this).</li></ul>
-      <p><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OSM copyright</a> · <a href="https://osmfoundation.org/wiki/Licence/Attribution_Guidelines" target="_blank" rel="noopener">Attribution guidelines</a> · <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener">Nominatim policy</a></p>`)}
+      <li>Show “© OpenStreetMap contributors” where people will see it.</li>
+      <li>Selling prints is fine. Sharing or selling the trail <i>data</i> itself (like a GeoJSON file) means it has to stay under the ODbL.</li>
+      <li>The live loading and place search use free community servers, so keep it light.</li></ul>
+      <p><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OSM copyright</a> · <a href="https://osmfoundation.org/wiki/Licence/Attribution_Guidelines" target="_blank" rel="noopener">Attribution guidelines</a></p>`)}
     ${card('doc', `${head('doc')}<ul>
-      <li>Credit the Department of Conservation and CC BY 4.0. Data is supplied as-is.</li>
-      <li>Track status changes often. Check closures before printing (the safety note covers buyers).</li>
-      <li>Don’t use DOC logos or imply DOC approves your map.</li></ul>`)}
+      <li>Credit the Department of Conservation. The data comes as-is.</li>
+      <li>Tracks close and change often, so check before printing. Don't use DOC logos.</li></ul>`)}
+    ${card('copernicus', `${head('copernicus')}<ul>
+      <li>Free to use, including commercially. The credit “Contains modified Copernicus Sentinel data [year]” is added for you.</li></ul>`)}
     ${card('eox', `${head('eox')}<ul>
-      <li>Only the 2016 mosaic is offered, because it’s CC BY 4.0. Use the exact credit (added automatically).</li>
-      <li>EOX’s 2017+ mosaics are CC BY-NC-SA, so commercial use needs a paid EOX licence.</li></ul>`)}
+      <li>Only the 2016 mosaic is here, because it's the one you can sell. Newer years need a paid EOX licence.</li></ul>`)}
     ${card('file', `${head('file')}<ul>
-      <li>Upload only data you created or are licensed to sell. Strava, Trailforks, AllTrails and Google data are not.</li>
-      <li>Add a credit line for any third-party data in the layer’s settings.</li></ul>`)}
-    <h3>Credit line for this map</h3>
+      <li>Only upload data you made or have rights to. Strava, Trailforks, AllTrails and Google data don't count.</li></ul>`)}
+    <h3>Credits for this map</h3>
     <p class="small" style="background:var(--soft);padding:10px;border-radius:8px">${esc(credit)}</p>
     <h3>Fine print for this map</h3>
-    <p class="small" style="background:var(--soft);padding:10px;border-radius:8px">${esc(finePrintText() || '(switched off on the Print tab)')}</p>
+    <p class="small" style="background:var(--soft);padding:10px;border-radius:8px">${esc(finePrintText() || '(Off in the Print tab)')}</p>
     <h3>Software &amp; fonts</h3>
-    <p class="small muted">MapLibre GL JS © MapLibre contributors (BSD-3-Clause) · jsPDF (MIT) · Open Sans &amp; Roboto label fonts, served by LINZ (Apache 2.0) · Barlow, Inter and Cormorant Garamond (SIL Open Font Licence 1.1). All allow commercial use, and the fonts can be embedded in images and PDFs you sell.</p>
+    <p class="small muted">MapLibre GL JS (BSD-3), jsPDF (MIT), Open Sans and Roboto (Apache 2.0), Barlow, Inter, Caveat and Cormorant Garamond (SIL OFL). All fine for maps you sell.</p>
     <h3>Disclaimer</h3>
-    <p class="small muted">This tool, and the data it pulls in, come with no warranty of accuracy or fitness for any purpose. These notes summarise each licence as published (checked November 2026). They aren’t legal advice, and licences can change, so recheck the links before a big print run.</p>`;
+    <p class="small muted">No warranty on the tool or the data. This is a plain-English summary of each licence (checked November 2026), not legal advice. Licences change, so check the links before a big print run.</p>`;
   $('#dlg-credits').showModal();
 });
 
@@ -1052,7 +1059,7 @@ $('#proj-open').addEventListener('change', async e => {
   e.target.value = '';
 });
 $('#proj-new').addEventListener('click', () => {
-  if (!confirm('Clear all layers and settings?')) return;
+  if (!confirm('Clear all layers and settings and start again?')) return;
   const view = state.view;
   loadState({ ...clone(DEFAULTS), view });
   $('#dlg-project').close();
@@ -1062,7 +1069,8 @@ function loadState(s) {
   state = merge(clone(DEFAULTS), s);
   state.layers.forEach(l => { l.status = l.data ? 'ok' : 'empty'; l.error = null; });
   map.jumpTo({ center: state.view.center, zoom: state.view.zoom });
-  setters.forEach(x => x()); printSetters.forEach(x => x()); renderPlaceEditor(); renderImagery();
+  setters.forEach(x => x()); printSetters.forEach(x => x()); renderPlaceEditor(); renderS2(); renderImagery();
+  if (state.imagery.base === 's2') showS2(state.imagery.s2.label);
   $('#place-editor').hidden = !state.terrain.labels;
   $('#p-credits').value = state.print.credits;
   renderLayers(); syncMap(); renderImagery(); printChanged(); refreshCredits();
@@ -1129,11 +1137,11 @@ async function runExport({ preview = false } = {}) {
       const name = `${(state.print.title || 'trail-map').replace(/[^\w-]+/g, '-').toLowerCase()}-${state.print.paper}-${state.print.dpi}dpi`;
       download(blob, `${name}.${ext}`);
       if (state.print.worldFile && ext !== 'pdf') download(new Blob([worldFile(g)], { type: 'text/plain' }), `${name}.${ext === 'png' ? 'pgw' : 'jgw'}`);
-      toast(`Exported ${(blob.size / 1e6).toFixed(1)} MB in ${((performance.now() - t0) / 1000).toFixed(0)} s`);
+      toast(`Saved ${(blob.size / 1e6).toFixed(1)} MB in ${((performance.now() - t0) / 1000).toFixed(0)} s`);
     }
     canvas.width = canvas.height = 0;
   } catch (err) {
-    if (err.name !== 'AbortError') { console.error(err); toast(`Export failed: ${err.message}`, 7000); }
+    if (err.name !== 'AbortError') { console.error(err); toast(`Export didn’t work: ${err.message}`, 7000); }
   } finally {
     prog.hidden = true;
     $('#btn-export').disabled = $('#btn-preview').disabled = false;
@@ -1168,8 +1176,8 @@ checkData().then(meta => {
     syncMap();
   }
   $('#data-status').innerHTML = meta
-    ? `⚡ Pre-built NZ trail data from <b>${builtDate()}</b>: OSM and DOC layers show instantly everywhere. Switch a layer to <i>Live</i> in its settings for edits made since.`
-    : 'Pre-built NZ trail data isn’t available yet, so layers load live for the area you’re viewing.';
+    ? `Trail data for all of NZ, updated <b>${builtDate()}</b>. Layers show instantly. For edits since then, set a layer to <i>Live</i>.`
+    : 'Pre-built trail data isn’t ready yet, so layers load live for the area on screen.';
   renderLayers(); renderPresetGrid();
 });
 
