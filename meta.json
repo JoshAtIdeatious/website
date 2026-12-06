@@ -1,0 +1,14 @@
+{
+  "built": "2026-12-06T07:17:50.647Z",
+  "counts": {
+    "trails": 201967,
+    "pois": 17504,
+    "roads": 209997,
+    "doc_tracks": 3251,
+    "doc_huts": 963
+  },
+  "sources": [
+    "OpenStreetMap NZ data, © OpenStreetMap contributors, ODbL 1.0",
+    "Department of Conservation, CC BY 4.0"
+  ]
+}
