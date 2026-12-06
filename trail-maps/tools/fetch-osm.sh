@@ -51,7 +51,7 @@ osmium fileinfo -e -g data.timestamp.last "$OUT" | sed 's/^/Starting copy is up 
 
 # Apply daily changes until current. Exit 1 = more to fetch, 0 = up to date, other = error.
 for i in $(seq 1 20); do
-  pyosmium-up-to-date -v --server "$REPL" -s 2000 "$OUT"; rc=$?
+  pyosmium-up-to-date -v --ignore-osmosis-headers --server "$REPL" -s 2000 "$OUT"; rc=$?
   [ $rc -eq 0 ] && break
   [ $rc -ne 1 ] && { echo "::error::Updating from OpenStreetMap failed (code $rc)"; exit 1; }
 done
