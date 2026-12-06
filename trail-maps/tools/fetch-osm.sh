@@ -10,7 +10,7 @@ OUT=${1:-nz.osm.pbf}
 UA="trail-map-studio-data-build/1.0"
 NZ_BBOX="165.8,-47.4,178.9,-34.1"     # mainland + Stewart Island
 REPL="https://planet.openstreetmap.org/replication/day/"
-CURL=(curl -L --fail --connect-timeout 30 --speed-limit 50000 --speed-time 60 --max-time 1200 -A "$UA")
+CURL=(curl -L --fail --connect-timeout 30 --speed-limit 50000 --speed-time 60 --max-time 600 -A "$UA")
 
 done_ok() { mkdir -p cache && cp "$OUT" cache/nz.osm.pbf && touch cache/.fresh; osmium fileinfo -e -g data.timestamp.last "$OUT" | sed 's/^/Data up to: /'; exit 0; }
 
