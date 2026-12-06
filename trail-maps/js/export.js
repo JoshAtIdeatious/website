@@ -96,23 +96,37 @@ function waitIdle(map, signal, ms = 120000) {
 }
 
 // Renders the sheet in chunks (GPUs cap canvas size) and stitches them into one big canvas.
-export async function renderPrint({ state, key, topo, geo, onProgress, signal }) {
-  const { devW, devH, pr, exportZoom, center } = geo;
-  if (devW > 32000 || devH > 32000 || devW * devH > 250e6) {
-    throw new Error(`That’s ${devW}×${devH} px — too big for a browser. Lower the DPI or paper size.`);
-  }
-  const out = document.createElement('canvas');
-  out.width = devW; out.height = devH;
-  const ctx = out.getContext('2d');
-  if (!ctx) throw new Error('Could not allocate the output image (out of memory?)');
+// Raster tile zoom offset for an export: at least as many imagery pixels as print pixels
+// (rounded up), plus the user's "Imagery detail" choice (+1 sharper, −1/−2 smoother:
+// lower-zoom tiles blend better across survey boundaries).
+export function tileScaleFor(pr, detail = 0) {
+  return Math.max(-2, Math.min(5, Math.max(0, Math.ceil(Math.log2(pr) - 0.05)) + (detail || 0)));
+}
 
-  const tileScale = Math.max(0, Math.min(3, Math.round(Math.log2(pr))));
+// Renders the sheet. Normally into one big canvas (returned). With onChunk, each part
+// is finished (map + title/legend/credits) and handed over separately instead, so no
+// giant canvas is needed: that's how PDFs go beyond the browser's ~250 MP canvas limit.
+export async function renderPrint({ state, key, topo, geo, onProgress, signal, onChunk }) {
+  const { devW, devH, pr, exportZoom, center } = geo;
+  if (!onChunk && (devW > 32000 || devH > 32000 || devW * devH > 250e6)) {
+    throw new Error(`That’s ${devW}×${devH} px, too big for one image. Lower the DPI or paper size, or export a PDF.`);
+  }
+  if (onChunk && devW * devH > 1.5e9) throw new Error(`That’s ${devW}×${devH} px. Even as a PDF that’s too much; lower the DPI.`);
+  let out = null, ctx = null;
+  if (!onChunk) {
+    out = document.createElement('canvas');
+    out.width = devW; out.height = devH;
+    ctx = out.getContext('2d');
+    if (!ctx) throw new Error('Couldn’t make an image that big (out of memory?)');
+  }
+
+  const tileScale = tileScaleFor(pr, state.print.imageDetail);
   const style = buildStyle(state, { key, topo, tileScale });
 
   // One pass whenever the GPU allows it (perfectly seamless). Otherwise split into
   // equal-sized parts with overlap, and make label placement deterministic so text is
   // identical in neighbouring parts (MapLibre's collision pass is per-viewport).
-  const limit = Math.min(8192, glLimit());
+  const limit = Math.min(window.__tmPartLimit || 8192, glLimit());   // override only used by tests
   const single = devW <= limit && devH <= limit;
   const pad = single ? 0 : 512;
   const inner = single ? Math.max(devW, devH) : limit - pad * 2;
@@ -183,16 +197,34 @@ export async function renderPrint({ state, key, topo, geo, onProgress, signal })
         const ok = await waitIdle(map, signal);
         if (!ok && !warned) { warned = true; console.warn('Some tiles timed out; continuing.'); }
         const src = map.getCanvas();
-        ctx.save();
-        ctx.beginPath(); ctx.rect(x0, y0, cw, ch); ctx.clip();
-        ctx.drawImage(src, 0, 0, src.width, src.height, sx, sy, sw, sh);
-        ctx.restore();
+        if (onChunk) {
+          // Overlap neighbours by 2 px so PDF viewers never show hairline gaps at joins.
+          const ow = Math.min(cw + 2, devW - x0), oh = Math.min(ch + 2, devH - y0);
+          const part = document.createElement('canvas');
+          part.width = ow; part.height = oh;
+          const pc = part.getContext('2d');
+          pc.translate(-x0, -y0);
+          pc.save(); pc.beginPath(); pc.rect(x0, y0, ow, oh); pc.clip();
+          pc.drawImage(src, 0, 0, src.width, src.height, sx, sy, sw, sh);
+          pc.restore();
+          pc.save(); pc.beginPath(); pc.rect(x0, y0, ow, oh); pc.clip();
+          await drawFurniture(pc, state, geo);
+          pc.restore();
+          await onChunk(part, x0, y0, ow, oh, n, rows * cols);
+          part.width = part.height = 0;
+        } else {
+          ctx.save();
+          ctx.beginPath(); ctx.rect(x0, y0, cw, ch); ctx.clip();
+          ctx.drawImage(src, 0, 0, src.width, src.height, sx, sy, sw, sh);
+          ctx.restore();
+        }
       }
     }
   } finally {
     if (map) map.remove();
     host.remove();
   }
+  if (onChunk) return null;
   onProgress?.('Adding title, legend and scale bar…', 1);
   await drawFurniture(ctx, state, geo);
   return out;
@@ -212,7 +244,8 @@ function paperGrain(ctx, w, h, unit) {
   c.width = c.height = S;
   const g = c.getContext('2d'), im = g.createImageData(S, S);
   for (let i = 0; i < im.data.length; i += 4) {
-    const v = 236 + Math.floor(Math.random() * 20);
+    const k = i >> 2, h = Math.imul(k ^ (k >>> 7), 2654435761) >>> 0;   // fixed noise: identical in every PDF piece
+    const v = 236 + (h % 20);
     im.data[i] = v; im.data[i + 1] = v - 2; im.data[i + 2] = v - 6; im.data[i + 3] = 255;
   }
   g.putImageData(im, 0, 0);
@@ -267,7 +300,7 @@ export async function drawFurniture(ctx, state, geo) {
   const wc = effectiveLook(state).mode === 'watercolour';
   const titleFont = wc ? 'Caveat' : (p.titleFont || 'Barlow Condensed');
   const body = wc ? 'Caveat' : 'Barlow';
-  if (wc) paperGrain(ctx, ctx.canvas.width, ctx.canvas.height, unit);
+  if (wc) paperGrain(ctx, geo.devW, geo.devH, unit);
   try { await document.fonts.load(`700 40px "${titleFont}"`); await document.fonts.load(`500 20px "${body}"`); await document.fonts.load(`500 20px "Barlow"`); } catch { /* fallback fonts */ }
   const X = bleed, Y = bleed;
   const ink = wc ? '#3d3428' : '#1b1b1b';
@@ -526,20 +559,49 @@ function loadJsPDF() {
   return jsPDFPromise;
 }
 
-export async function encode(canvas, state, geo) {
+const QUALITIES = [0.92, 0.85, 0.78, 0.7, 0.62, 0.55, 0.48, 0.4];
+const jpegBytes = async (canvas, q) => (await toBlob(canvas, 'image/jpeg', q)).size;
+
+// JPEG quality to use. A fixed setting is used as-is. "Aim for a size" test-encodes a
+// sample at falling qualities and picks the best whose projected total fits the target.
+export async function pickQuality(sample, totalPx, p) {
+  if (p.quality !== 'target') return { q: Number(p.quality) || 0.9, fits: true };
+  const target = (p.targetMB || 100) * 1e6 * 0.94;          // leave room for PDF overhead
+  const scale = totalPx / (sample.width * sample.height);
+  for (const q of QUALITIES) {
+    if ((await jpegBytes(sample, q)) * scale <= target) return { q, fits: true };
+  }
+  return { q: QUALITIES[QUALITIES.length - 1], fits: false };
+}
+
+// PNG or JPEG from one finished canvas.
+export async function encode(canvas, state) {
   const p = state.print;
   if (p.format === 'png') {
     const blob = await toBlob(canvas, 'image/png');
-    return { blob: new Blob([pngWithDpi(await blob.arrayBuffer(), p.dpi)], { type: 'image/png' }), ext: 'png' };
+    return { blob: new Blob([pngWithDpi(await blob.arrayBuffer(), p.dpi)], { type: 'image/png' }), ext: 'png', fits: true };
   }
-  const jpg = jpegWithDpi(await (await toBlob(canvas, 'image/jpeg', 0.93)).arrayBuffer(), p.dpi);
-  if (p.format === 'jpg') return { blob: new Blob([jpg], { type: 'image/jpeg' }), ext: 'jpg' };
+  const { q, fits } = await pickQuality(canvas, canvas.width * canvas.height, p);
+  const jpg = jpegWithDpi(await (await toBlob(canvas, 'image/jpeg', q)).arrayBuffer(), p.dpi);
+  return { blob: new Blob([jpg], { type: 'image/jpeg' }), ext: 'jpg', q, fits };
+}
+
+// PDF built piece by piece, so it can be far larger than any single canvas.
+export async function pdfWriter(state, geo) {
+  const p = state.print;
   const JsPDF = await loadJsPDF();
   const { W, H } = geo.paper;
   const doc = new JsPDF({ unit: 'mm', format: [W, H], orientation: W > H ? 'landscape' : 'portrait', compress: true });
   doc.setProperties({ title: p.title || 'Map', creator: 'Trail Map Studio' });
-  doc.addImage(jpg, 'JPEG', 0, 0, W, H, undefined, 'NONE');
-  return { blob: doc.output('blob'), ext: 'pdf' };
+  let q = null, fits = true;
+  return {
+    async add(part, x0, y0, w, h) {
+      if (q == null) ({ q, fits } = await pickQuality(part, geo.devW * geo.devH, p));
+      const jpg = new Uint8Array(await (await toBlob(part, 'image/jpeg', q)).arrayBuffer());
+      doc.addImage(jpg, 'JPEG', x0 / geo.devW * W, y0 / geo.devH * H, w / geo.devW * W, h / geo.devH * H, undefined, 'NONE');
+    },
+    finish() { return { blob: doc.output('blob'), ext: 'pdf', q, fits }; },
+  };
 }
 
 // ESRI world file (EPSG:3857) so the export drops straight back into QGIS.

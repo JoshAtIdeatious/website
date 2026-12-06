@@ -31,6 +31,8 @@ export function bikeStripe(s) {
   return { bw, off: s.width / 2 + gap + bw / 2, halo: s.casing ? Math.max(0.3, bw * 0.5) : 0 };
 }
 
+const labelSpacing = s => Math.round(Math.max(40, s.labelSize * (s.labelDense ? 12 : 30)));
+
 function lineLayers(L, srcProps) {
   const s = L.style;
   const id = `u-${L.id}`;
@@ -73,7 +75,8 @@ function lineLayers(L, srcProps) {
       id: `${id}-label`, type: 'symbol', ...base,
       layout: {
         'symbol-placement': 'line', 'text-field': ['coalesce', ['get', 'name'], ''], 'text-font': [s.labelFont || 'Open Sans Bold'],
-        'text-size': s.labelSize, 'symbol-spacing': 350, 'text-max-angle': 35, 'text-padding': 4, 'text-offset': [0, -0.9],
+        // Spacing and padding scale with text size, so tiny print labels repeat densely.
+        'text-size': s.labelSize, 'symbol-spacing': labelSpacing(s), 'text-max-angle': 35, 'text-padding': s.labelDense ? 0 : Math.max(1, s.labelSize * 0.3), 'text-offset': [0, -0.9],
       },
       paint: { 'text-color': s.labelColor, 'text-halo-color': 'rgba(255,255,255,0.92)', 'text-halo-width': 1.6, 'text-opacity': s.opacity },
     });
@@ -175,7 +178,7 @@ function roadLayers(L) {
   if (s.labels && on.length) {
     labels.push({ id: `${id}-label`, type: 'symbol', ...base, filter: ['all', ['has', 'name'], ['any', ...on.map(c => c.filter)]],
       layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': [s.labelFont || 'Open Sans Regular'],
-        'text-size': s.labelSize, 'symbol-spacing': 400, 'text-max-angle': 30, 'text-padding': 4 },
+        'text-size': s.labelSize, 'symbol-spacing': labelSpacing(s), 'text-max-angle': 30, 'text-padding': s.labelDense ? 0 : Math.max(1, s.labelSize * 0.3) },
       paint: { 'text-color': s.labelColor, 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.4, 'text-opacity': s.opacity } });
   }
   return { lines, labels };

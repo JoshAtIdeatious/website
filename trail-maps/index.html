@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700&family=Caveat:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="css/app.css?v=20261205054546">
+  <link rel="stylesheet" href="css/app.css?v=20261206012407">
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
 </head>
@@ -241,6 +241,21 @@
           </label>
           <label class="check tight"><input type="checkbox" id="p-world"> + world file (QGIS)</label>
         </div>
+        <div class="grid2">
+          <label>Imagery detail
+            <select id="p-detail" title="Which zoom of imagery tiles to print with">
+              <option value="0">Auto (matches print)</option><option value="1">Extra sharp</option>
+              <option value="-1">Smoother joins</option><option value="-2">Smoothest joins</option>
+            </select>
+          </label>
+          <label id="p-quality-wrap">Quality
+            <select id="p-quality">
+              <option value="0.95">Maximum</option><option value="0.9">High</option><option value="0.8">Medium</option>
+              <option value="0.65">Small file</option><option value="target">Aim for a size…</option>
+            </select>
+          </label>
+        </div>
+        <label class="row" id="p-target-row" hidden>Under <span class="split"><input type="number" id="p-target" min="1" max="2000" step="1"> <span class="muted small">MB</span></span></label>
         <div id="p-summary" class="summary"></div>
         <button class="btn primary wide" id="btn-export" type="button">Export map</button>
         <button class="btn ghost wide" id="btn-preview" type="button">Quick preview (low res)</button>
@@ -334,19 +349,21 @@
   
   
   
+  
+  
   <script type="importmap">
   {
     "imports": {
-      "./js/data.js": "./js/data.js?v=20261205054546",
-      "./js/export.js": "./js/export.js?v=20261205054546",
-      "./js/linz.js": "./js/linz.js?v=20261205054546",
-      "./js/looks.js": "./js/looks.js?v=20261205054546",
-      "./js/main.js": "./js/main.js?v=20261205054546",
-      "./js/sources.js": "./js/sources.js?v=20261205054546",
-      "./js/style.js": "./js/style.js?v=20261205054546"
+      "./js/data.js": "./js/data.js?v=20261206012407",
+      "./js/export.js": "./js/export.js?v=20261206012407",
+      "./js/linz.js": "./js/linz.js?v=20261206012407",
+      "./js/looks.js": "./js/looks.js?v=20261206012407",
+      "./js/main.js": "./js/main.js?v=20261206012407",
+      "./js/sources.js": "./js/sources.js?v=20261206012407",
+      "./js/style.js": "./js/style.js?v=20261206012407"
     }
   }
   </script>
-  <script type="module" src="js/main.js?v=20261205054546"></script>
+  <script type="module" src="js/main.js?v=20261206012407"></script>
 </body>
 </html>

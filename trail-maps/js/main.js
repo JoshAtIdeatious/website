@@ -3,7 +3,7 @@ import { PRESETS, LICENCES, GRADES, fetchOSM, fetchDOC, parseFile, bboxOf } from
 import { buildStyle, attachIcons, FONTS, DASHES, ROAD_CLASSES, PLACE_CATS, roadLook, OSM_ROADS_QUERY, bikeStripe } from './style.js';
 import { checkData, register as registerPmtiles } from './data.js';
 import { registerFx, setFxKey, LOOKS } from './looks.js';
-import { printGeometry, boundsOf, niceScale, renderPrint, encode, worldFile, download, paperSize } from './export.js';
+import { printGeometry, boundsOf, niceScale, renderPrint, encode, pdfWriter, tileScaleFor, worldFile, download, paperSize } from './export.js';
 
 const $ = s => document.querySelector(s);
 const STORE = 'tm.state.v1';
@@ -34,6 +34,7 @@ const DEFAULTS = {
     showTitle: true, showLegend: true, showScale: true, showNorth: true, showAttribution: true, showCropMarks: false,
     credits: '', creditsEdited: false, format: 'png', worldFile: false, frame: true,
     publisher: '', showFinePrint: true, safety: true, creditsPlacement: 'strip',
+    imageDetail: 0, quality: '0.9', targetMB: 100,
   },
 };
 
@@ -502,7 +503,7 @@ function renderPlaceEditor() {
       <label class="check"><input type="checkbox" data-p="on" ${st.on ? 'checked' : ''}> ${c.label}</label>
       <div class="pcat__row">
         <input type="color" data-p="color" value="${st.color}" title="Colour">
-        <input type="number" data-p="size" min="6" max="40" step="0.5" value="${st.size}" title="Size (px)">
+        <input type="number" data-p="size" min="2" max="40" step="0.25" value="${st.size}" title="Size (px)">
         <select data-p="font" title="Font">${fontOpts(st.font)}</select>
         <label class="caps" title="Capitals"><input type="checkbox" data-p="caps" ${st.caps ? 'checked' : ''}>AA</label>
       </div>
@@ -713,7 +714,9 @@ function layerBody(L) {
       ${p.combined ? `<label class="check"><input type="checkbox" data-s="hideRoads" ${s.hideRoads ? 'checked' : ''}> Hide road sections of cycle routes</label>` : ''}`;
   }
   h += `<label class="row">Opacity <input type="range" data-s="opacity" data-num min="0.1" max="1" step="0.05" value="${s.opacity}"></label>
-    <div class="row">Labels <div class="split"><input type="checkbox" data-s="labels" ${s.labels ? 'checked' : ''}><input type="color" data-s="labelColor" value="${s.labelColor}"><input type="range" data-s="labelSize" data-num min="7" max="24" step="0.5" value="${s.labelSize}" title="Label size"></div></div>`;
+    <div class="row">Labels <div class="split"><input type="checkbox" data-s="labels" ${s.labels ? 'checked' : ''}><input type="color" data-s="labelColor" value="${s.labelColor}"></div></div>
+    <label class="row">Label size <span class="split"><input type="range" data-s="labelSize" data-num min="2" max="24" step="0.25" value="${s.labelSize}"><span class="muted small" data-pt>${(s.labelSize * 0.75).toFixed(1)} pt</span></span></label>
+    <label class="check"><input type="checkbox" data-s="labelDense" ${s.labelDense ? 'checked' : ''}> Dense labels (repeat more, pack tighter: good for small print text)</label>`;
   if (L.source === 'osm' && p.custom) {
     h += `<label class="stack">Overpass query (use {{bbox}})<textarea data-k="query" rows="4">${esc(L.query)}</textarea></label>`;
   }
@@ -800,6 +803,8 @@ $('#layer-list').addEventListener('input', e => {
   const k = el.dataset.s;
   if (!k) return;
   L.style[k] = el.type === 'checkbox' ? el.checked : el.dataset.num != null ? parseFloat(el.value) : el.value;
+  const ptLabel = el.parentElement.querySelector('[data-pt]');
+  if (ptLabel) ptLabel.textContent = `${(L.style[k] * 0.75).toFixed(1)} pt`;
   const mmLabel = el.parentElement.querySelector('[data-mm]');
   if (mmLabel && el.dataset.num != null) mmLabel.textContent = `${(L.style[k] * 25.4 / 96).toFixed(2)} mm`;
   if (k === 'bike') { renderLayers(); syncMap(); return; }      // show or hide the stripe width slider
@@ -832,15 +837,22 @@ function updateFrame() {
 function updateSummary(g = printGeometry(map, state.print)) {
   const p = state.print;
   const mb = (g.devW * g.devH * 4 / 1e6);
-  const warn = g.devW * g.devH > 250e6 ? '<div class="warn">Too big for a browser. Lower the DPI or paper size.</div>'
+  const warn = g.devW * g.devH > 1.5e9 ? '<div class="warn">Too big even as a PDF. Lower the DPI.</div>'
+    : g.devW * g.devH > 250e6 && p.format !== 'pdf' ? '<div class="warn">Too big for one image. Choose PDF, or lower the DPI.</div>'
     : mb > 400 ? '<div class="warn">Big file. This can take a few minutes.</div>' : '';
   const base = findBase(catalog, state.imagery.base, state.imagery);
   const ground = (g.scale * 25.4 / p.dpi / 1000);
   const imgNote = base.res && ground < base.res * 0.5 ? `<div class="warn">The imagery is ${base.res} m per pixel but this print needs ${ground.toFixed(2)} m, so it may look soft. Zoom out or pick sharper imagery.</div>` : '';
+  const ts = tileScaleFor(g.pr, p.imageDetail);
+  const tileZ = Math.floor(g.exportZoom + 1 + ts);
+  const tileRes = 40075016.686 * Math.cos(g.center.lat * Math.PI / 180) / (256 * 2 ** tileZ);
+  const imgLine = `<br>Imagery from zoom ${tileZ} tiles (~${tileRes < 1 ? tileRes.toFixed(2) : tileRes.toFixed(1)} m per pixel)`;
+  const big = g.devW * g.devH > 250e6;
+  const fmtNote = big && p.format !== 'pdf' ? '' : big ? '<br>Rendered in pieces into the PDF.' : '';
   $('#p-summary').innerHTML = `
     <b>${g.devW.toLocaleString()} × ${g.devH.toLocaleString()} px</b> at ${p.dpi} dpi<br>
     Scale <b>1:${Math.round(g.scale).toLocaleString('en-NZ')}</b> · covers ${(g.groundW / 1000).toFixed(2)} × ${(g.groundH / 1000).toFixed(2)} km<br>
-    Sheet ${g.paper.w}×${g.paper.h} mm${g.paper.bleed ? ` + ${g.paper.bleed} mm bleed` : ''}${warn}${imgNote}`;
+    Sheet ${g.paper.w}×${g.paper.h} mm${g.paper.bleed ? ` + ${g.paper.bleed} mm bleed` : ''}${imgLine}${fmtNote}${warn}${imgNote}`;
   $('#p-scale-hint').textContent = p.scaleMode === 'fit' ? `Zoom the map to change the scale (now 1:${Math.round(g.scale).toLocaleString('en-NZ')}).` : 'Drag the map to move the frame. 1 cm on paper = ' + (p.scale / 100000).toFixed(p.scale < 100000 ? 2 : 1) + ' km.';
 }
 
@@ -861,18 +873,23 @@ const printSetters = [
   bind('#p-show-north', PR, 'showNorth', { check: true, after: save }),
   bind('#p-show-attr', PR, 'showAttribution', { check: true, after: save }),
   bind('#p-show-crop', PR, 'showCropMarks', { check: true, after: save }),
-  bind('#p-format', PR, 'format', { after: save }),
+  bind('#p-format', PR, 'format', { after: printChanged }),
   bind('#p-publisher', PR, 'publisher', { after: updateFinePreview }),
   bind('#p-credits-pos', PR, 'creditsPlacement', { after: save }),
   bind('#p-show-fine', PR, 'showFinePrint', { check: true, after: updateFinePreview }),
   bind('#p-safety', PR, 'safety', { check: true, after: updateFinePreview }),
   bind('#p-world', PR, 'worldFile', { check: true, after: save }),
+  bind('#p-detail', PR, 'imageDetail', { num: true, after: printChanged }),
+  bind('#p-quality', PR, 'quality', { after: printChanged }),
+  bind('#p-target', PR, 'targetMB', { num: true, after: save }),
 ];
 function printChanged() {
   $('#p-custom').hidden = state.print.paper !== 'custom';
   $('#p-scale-row').hidden = state.print.scaleMode !== 'fixed';
   document.querySelectorAll('[name=scale-mode]').forEach(r => { r.checked = r.value === state.print.scaleMode; });
   $('#btn-frame').setAttribute('aria-pressed', state.print.frame);
+  $('#p-quality-wrap').hidden = state.print.format === 'png';
+  $('#p-target-row').hidden = state.print.format === 'png' || state.print.quality !== 'target';
   if (state.print.scaleMode === 'fixed' && state.print.frame && map.loaded()) {
     // Keep the whole sheet on screen when its size/scale changes.
     const f = printGeometry(map, state.print).frame, el = map.getContainer();
@@ -1137,20 +1154,23 @@ async function runExport({ preview = false } = {}) {
   try {
     if (!state.print.creditsEdited) await refreshCredits();
     st = { ...st, print: { ...st.print, finePrint: finePrintText() } };
-    const canvas = await renderPrint({
-      state: st, key, topo, geo: g, signal: exportCtl.signal,
-      onProgress: (msg, f) => { label.textContent = msg; bar.style.setProperty('--p', `${Math.round(f * 100)}%`); },
-    });
+    const onProgress = (msg, f) => { label.textContent = msg; bar.style.setProperty('--p', `${Math.round(f * 100)}%`); };
+    if (!preview && st.print.format === 'pdf') {
+      // PDFs are assembled piece by piece: no single giant canvas, so no size ceiling.
+      const pdf = await pdfWriter(st, g);
+      await renderPrint({ state: st, key, topo, geo: g, signal: exportCtl.signal, onProgress, onChunk: (part, x, y, w, h) => pdf.add(part, x, y, w, h) });
+      label.textContent = 'Writing the PDF…';
+      const res = pdf.finish();
+      finishExport(res, g, t0);
+      return;
+    }
+    const canvas = await renderPrint({ state: st, key, topo, geo: g, signal: exportCtl.signal, onProgress });
     if (preview) {
       $('#preview-img').src = canvas.toDataURL('image/jpeg', 0.85);
       $('#dlg-preview').showModal();
     } else {
-      label.textContent = 'Encoding file…';
-      const { blob, ext } = await encode(canvas, st, g);
-      const name = `${(state.print.title || 'trail-map').replace(/[^\w-]+/g, '-').toLowerCase()}-${state.print.paper}-${state.print.dpi}dpi`;
-      download(blob, `${name}.${ext}`);
-      if (state.print.worldFile && ext !== 'pdf') download(new Blob([worldFile(g)], { type: 'text/plain' }), `${name}.${ext === 'png' ? 'pgw' : 'jgw'}`);
-      toast(`Saved ${(blob.size / 1e6).toFixed(1)} MB in ${((performance.now() - t0) / 1000).toFixed(0)} s`);
+      label.textContent = 'Saving the file…';
+      finishExport(await encode(canvas, st), g, t0);
     }
     canvas.width = canvas.height = 0;
   } catch (err) {
@@ -1160,6 +1180,17 @@ async function runExport({ preview = false } = {}) {
     $('#btn-export').disabled = $('#btn-preview').disabled = false;
     exportCtl = null;
   }
+}
+function finishExport({ blob, ext, q, fits }, g, t0) {
+  const p = state.print;
+  const name = `${(p.title || 'trail-map').replace(/[^\w-]+/g, '-').toLowerCase()}-${p.paper}-${p.dpi}dpi`;
+  download(blob, `${name}.${ext}`);
+  if (p.worldFile && ext !== 'pdf') download(new Blob([worldFile(g)], { type: 'text/plain' }), `${name}.${ext === 'png' ? 'pgw' : 'jgw'}`);
+  const mb = blob.size / 1e6, secs = ((performance.now() - t0) / 1000).toFixed(0);
+  const qNote = q ? ` at ${Math.round(q * 100)}% quality` : '';
+  if (p.quality === 'target' && ext !== 'png' && (!fits || mb > p.targetMB)) {
+    toast(`Saved ${mb.toFixed(1)} MB${qNote}, over your ${p.targetMB} MB target. Lower the DPI to get it smaller.`, 8000);
+  } else toast(`Saved ${mb.toFixed(1)} MB${qNote} in ${secs} s`);
 }
 $('#btn-export').addEventListener('click', () => runExport());
 $('#btn-preview').addEventListener('click', () => runExport({ preview: true }));
