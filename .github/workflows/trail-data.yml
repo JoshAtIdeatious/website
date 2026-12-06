@@ -28,7 +28,7 @@ jobs:
           node-version: 22
 
       - name: Install osmium and tippecanoe
-        run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool tippecanoe
+        run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool tippecanoe python3-pyosmium pyosmium
 
       # The last extract that downloaded successfully, used if both mirrors refuse us.
       - name: Restore cached extract
@@ -38,8 +38,12 @@ jobs:
           key: nz-osm-${{ github.run_id }}
           restore-keys: nz-osm-
 
-      - name: Get NZ OpenStreetMap extract (Geofabrik / OSM France, with retries)
-        timeout-minutes: 45
+      # Mirrors first; otherwise the last copy (cache or osm-seed release) updated
+      # with OpenStreetMap's own daily change files.
+      - name: Get an up-to-date NZ OpenStreetMap extract
+        timeout-minutes: 60
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash trail-maps/tools/fetch-osm.sh nz.osm.pbf
 
       - name: Save fresh extract to the cache
@@ -92,6 +96,22 @@ jobs:
             [ "$t" -lt 95000000 ] && [ "$r" -lt 95000000 ] && break
           done
           ls -la out
+
+      # Keep the osm-seed release current, so a lost cache never means a big catch-up.
+      - name: Refresh the osm-seed release copy
+        if: hashFiles('cache/.fresh') != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          api=https://api.github.com/repos/${{ github.repository }}
+          rel=$(curl -s -H "Authorization: Bearer $GH_TOKEN" $api/releases/tags/osm-seed)
+          id=$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("id",""))' <<<"$rel")
+          [ -z "$id" ] && { echo "No osm-seed release; skipping"; exit 0; }
+          for a in $(python3 -c 'import json,sys; print(" ".join(str(x["id"]) for x in json.load(sys.stdin).get("assets",[]) if x["name"].endswith(".pbf")))' <<<"$rel"); do
+            curl -s -X DELETE -H "Authorization: Bearer $GH_TOKEN" $api/releases/assets/$a
+          done
+          curl -s --fail -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+            --data-binary @nz.osm.pbf "https://uploads.github.com/repos/${{ github.repository }}/releases/$id/assets?name=nz.osm.pbf" >/dev/null && echo "Seed refreshed"
 
       - name: Publish to trail-data branch
         run: |
