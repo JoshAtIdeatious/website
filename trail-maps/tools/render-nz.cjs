@@ -17,6 +17,9 @@ const [out, name, base, dpiArg, crop] = process.argv.slice(2);
   await p.evaluate(() => document.querySelector('#tpl-nz').click());
   await p.waitForTimeout(3000);
   if (base.startsWith('s2:')) {
+    // The season grid is only built once the Satellite panel is shown.
+    await p.evaluate(() => document.querySelector('#kinds [data-kind="satellite"]').click());
+    await p.waitForSelector(`#s2-grid [data-s2key="${base.slice(3)}"]`, { state: 'attached', timeout: 10000 });
     await p.evaluate(k => document.querySelector(`#s2-grid [data-s2key="${k}"]`).click(), base.slice(3));
     await p.waitForFunction(() => __tm.state.imagery.base === 's2' && __tm.state.imagery.s2.searchid, null, { timeout: 120000 });
   } else await p.evaluate(id => __tm.setBase(id), base);

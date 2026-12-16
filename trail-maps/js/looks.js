@@ -1,4 +1,5 @@
 // Map "looks": stylised renderings of the imagery and vectors.
+import { fetchRetry, unwrapNet } from './net.js';
 //  - illustrated: LINZ vector land cover instead of the photo (crisp at any size)
 //  - poster:      the photo simplified into flat map colours (keeps seasonal snow)
 //  - watercolour: the photo as pastel washes, pigment-pooled edges, paper grain
@@ -35,7 +36,7 @@ async function seaMask(z, x, y, w, h, signal) {
   const dz = Math.max(0, z - 15), zz = z - dz, n = 2 ** dz;
   const px = Math.floor(x / n), py = Math.floor(y / n);
   try {
-    const r = await fetch(`https://basemaps.linz.govt.nz/v1/tiles/elevation/WebMercatorQuad/${zz}/${px}/${py}.png?pipeline=terrain-rgb&api=${fxKey}`, { signal });
+    const r = await fetchRetry(`https://basemaps.linz.govt.nz/v1/tiles/elevation/WebMercatorQuad/${zz}/${px}/${py}.png?pipeline=terrain-rgb&api=${fxKey}`, { signal });
     if (!r.ok) return null;
     const bmp = await createImageBitmap(await r.blob());
     const c = new OffscreenCanvas(w, h), g = c.getContext('2d', { willReadFrequently: true });
@@ -60,7 +61,7 @@ export function registerFx() {
     const m = params.url.match(/^fx:\/\/(\w+)\/([\d.]+)\/(\d+)\/(\d+)\/(\d+)@(.+)$/);
     if (!m) throw new Error('bad fx url');
     const [, mode, strength, z, x, y, src] = m;
-    const res = await fetch(src, { signal: abort.signal });
+    const res = await fetchRetry(unwrapNet(src), { signal: abort.signal });
     if (!res.ok) throw new Error(`tile ${res.status}`);
     const srcBlob = await res.blob();
     const empty = res.status === 204 || !srcBlob.size;
