@@ -94,12 +94,12 @@ function waitFor(map, event, signal, stall = 90000, max = 1800000) {
     const finish = fn => {
       if (done) return;
       done = true; clearTimeout(t); clearTimeout(cap);
-      map.off('sourcedata', onData); signal?.removeEventListener('abort', onAbort); fn();
+      map.off('sourcedata', onData); map.off('render', onData); signal?.removeEventListener('abort', onAbort); fn();
     };
     const onAbort = () => finish(() => reject(new DOMException('Cancelled', 'AbortError')));
     const cap = setTimeout(() => finish(() => resolve(false)), max);
     arm();
-    map.on('sourcedata', onData);
+    map.on('sourcedata', onData); map.on('render', onData);    // tiles arriving or frames drawing = progress
     signal?.addEventListener('abort', onAbort);
     map.once(event, () => finish(() => resolve(true)));
     if (event === 'idle') map.triggerRepaint();
