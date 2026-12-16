@@ -718,6 +718,7 @@ function layerBody(L) {
     h += `<label class="row">Show <select data-s="show">${opt('all', s.show || 'all', 'Everything')}${opt('bike', s.show, 'Bike-friendly only')}${opt('walk', s.show, 'Walkable only')}</select></label>
       <div class="row">Bike-friendly <div class="split"><select data-s="bike">${opt('none', s.bike || 'none', 'No highlight')}${opt('side', s.bike, 'Stripe alongside')}${opt('color', s.bike, 'Recolour trail')}</select><input type="color" data-s="bikeColor" value="${s.bikeColor || '#ffd400'}"></div></div>
       ${s.bike === 'side' ? `<label class="row">Stripe width <span class="split"><input type="range" data-s="bikeWidth" data-num min="0.3" max="6" step="0.1" value="${bikeStripe(s).bw}"><span class="muted small" data-mm>${mm(bikeStripe(s).bw)} mm</span></span></label>` : ''}
+      ${L.mode === 'tiles' && L.source === 'osm' ? `<div class="row">Great Walks <div class="split"><input type="checkbox" data-s="great" ${s.great ? 'checked' : ''}><input type="color" data-s="greatColor" value="${s.greatColor || '#2fa8ff'}"></div></div>` : ''}
       ${p.combined ? `<label class="check"><input type="checkbox" data-s="hideRoads" ${s.hideRoads ? 'checked' : ''}> Hide road sections of cycle routes</label>
       <label class="check"><input type="checkbox" data-s="hideTracks" ${s.hideTracks ? 'checked' : ''}> Skip unnamed farm and forestry tracks</label>` : ''}`;
   }
@@ -1231,7 +1232,7 @@ function nzOverview() {
     hwyColor: '#f4e7cf', width: 0.45, opacity: 0.55, casing: false });
   const T = addLayer('osm-all');
   T.name = 'Walking trails';
-  Object.assign(T.style, { hideTracks: true, color: '#ff5533', width: 0.65, casing: true, casingColor: '#3a1a10', casingWidth: 0.25, opacity: 0.95,
+  Object.assign(T.style, { great: true, greatColor: '#2fa8ff', hideTracks: true, color: '#ff5533', width: 0.65, casing: true, casingColor: '#3a1a10', casingWidth: 0.25, opacity: 0.95,
     bike: 'color', bikeColor: '#ffd21f', labels: true, labelWhat: 'routes', labelSize: 6, labelColor: '#2a1608',
     labelFont: 'Open Sans Bold Italic', labelDense: false });
   // Added last so it sits on top: town names win over route names where they collide.

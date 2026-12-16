@@ -412,6 +412,7 @@ export async function drawFurniture(ctx, state, geo) {
         for (const g of GRADES.filter(g => g.id !== 'other')) items.push({ label: g.label, L, color: g.color, indent: true });
       } else items.push({ label: L.name, L, color: L.style.color });
       const bm = (L.source === 'osm' || L.source === 'file') && L.kind !== 'point' ? L.style.bike : 'none';
+      if (L.style.great && L.mode === 'tiles' && L.source === 'osm' && L.style.show !== 'bike') items.push({ label: 'Great Walks', L, color: L.style.greatColor || '#2fa8ff', indent: true });
       if (bm && bm !== 'none' && L.style.show !== 'walk') items.push({ label: 'Bike-friendly', L, color: bm === 'side' ? L.style.color : L.style.bikeColor, stripe: bm === 'side', indent: true });
     }
     if (state.terrain.contours) items.push({ label: 'Contours (20 m interval)', contour: state.terrain.contourColor });

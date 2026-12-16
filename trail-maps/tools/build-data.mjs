@@ -19,7 +19,7 @@ const KEEP = ['name', 'ref', 'highway', 'surface', 'sac_scale', 'mtb:scale', 'mt
 // Clean, printable names for well-known routes (OSM names carry section numbers and
 // prefixes like "GW - 05 Heaphy Track" or "TA08a Boyle Village to Arthurs Pass").
 // Road-based bikepacking tours are left out: their labels would sit on highways.
-const GREAT_WALKS = /^(Lake Waikaremoana|Tongariro Northern Circuit|Abel Tasman Coast Track|Heaphy Track|Paparoa Track|Routeburn Track|Milford Track|Kepler Track|Rakiura Track|Hump Ridge Track|Tuatapere Hump Ridge Track)/i;
+const GREAT_WALKS = /^(Lake Waikaremoana|Tongariro Northern Circuit|Abel Tasman Coast Track|Heaphy Track|Paparoa Track|Routeburn Track|Milford Track|Kepler Track|Rakiura Track|(Tuatapere )?Hump Ridge (Track|Trail))/i;
 function routeLabel(tags) {
   let n = (tags.name || '').trim();
   if (!n) return null;
@@ -34,6 +34,7 @@ function routeLabel(tags) {
   n = n.replace(/^(.*?\b(Track|Trail|Walkway|Circuit|Ride|Way))\s+[-–]\s+.*$/i, '$1');      // drop section names
   if (n === n.toLowerCase()) n = n.replace(/\b\w/g, c => c.toUpperCase());
   if (/^rakiura - /i.test(n)) n = n.replace(/^rakiura - /i, 'Rakiura ').replace(/\b\w/g, c => c.toUpperCase());
+  n = n.replace(/^(Tuatapere )?Hump Ridge (Track|Trail)$/i, 'Hump Ridge Track');
   const great = gw || GREAT_WALKS.test(n);
   const rank = great ? 0 : ta ? 1 : /^(nwn|ncn)$/.test(tags.network || '') ? 2 : /^(rwn|rcn)$/.test(tags.network || '') ? 3 : 4;
   return { name: n, kind: walk ? 'walk' : 'ride', rank, great };

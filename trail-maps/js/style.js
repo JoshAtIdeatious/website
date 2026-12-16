@@ -32,6 +32,8 @@ export function bikeStripe(s) {
 }
 
 const LONG_ROUTE_KM = 120;
+// Mix a #rrggbb colour toward black by f (0..1).
+const darken = (hex, f) => '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - f)).toString(16).padStart(2, '0')).join('');
 const halo = s => Math.min(1.6, Math.max(0.8, s.labelSize * 0.18));     // thinner halos keep tiny text crisp
 const labelSpacing = s => Math.round(Math.max(40, s.labelSize * (s.labelDense ? 12 : 30)));
 
@@ -74,6 +76,16 @@ function lineLayers(L, srcProps) {
     out.push({ id: `${id}-bike`, type: 'line', ...base, filter: bf, layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': s.bikeColor, 'line-width': bw, 'line-offset': off, 'line-opacity': s.opacity } });
   }
+  // Great Walks drawn over the trails in their own colour, from the pre-built routes layer.
+  const great = s.great && srcProps.source === 'nzt' && s.show !== 'bike';
+  if (great) {
+    const gw = { source: 'nzt', 'source-layer': 'routes', filter: ['==', ['get', 'rank'], 0] };
+    const w = s.width * 1.8;
+    if (s.casing) out.push({ id: `${id}-great-casing`, type: 'line', ...gw, layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': s.casingColor, 'line-width': w + s.casingWidth * 2, 'line-opacity': s.opacity * 0.9 } });
+    out.push({ id: `${id}-great`, type: 'line', ...gw, layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': s.greatColor || '#2fa8ff', 'line-width': w, 'line-opacity': s.opacity } });
+  }
   if (s.labels) {
     // "Major routes": one clean name per Great Walk / Great Ride / Te Araroa etc., from
     // the pre-built routes layer, so country-scale maps aren't buried in path names.
@@ -82,6 +94,8 @@ function lineLayers(L, srcProps) {
     // Long routes carry their name along the line; shorter ones (most Great Walks are
     // barely longer than their name at country scale) get a level label beside the trail.
     const LONG = ['>=', ['get', 'km'], LONG_ROUTE_KM];
+    // Great Walk names take a deep shade of the highlight colour, so name and line pair up.
+    const tc = great && routes ? ['case', ['==', ['get', 'rank'], 0], darken(s.greatColor || '#2fa8ff', 0.45), s.labelColor] : s.labelColor;
     const where = routes ? { source: 'nzt', 'source-layer': 'routes', filter: ['all', LONG, ...(kindFilter ? [kindFilter] : [])] } : base;
     if (routes) {
       out.push({
@@ -92,7 +106,7 @@ function lineLayers(L, srcProps) {
           'text-variable-anchor': ['left', 'right', 'top', 'bottom', 'top-left', 'bottom-right'], 'text-radial-offset': 0.5,
           'text-justify': 'auto', 'text-max-width': 7, 'symbol-sort-key': ['get', 'rank'], 'text-padding': Math.max(1, s.labelSize * 0.25),
         },
-        paint: { 'text-color': s.labelColor, 'text-halo-color': 'rgba(255,255,255,0.92)', 'text-halo-width': halo(s), 'text-opacity': s.opacity },
+        paint: { 'text-color': tc, 'text-halo-color': 'rgba(255,255,255,0.92)', 'text-halo-width': halo(s), 'text-opacity': s.opacity },
       });
     }
     out.push({
@@ -104,7 +118,7 @@ function lineLayers(L, srcProps) {
         'text-padding': s.labelDense ? 0 : Math.max(1, s.labelSize * 0.3), 'text-offset': [0, -0.9],
         ...(routes ? { 'symbol-sort-key': ['get', 'rank'], 'text-letter-spacing': 0.03 } : {}),
       },
-      paint: { 'text-color': s.labelColor, 'text-halo-color': 'rgba(255,255,255,0.92)', 'text-halo-width': halo(s), 'text-opacity': s.opacity },
+      paint: { 'text-color': tc, 'text-halo-color': 'rgba(255,255,255,0.92)', 'text-halo-width': halo(s), 'text-opacity': s.opacity },
     });
   }
   return out;
