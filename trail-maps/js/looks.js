@@ -73,8 +73,9 @@ export function registerFx() {
     const im = g.getImageData(0, 0, c.width, c.height);
     if (seaMode) {
       const sea = await naturalSea(+z, +x, +y, c.width, c.height);
-      if (!sea) { if (empty) return { data: await emptyTile() }; return { data: await srcBlob.arrayBuffer() }; }
-      paintSea(im, { z: +z, x: +x, y: +y, k: parseFloat(strength), colour: mode.slice(4), ...sea });
+      const patched = bmp && /eox\.at/.test(src) && await patchFiordland(im, +z, +x, +y, sea?.alpha, abort.signal);
+      if (!sea && !patched) { if (empty) return { data: await emptyTile() }; return { data: await srcBlob.arrayBuffer() }; }
+      if (sea) paintSea(im, { z: +z, x: +x, y: +y, k: parseFloat(strength), colour: mode.slice(4), ...sea });
     } else {
       const ctx = { z: +z, x: +x, y: +y, k: parseFloat(strength), sea: await seaMask(+z, +x, +y, c.width, c.height, abort.signal) };
       if (mode === 'poster') poster(im, ctx);
@@ -183,6 +184,58 @@ async function naturalSea(z, x, y, w, h) {
   }
   return any ? { alpha, glow, coast, trustPhoto } : null;
 }
+// ---- Fiordland cloud patch (EOX 2016) ------------------------------------------------------
+// EOX's 2016 mosaic covers the outer Fiordland coast with a cloudier pass, and its edge
+// shows as a line from Milford Sound south. West of that line, swap in LINZ aerial imagery,
+// recoloured to EOX's tones (per-channel fit over clean Fiordland forest where both overlap),
+// faded in over 8 km so there's no new seam. Land only: the sea is painted afterwards.
+const FIORD_EDGE = [[168.34, -43.93], [167.94, -44.33], [167.56, -44.72], [167.2, -45.19],
+  [167.02, -45.58], [166.95, -45.92], [166.91, -46.3], [166.91, -46.7]];   // north → south
+const FIORD_BOX = [166.2, -46.8, 168.4, -43.9];
+const FIORD_FADE_KM = 8;
+const LINZ_TO_EOX = [[0.701, 0.671, 0.635], [0.7, 6.7, 23.7]];          // gain, offset per channel
+async function patchFiordland(im, z, x, y, seaAlpha, signal) {
+  const [w0, n0] = tileLonLat(z, x, y), [e0, s0] = tileLonLat(z, x + 1, y + 1);
+  if (e0 < FIORD_BOX[0] || w0 > FIORD_BOX[2] || n0 < FIORD_BOX[1] || s0 > FIORD_BOX[3] || !fxKey) return false;
+  const w = im.width, h = im.height, n = 2 ** z;
+  const kx = 111.2 * Math.cos(45 * Math.PI / 180), ky = 111.2;
+  const westKm = (lon, lat) => {             // distance west of the edge (negative = east)
+    let best = Infinity, sign = 0;
+    for (let i = 1; i < FIORD_EDGE.length; i++) {
+      const [x1, y1] = FIORD_EDGE[i - 1], [x2, y2] = FIORD_EDGE[i];
+      const ax = (lon - x1) * kx, ay = (lat - y1) * ky, bx = (x2 - x1) * kx, by = (y2 - y1) * ky;
+      const t = Math.max(0, Math.min(1, (ax * bx + ay * by) / (bx * bx + by * by)));
+      const d = Math.hypot(ax - t * bx, ay - t * by);
+      if (d < best) { best = d; sign = Math.sign(bx * ay - by * ax); }
+    }
+    return -best * sign;
+  };
+  // Quick reject: tile wholly east of the fade zone.
+  if (Math.max(westKm(w0, n0), westKm(w0, s0), westKm(e0, n0), westKm(e0, s0)) <= 0) return false;
+  const r = await fetch(`https://basemaps.linz.govt.nz/v1/tiles/aerial/WebMercatorQuad/${z}/${x}/${y}.webp?api=${fxKey}`, { signal }).catch(() => null);
+  if (!r?.ok || r.status === 204) return false;
+  const bmp = await createImageBitmap(await r.blob()).catch(() => null);
+  if (!bmp) return false;
+  const c = new OffscreenCanvas(w, h), g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(bmp, 0, 0, w, h);
+  const L = g.getImageData(0, 0, w, h).data, d = im.data;
+  const [gain, off] = LINZ_TO_EOX;
+  for (let row = 0; row < h; row++) {
+    const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + (row + 0.5) / h) / n))) * 180 / Math.PI;
+    for (let col = 0; col < w; col++) {
+      const lon = (x + (col + 0.5) / w) / n * 360 - 180;
+      let s = westKm(lon, lat) / FIORD_FADE_KM;
+      if (s <= 0) continue;
+      s = Math.min(1, s); s = s * s * (3 - 2 * s);
+      const p = row * w + col, i = p * 4;
+      if (seaAlpha) s *= 1 - seaAlpha[p];
+      if (!s || !L[i + 3]) continue;
+      for (let ch = 0; ch < 3; ch++) d[i + ch] = d[i + ch] * (1 - s) + (L[i + ch] * gain[ch] + off[ch]) * s;
+    }
+  }
+  return true;
+}
+
 const rgbOf = hx => [0, 2, 4].map(i => parseInt(hx.replace('#', '').slice(i, i + 2), 16));
 function paintSea(im, { x, y, k, colour, alpha, glow, coast, trustPhoto }) {
   const w = im.width, h = im.height, d = im.data;
