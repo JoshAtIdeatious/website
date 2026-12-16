@@ -1200,6 +1200,8 @@ function finishExport({ blob, ext, q, fits }, g, t0) {
   const qNote = q ? ` at ${Math.round(q * 100)}% quality` : '';
   if (p.quality === 'target' && ext !== 'png' && (!fits || mb > p.targetMB)) {
     toast(`Saved ${mb.toFixed(1)} MB${qNote}, over your ${p.targetMB} MB target. Lower the DPI to get it smaller.`, 8000);
+  } else if (g.incomplete) {
+    toast(`Saved ${mb.toFixed(1)} MB, but some imagery tiles never arrived, so check it for gaps before printing.`, 10000);
   } else toast(`Saved ${mb.toFixed(1)} MB${qNote} in ${secs} s`);
 }
 // ---- Templates ---------------------------------------------------------------------------

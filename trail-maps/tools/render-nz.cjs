@@ -10,6 +10,7 @@ const [out, name, base, dpiArg, crop] = process.argv.slice(2);
   const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
   const p = await b.newPage({ viewport: { width: 1400, height: 1000 } });
   p.on('pageerror', e => console.log('pageerror:', e.message));
+  p.on('console', m => { if (m.type() === 'error' && !/GL Driver/.test(m.text())) console.log('console:', m.text().slice(0, 300)); });
   await p.goto('http://localhost:8765/');
   await p.waitForFunction(() => window.__map && window.__map.loaded(), null, { timeout: 90000 });
   await p.waitForTimeout(3000);

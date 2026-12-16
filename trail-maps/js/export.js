@@ -83,17 +83,29 @@ function glLimit() {
   return glLimitCache;
 }
 
-function waitIdle(map, signal, ms = 120000) {
+// Waits for a map event. Big sheets can take minutes (thousands of tiles, sea and look
+// processing), so this only gives up when nothing has arrived for `stall` ms, not after
+// a fixed time. Resolves true on the event, false on a stall.
+function waitFor(map, event, signal, stall = 90000, max = 1800000) {
   return new Promise((resolve, reject) => {
-    let done = false;
-    const finish = fn => { if (!done) { done = true; clearTimeout(t); signal?.removeEventListener('abort', onAbort); fn(); } };
+    let done = false, t;
+    const arm = () => { clearTimeout(t); t = setTimeout(() => finish(() => resolve(false)), stall); };
+    const onData = () => arm();
+    const finish = fn => {
+      if (done) return;
+      done = true; clearTimeout(t); clearTimeout(cap);
+      map.off('sourcedata', onData); signal?.removeEventListener('abort', onAbort); fn();
+    };
     const onAbort = () => finish(() => reject(new DOMException('Cancelled', 'AbortError')));
-    const t = setTimeout(() => finish(() => resolve(false)), ms);
+    const cap = setTimeout(() => finish(() => resolve(false)), max);
+    arm();
+    map.on('sourcedata', onData);
     signal?.addEventListener('abort', onAbort);
-    map.once('idle', () => finish(() => resolve(true)));
-    map.triggerRepaint();
+    map.once(event, () => finish(() => resolve(true)));
+    if (event === 'idle') map.triggerRepaint();
   });
 }
+const waitIdle = (map, signal) => waitFor(map, 'idle', signal);
 
 // Renders the sheet in chunks (GPUs cap canvas size) and stitches them into one big canvas.
 // Raster tile zoom offset for an export: at least as many imagery pixels as print pixels
@@ -185,17 +197,12 @@ export async function renderPrint({ state, key, topo, geo, onProgress, signal, o
           });
           attachIcons(map);
           map.on('error', e => console.warn('render error', e?.error));
-          await new Promise((res, rej) => {
-            const t = setTimeout(() => rej(new Error('The map didn’t load')), 60000);
-            const onAbort = () => { clearTimeout(t); rej(new DOMException('Cancelled', 'AbortError')); };
-            signal?.addEventListener('abort', onAbort, { once: true });
-            map.once('load', () => { clearTimeout(t); signal?.removeEventListener('abort', onAbort); res(); });
-          });
+          if (!await waitFor(map, 'load', signal)) throw new Error('The map didn’t load (no tiles arrived for 90 s). Check your connection and try again.');
         } else {
           map.jumpTo({ center: ctr, zoom: exportZoom });
         }
         const ok = await waitIdle(map, signal);
-        if (!ok && !warned) { warned = true; console.warn('Some tiles timed out; continuing.'); }
+        if (!ok && !warned) { warned = true; geo.incomplete = true; console.warn('Some tiles timed out; continuing.'); }
         const src = map.getCanvas();
         if (onChunk) {
           // Overlap neighbours by 2 px so PDF viewers never show hairline gaps at joins.
