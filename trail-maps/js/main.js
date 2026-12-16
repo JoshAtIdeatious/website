@@ -1214,7 +1214,7 @@ function nzOverview() {
     title: 'Aotearoa New Zealand', subtitle: 'Walking and biking trails', showTitle: true, showLegend: true,
     showScale: true, showNorth: true, showAttribution: true, frame: true, creditsEdited: false, legendPos: 'top',
   });
-  state.imagery.base = 'aerial';
+  state.imagery.base = 'eox-s2-2016';     // most natural colours at country scale; swap in the Imagery tab
   state.look = { ...state.look, mode: 'photo' };
   state.sea = { ...state.sea, natural: true };
   Object.assign(state.terrain, { labels: true, contours: false, hillshade: false });

@@ -54,7 +54,7 @@ The raster effects run per tile in the browser through a custom `fx://` MapLibre
 
 ## Templates (Print tab)
 
-**Whole of NZ, every trail (A1)** sets up a country poster: LINZ aerial, natural sea, every trail (no unnamed farm tracks) with bike-friendly ones in yellow, major route names, OSM towns sized by population, faint state highways, legend under the title, A1 portrait at 300 dpi, PDF under 100 MB, scale picked to fit the mainland (1:1,800,000).
+**Whole of NZ, every trail (A1)** sets up a country poster: EOX Sentinel-2 2016 (most natural colours; swap for LINZ aerial in the Imagery tab), natural sea, every trail (no unnamed farm tracks) with bike-friendly ones in yellow, major route names, OSM towns sized by population, faint state highways, legend under the title, A1 portrait at 300 dpi, PDF under 100 MB, scale picked to fit the mainland (1:1,800,000).
 
 ## Export
 
