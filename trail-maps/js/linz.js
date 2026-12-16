@@ -1,4 +1,5 @@
 // LINZ Basemaps: API key handling + imagery catalogue.
+import { NET } from './net.js';
 // All LINZ Basemaps imagery is CC BY 4.0 (commercial use allowed with attribution).
 
 export const BASEMAPS = 'https://basemaps.linz.govt.nz';
@@ -75,7 +76,8 @@ export async function registerS2({ from, to, cloud }) {
   if (!j.searchid && !j.id) throw new Error('Sentinel-2 search returned no id');
   return j.searchid || j.id;
 }
-export const s2TileUrl = id => `${PC}/mosaic/${id}/tiles/WebMercatorQuad/{z}/{x}/{y}?collection=sentinel-2-l2a&assets=visual&nodata=0&format=png`;
+// Through net:// so a tile Planetary Computer never answers is retried, not waited on forever.
+export const s2TileUrl = id => `${NET}${PC}/mosaic/${id}/tiles/WebMercatorQuad/{z}/{x}/{y}?collection=sentinel-2-l2a&assets=visual&nodata=0&format=png`;
 
 export function baseSource(id, key, tileSize, img) {
   if (id === 's2') {

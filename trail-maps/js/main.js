@@ -2,6 +2,7 @@ import { getKey, setCustomKey, isCustomKey, loadCatalog, loadTopoStyle, FIXED_BA
 import { PRESETS, LICENCES, GRADES, fetchOSM, fetchDOC, parseFile, bboxOf } from './sources.js';
 import { buildStyle, attachIcons, FONTS, DASHES, ROAD_CLASSES, PLACE_CATS, roadLook, OSM_ROADS_QUERY, bikeStripe } from './style.js';
 import { checkData, register as registerPmtiles } from './data.js';
+import { registerNet } from './net.js';
 import { registerFx, setFxKey, LOOKS, SEA_DEFAULT } from './looks.js';
 import { printGeometry, boundsOf, niceScale, renderPrint, encode, pdfWriter, tileScaleFor, worldFile, download, paperSize } from './export.js';
 
@@ -77,6 +78,7 @@ let topo = null;
 
 // Remember exactly what the map was created with: syncMap diffs against this, so
 // state changes made before the map finishes loading are still applied.
+registerNet();
 registerFx();
 setFxKey(key);
 registerPmtiles();

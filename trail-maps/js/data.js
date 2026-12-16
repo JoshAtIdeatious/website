@@ -1,3 +1,5 @@
+import { retryingPmtilesSource } from './net.js';
+
 // Pre-built NZ trail tiles (see .github/workflows/trail-data.yml).
 // ?data=http://localhost:PORT tries a locally built copy (local addresses only).
 const local = new URLSearchParams(location.search).get('data');
@@ -10,7 +12,9 @@ let registered = false;
 // Must run before the map is created: saved layers may use pmtiles:// straight away.
 export function register() {
   if (registered || !window.pmtiles) return;
-  maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile);
+  const protocol = new pmtiles.Protocol();
+  for (const u of [TILES_URL, ROADS_URL]) protocol.add(new pmtiles.PMTiles(retryingPmtilesSource(u.slice('pmtiles://'.length))));
+  maplibregl.addProtocol('pmtiles', protocol.tile);
   registered = true;
 }
 

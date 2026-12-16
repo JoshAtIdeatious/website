@@ -4,6 +4,8 @@
 // base: aerial | eox-s2-2016 | s2:<key> (e.g. s2:2026-sum, a season button on the Imagery tab)
 // Full sheet: JPEG at <dpi> with imagery detail +1 (same imagery tiles as a 300 dpi print).
 // With crop: a 160×110 mm patch at the same scale and 300 dpi (true print size).
+// Renders in parts of TM_PART_LIMIT px (default 2048): headless Chromium draws with a
+// software GPU, and one A1-sized frame of thousands of tiles comes back blank.
 const { chromium } = require('playwright');
 const [out, name, base, dpiArg, crop] = process.argv.slice(2);
 (async () => {
@@ -17,8 +19,9 @@ const [out, name, base, dpiArg, crop] = process.argv.slice(2);
   await p.evaluate(() => document.querySelector('#tpl-nz').click());
   await p.waitForTimeout(3000);
   if (base.startsWith('s2:')) {
-    await p.evaluate(() => document.querySelector('#kinds [data-kind="satellite"]')?.click());
-    await p.waitForSelector('#s2-grid [data-s2key]');
+    // The season grid is only built once the Satellite panel is shown.
+    await p.evaluate(() => document.querySelector('#kinds [data-kind="satellite"]').click());
+    await p.waitForSelector(`#s2-grid [data-s2key="${base.slice(3)}"]`, { state: 'attached', timeout: 10000 });
     await p.evaluate(k => document.querySelector(`#s2-grid [data-s2key="${k}"]`).click(), base.slice(3));
     await p.waitForFunction(() => __tm.state.imagery.base === 's2' && __tm.state.imagery.s2.searchid, null, { timeout: 120000 });
   } else await p.evaluate(id => __tm.setBase(id), base);
@@ -34,6 +37,7 @@ const [out, name, base, dpiArg, crop] = process.argv.slice(2);
     __tm.syncMap();
   }, [dpi, crop || null, +(process.env.DETAIL ?? 1), process.env.SEA !== '0']);
   await p.waitForTimeout(5000);
+  await p.evaluate(n => { window.__tmPartLimit = n; }, +(process.env.TM_PART_LIMIT || 2048));
   const t0 = Date.now();
   const data = await p.evaluate(async () => {
     const orig = HTMLAnchorElement.prototype.click;

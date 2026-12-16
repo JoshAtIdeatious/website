@@ -89,7 +89,13 @@ function glLimit() {
 function waitFor(map, event, signal, stall = 90000, max = 1800000) {
   return new Promise((resolve, reject) => {
     let done = false, t;
-    const arm = () => { clearTimeout(t); t = setTimeout(() => finish(() => resolve(false)), stall); };
+    // A timer that fires well after it was due means the page itself was frozen (a huge
+    // frame being drawn, e.g. by a software GPU). That's work, not a stall: wait again.
+    const arm = () => {
+      clearTimeout(t);
+      const due = Date.now() + stall;
+      t = setTimeout(() => Date.now() - due > 5000 ? arm() : finish(() => resolve(false)), stall);
+    };
     const onData = () => arm();
     const finish = fn => {
       if (done) return;
@@ -193,7 +199,9 @@ export async function renderPrint({ state, key, topo, geo, onProgress, signal, o
           map = new maplibregl.Map({
             container: holder, style, center: ctr, zoom: exportZoom, pixelRatio: pr,
             interactive: false, attributionControl: false, preserveDrawingBuffer: true,
-            fadeDuration: 0, maxZoom: 24, renderWorldCopies: false, maxTileCacheSize: 2000,
+            // World copies on: with them off, MapLibre pulls any viewport that crosses 180°
+            // back west, so parts of an NZ sheet near the antimeridian drew the wrong place.
+            fadeDuration: 0, maxZoom: 24, renderWorldCopies: true, maxTileCacheSize: 2000,
           });
           attachIcons(map);
           map.on('error', e => console.warn('render error', e?.error));
