@@ -1,0 +1,50 @@
+// Headless render of the "Whole of NZ" template with a chosen imagery base.
+// Usage (serve trail-maps/ on :8765 first):
+//   node tools/render-nz.cjs <outDir> <name> <base> [dpi=150] [crop lon,lat]
+// base: aerial | eox-s2-2016 | s2:<key> (e.g. s2:2026-sum, a season button on the Imagery tab)
+// Full sheet: JPEG at <dpi> with imagery detail +1 (same imagery tiles as a 300 dpi print).
+// With crop: a 160×110 mm patch at the same scale and 300 dpi (true print size).
+const { chromium } = require('playwright');
+const [out, name, base, dpiArg, crop] = process.argv.slice(2);
+(async () => {
+  const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+  const p = await b.newPage({ viewport: { width: 1400, height: 1000 } });
+  p.on('pageerror', e => console.log('pageerror:', e.message));
+  await p.goto('http://localhost:8765/');
+  await p.waitForFunction(() => window.__map && window.__map.loaded(), null, { timeout: 90000 });
+  await p.waitForTimeout(3000);
+  await p.evaluate(() => document.querySelector('#tpl-nz').click());
+  await p.waitForTimeout(3000);
+  if (base.startsWith('s2:')) {
+    await p.evaluate(k => document.querySelector(`#s2-grid [data-s2key="${k}"]`).click(), base.slice(3));
+    await p.waitForFunction(() => __tm.state.imagery.base === 's2' && __tm.state.imagery.s2.searchid, null, { timeout: 120000 });
+  } else await p.evaluate(id => __tm.setBase(id), base);
+  const dpi = crop ? 300 : +(dpiArg || 150);
+  await p.evaluate(([dpi, crop]) => {
+    Object.assign(__tm.state.print, { dpi, format: 'jpg', quality: '0.9', imageDetail: crop ? 0 : 1 });
+    if (crop) {
+      const [lon, lat] = crop.split(',').map(Number);
+      Object.assign(__tm.state.print, { paper: 'custom', customW: 160, customH: 110, orientation: 'landscape', title: '', showLegend: false, showNorth: false, showScale: false });
+      __map.jumpTo({ center: [lon, lat], zoom: 8.5 });
+    }
+    __tm.syncMap();
+  }, [dpi, crop || null]);
+  await p.waitForTimeout(5000);
+  const t0 = Date.now();
+  const data = await p.evaluate(async () => {
+    const orig = HTMLAnchorElement.prototype.click;
+    window.__dl = null;
+    HTMLAnchorElement.prototype.click = function () { if (/\.(jpg|png|pdf)$/.test(this.download || '')) window.__dl = this.href; };
+    await __tm.runExport();
+    HTMLAnchorElement.prototype.click = orig;
+    if (!window.__dl) return null;
+    const buf = new Uint8Array(await (await fetch(window.__dl)).arrayBuffer());
+    let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    return btoa(s);
+  });
+  if (!data) { console.log('export failed'); process.exit(1); }
+  const file = `${out}/${name}.jpg`;
+  require('fs').writeFileSync(file, Buffer.from(data, 'base64'));
+  console.log(`${file} in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  await b.close();
+})();
