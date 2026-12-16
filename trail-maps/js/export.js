@@ -199,7 +199,9 @@ export async function renderPrint({ state, key, topo, geo, onProgress, signal, o
           map = new maplibregl.Map({
             container: holder, style, center: ctr, zoom: exportZoom, pixelRatio: pr,
             interactive: false, attributionControl: false, preserveDrawingBuffer: true,
-            fadeDuration: 0, maxZoom: 24, renderWorldCopies: false, maxTileCacheSize: 2000,
+            // World copies on: with them off, MapLibre pulls any viewport that crosses 180°
+            // back west, so parts of an NZ sheet near the antimeridian drew the wrong place.
+            fadeDuration: 0, maxZoom: 24, renderWorldCopies: true, maxTileCacheSize: 2000,
           });
           attachIcons(map);
           map.on('error', e => console.warn('render error', e?.error));

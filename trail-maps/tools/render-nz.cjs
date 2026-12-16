@@ -4,6 +4,8 @@
 // base: aerial | eox-s2-2016 | s2:<key> (e.g. s2:2026-sum, a season button on the Imagery tab)
 // Full sheet: JPEG at <dpi> with imagery detail +1 (same imagery tiles as a 300 dpi print).
 // With crop: a 160×110 mm patch at the same scale and 300 dpi (true print size).
+// Renders in parts of TM_PART_LIMIT px (default 2048): headless Chromium draws with a
+// software GPU, and one A1-sized frame of thousands of tiles comes back blank.
 const { chromium } = require('playwright');
 const [out, name, base, dpiArg, crop] = process.argv.slice(2);
 (async () => {
@@ -34,6 +36,7 @@ const [out, name, base, dpiArg, crop] = process.argv.slice(2);
     __tm.syncMap();
   }, [dpi, crop || null]);
   await p.waitForTimeout(5000);
+  await p.evaluate(n => { window.__tmPartLimit = n; }, +(process.env.TM_PART_LIMIT || 2048));
   const t0 = Date.now();
   const data = await p.evaluate(async () => {
     const orig = HTMLAnchorElement.prototype.click;
