@@ -21,15 +21,15 @@ const [out, name, base, dpiArg, crop] = process.argv.slice(2);
     await p.waitForFunction(() => __tm.state.imagery.base === 's2' && __tm.state.imagery.s2.searchid, null, { timeout: 120000 });
   } else await p.evaluate(id => __tm.setBase(id), base);
   const dpi = crop ? 300 : +(dpiArg || 150);
-  await p.evaluate(([dpi, crop]) => {
-    Object.assign(__tm.state.print, { dpi, format: 'jpg', quality: '0.9', imageDetail: crop ? 0 : 1 });
+  await p.evaluate(([dpi, crop, DETAIL]) => {
+    Object.assign(__tm.state.print, { dpi, format: 'jpg', quality: '0.9', imageDetail: crop ? 0 : DETAIL });
     if (crop) {
       const [lon, lat] = crop.split(',').map(Number);
       Object.assign(__tm.state.print, { paper: 'custom', customW: 160, customH: 110, orientation: 'landscape', title: '', showLegend: false, showNorth: false, showScale: false });
       __map.jumpTo({ center: [lon, lat], zoom: 8.5 });
     }
     __tm.syncMap();
-  }, [dpi, crop || null]);
+  }, [dpi, crop || null, +(process.env.DETAIL ?? 1)]);
   await p.waitForTimeout(5000);
   const t0 = Date.now();
   const data = await p.evaluate(async () => {
