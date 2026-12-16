@@ -158,6 +158,13 @@ export const PRESETS = {
       classes: { highway: true, main: true, local: true, gravel: true, rail: false },
     },
   },
+  'osm-towns': {
+    tiles: { layer: 'towns' },
+    group: 'Roads', source: 'osm', kind: 'point', name: 'Towns & cities',
+    desc: 'Town names that still show on whole-country maps',
+    query: `(node["place"~"^(city|town)$"]["name"](${B}););out tags;`,
+    style: POINT('#ffffff', { size: 2.5, casing: true, casingColor: '#333333', labelSize: 11, labelColor: '#1b1b1b' }),
+  },
   'osm-places': {
     tiles: { layer: 'pois', filter: ['==', ['get', 'poi'], 'place'] },
     group: 'Roads', source: 'osm', kind: 'point', name: 'Villages & localities',

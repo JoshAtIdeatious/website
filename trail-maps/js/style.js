@@ -2,7 +2,7 @@
 import { GLYPHS, tileUrl, demUrl, topoVectorUrl, baseSource } from './linz.js';
 import { GRADES, PRESETS } from './sources.js';
 import { TILES_URL, ROADS_URL } from './data.js';
-import { applyLook } from './looks.js';
+import { applyLook, fxTiles, SEA_DEFAULT } from './looks.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
@@ -31,6 +31,8 @@ export function bikeStripe(s) {
   return { bw, off: s.width / 2 + gap + bw / 2, halo: s.casing ? Math.max(0.3, bw * 0.5) : 0 };
 }
 
+const LONG_ROUTE_KM = 120;
+const halo = s => Math.min(1.6, Math.max(0.8, s.labelSize * 0.18));     // thinner halos keep tiny text crisp
 const labelSpacing = s => Math.round(Math.max(40, s.labelSize * (s.labelDense ? 12 : 30)));
 
 function lineLayers(L, srcProps) {
@@ -45,6 +47,8 @@ function lineLayers(L, srcProps) {
   if (osm && s.show === 'bike') parts.push(['==', ['get', '_bike'], true]);
   if (osm && s.show === 'walk') parts.push(['==', ['get', '_walk'], true]);
   if (osm && s.hideRoads) parts.push(['!=', ['get', '_road'], true]);
+  // Unnamed 4WD / farm / forestry tracks that aren't part of a route: noise at country scale.
+  if (osm && s.hideTracks) parts.push(['!', ['all', ['==', ['get', 'highway'], 'track'], ['!', ['has', 'name']], ['!', ['has', '_rtypes']], ['!', ['has', 'mtb:scale']]]]);
   const filter = parts.length > 1 ? ['all', ...parts] : parts[0];
   const base = { source: srcProps.source, ...(srcProps['source-layer'] ? { 'source-layer': srcProps['source-layer'] } : {}), ...(filter ? { filter } : {}) };
   const round = s.dash === 'dot' || s.dash === 'dashdot';
@@ -71,14 +75,36 @@ function lineLayers(L, srcProps) {
       paint: { 'line-color': s.bikeColor, 'line-width': bw, 'line-offset': off, 'line-opacity': s.opacity } });
   }
   if (s.labels) {
+    // "Major routes": one clean name per Great Walk / Great Ride / Te Araroa etc., from
+    // the pre-built routes layer, so country-scale maps aren't buried in path names.
+    const routes = s.labelWhat === 'routes' && srcProps.source === 'nzt';
+    const kindFilter = s.show === 'bike' ? ['==', ['get', 'kind'], 'ride'] : s.show === 'walk' ? ['==', ['get', 'kind'], 'walk'] : null;
+    // Long routes carry their name along the line; shorter ones (most Great Walks are
+    // barely longer than their name at country scale) get a level label beside the trail.
+    const LONG = ['>=', ['get', 'km'], LONG_ROUTE_KM];
+    const where = routes ? { source: 'nzt', 'source-layer': 'routes', filter: ['all', LONG, ...(kindFilter ? [kindFilter] : [])] } : base;
+    if (routes) {
+      out.push({
+        id: `${id}-label-pt`, type: 'symbol', source: 'nzt', 'source-layer': 'route_pts',
+        filter: ['all', ['!', LONG], ...(kindFilter ? [kindFilter] : [])],
+        layout: {
+          'text-field': ['get', 'name'], 'text-font': [s.labelFont || 'Open Sans Bold'], 'text-size': s.labelSize,
+          'text-variable-anchor': ['left', 'right', 'top', 'bottom', 'top-left', 'bottom-right'], 'text-radial-offset': 0.5,
+          'text-justify': 'auto', 'text-max-width': 7, 'symbol-sort-key': ['get', 'rank'], 'text-padding': Math.max(1, s.labelSize * 0.25),
+        },
+        paint: { 'text-color': s.labelColor, 'text-halo-color': 'rgba(255,255,255,0.92)', 'text-halo-width': halo(s), 'text-opacity': s.opacity },
+      });
+    }
     out.push({
-      id: `${id}-label`, type: 'symbol', ...base,
+      id: `${id}-label`, type: 'symbol', ...where,
       layout: {
         'symbol-placement': 'line', 'text-field': ['coalesce', ['get', 'name'], ''], 'text-font': [s.labelFont || 'Open Sans Bold'],
         // Spacing and padding scale with text size, so tiny print labels repeat densely.
-        'text-size': s.labelSize, 'symbol-spacing': labelSpacing(s), 'text-max-angle': 35, 'text-padding': s.labelDense ? 0 : Math.max(1, s.labelSize * 0.3), 'text-offset': [0, -0.9],
+        'text-size': s.labelSize, 'symbol-spacing': routes ? Math.max(labelSpacing(s), s.labelSize * 40) : labelSpacing(s), 'text-max-angle': routes ? 50 : 35,
+        'text-padding': s.labelDense ? 0 : Math.max(1, s.labelSize * 0.3), 'text-offset': [0, -0.9],
+        ...(routes ? { 'symbol-sort-key': ['get', 'rank'], 'text-letter-spacing': 0.03 } : {}),
       },
-      paint: { 'text-color': s.labelColor, 'text-halo-color': 'rgba(255,255,255,0.92)', 'text-halo-width': 1.6, 'text-opacity': s.opacity },
+      paint: { 'text-color': s.labelColor, 'text-halo-color': 'rgba(255,255,255,0.92)', 'text-halo-width': halo(s), 'text-opacity': s.opacity },
     });
   }
   return out;
@@ -114,10 +140,10 @@ function pointLayers(L, srcProps) {
       id: `${id}-label`, type: 'symbol', ...base,
       layout: {
         'text-field': ['coalesce', ['get', s.labelField || 'name'], ['get', 'name'], ''], 'text-font': [s.labelFont || 'Open Sans Bold'],
-        'text-size': s.labelSize, 'text-anchor': 'top', 'text-offset': [0, Math.max(0.8, s.size / 8)], 'text-optional': true,
-        'text-max-width': 9,
+        'text-size': ['match', ['get', 'place'], 'city', s.labelSize * 1.3, s.labelSize], 'text-anchor': 'top', 'text-offset': [0, Math.max(0.8, s.size / 8)], 'text-optional': true,
+        'text-max-width': 9, 'symbol-sort-key': ['-', 0, ['coalesce', ['get', 'population'], 0]],   // biggest towns win
       },
-      paint: { 'text-color': s.labelColor, 'text-halo-color': 'rgba(255,255,255,0.92)', 'text-halo-width': 1.6, 'text-opacity': s.opacity },
+      paint: { 'text-color': s.labelColor, 'text-halo-color': 'rgba(255,255,255,0.92)', 'text-halo-width': halo(s), 'text-opacity': s.opacity },
     });
   }
   return out;
@@ -210,6 +236,10 @@ function placeLabels(P) {
 }
 
 // Posterised / Watercolour only make sense on photos: a scanned topo map stays as printed.
+export function seaActive(state) {
+  return !!state.sea?.natural && effectiveLook(state).mode === 'photo' && !/topo\d/.test(state.imagery.base);
+}
+
 export function effectiveLook(state) {
   const look = state.look || { mode: 'photo' };
   if (look.mode !== 'illustrated' && /topo\d/.test(state.imagery.base)) return { ...look, mode: 'photo' };
@@ -241,6 +271,14 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
   const t = state.terrain;
   const look = effectiveLook(state);
   const lookMode = look.mode;
+  // Natural sea: repaint the depth-shaded / silty sea in photos as calm open ocean.
+  if (seaActive(state)) {
+    const colour = state.sea.colour || SEA_DEFAULT;
+    for (const id of ['base', 'fill']) {
+      if (sources[id]?.tiles) sources[id] = { ...sources[id], tiles: fxTiles(sources[id].tiles, `sea_${colour.slice(1)}`, state.sea.glow ?? 0.45) };
+    }
+    layers[0].paint['background-color'] = colour;
+  }
   // Flat-colour looks need relief to read as terrain, so they always get hillshade.
   const shade = t.hillshade || lookMode === 'illustrated' || lookMode === 'poster';
   const shadeStrength = t.hillshade ? t.hillshadeStrength : 0.35;

@@ -30,7 +30,7 @@ function tileLonLat(z, x, y) {
 }
 async function seaMask(z, x, y, w, h, signal) {
   const [w0, n0] = tileLonLat(z, x, y), [e0, s0] = tileLonLat(z, x + 1, y + 1);
-  const inNZ = (e0 > 165 && w0 < 179.5 && n0 > -48.5 && s0 < -33.5) || (e0 > -177.5 && w0 < -175.5 && n0 > -44.5 && s0 < -43.5);
+  const inNZ = e0 > 165 && w0 < 179.5 && n0 > -48.5 && s0 < -33.5;   // not the Chathams: the DEM leaves them out
   if (!inNZ || !fxKey) return null;
   const dz = Math.max(0, z - 15), zz = z - dz, n = 2 ** dz;
   const px = Math.floor(x / n), py = Math.floor(y / n);
@@ -63,19 +63,151 @@ export function registerFx() {
     const res = await fetch(src, { signal: abort.signal });
     if (!res.ok) throw new Error(`tile ${res.status}`);
     const srcBlob = await res.blob();
-    if (res.status === 204 || !srcBlob.size) return { data: await emptyTile() };   // no imagery here
-    const bmp = await createImageBitmap(srcBlob);
-    const c = new OffscreenCanvas(bmp.width, bmp.height);
+    const empty = res.status === 204 || !srcBlob.size;
+    const seaMode = mode.startsWith('sea_');
+    if (empty && !seaMode) return { data: await emptyTile() };   // no imagery here
+    const bmp = empty ? null : await createImageBitmap(srcBlob);
+    const c = new OffscreenCanvas(bmp?.width || 256, bmp?.height || 256);
     const g = c.getContext('2d', { willReadFrequently: true });
-    g.drawImage(bmp, 0, 0);
+    if (bmp) g.drawImage(bmp, 0, 0);
     const im = g.getImageData(0, 0, c.width, c.height);
-    const ctx = { z: +z, x: +x, y: +y, k: parseFloat(strength), sea: await seaMask(+z, +x, +y, c.width, c.height, abort.signal) };
-    if (mode === 'poster') poster(im, ctx);
-    else if (mode === 'watercolour') watercolour(im, ctx);
+    if (seaMode) {
+      const sea = await naturalSea(+z, +x, +y, c.width, c.height);
+      if (!sea) { if (empty) return { data: await emptyTile() }; return { data: await srcBlob.arrayBuffer() }; }
+      paintSea(im, { z: +z, x: +x, y: +y, k: parseFloat(strength), colour: mode.slice(4), ...sea });
+    } else {
+      const ctx = { z: +z, x: +x, y: +y, k: parseFloat(strength), sea: await seaMask(+z, +x, +y, c.width, c.height, abort.signal) };
+      if (mode === 'poster') poster(im, ctx);
+      else if (mode === 'watercolour') watercolour(im, ctx);
+    }
     g.putImageData(im, 0, 0);
     const blob = await c.convertToBlob({ type: 'image/png' });
     return { data: await blob.arrayBuffer() };
   });
+}
+
+// ---- Natural sea ---------------------------------------------------------------------
+// LINZ's aerial basemap fills the sea with shaded depth, and satellite mosaics show
+// shallows and silt plumes. This repaints it as calm, even ocean: deep blue, a touch
+// lighter inshore, faint world-anchored texture. The coastline comes from LINZ elevation
+// (sea = 0 m), looked at with a tile of context on every side so tiles join seamlessly.
+export const SEA_DEFAULT = '#0f3552';
+const SEA_ZONE = [160, -56, 190, -28];                 // lon 0..360: where the DEM's 0 m means sea
+const NO_DEM = [                                       // islands the DEM leaves out: trust the photo there
+  [183, -44.7, 184.2, -43.3],                          // Chatham Islands
+  [165.5, -51.1, 166.6, -50.3], [168.8, -52.8, 169.4, -52.3],   // Auckland, Campbell
+  [178.3, -49.9, 179.3, -47.6], [181.3, -31.6, 182.6, -29],     // Bounty/Antipodes, Kermadecs
+  [166.4, -48.2, 166.8, -47.9], [171.9, -34.3, 172.4, -34],     // Snares, Three Kings
+];
+const demCache = new Map();
+function demSea(z, x, y) {                             // 256×256, 1 = sea; null if unavailable
+  const n = 2 ** z;
+  if (y < 0 || y >= n) return Promise.resolve(null);
+  x = ((x % n) + n) % n;
+  const key = `${z}/${x}/${y}`;
+  if (demCache.has(key)) return demCache.get(key);
+  const p = (async () => {
+    const r = await fetch(`https://basemaps.linz.govt.nz/v1/tiles/elevation/WebMercatorQuad/${z}/${x}/${y}.png?pipeline=terrain-rgb&api=${fxKey}`);
+    if (!r.ok) throw new Error(r.status);
+    const bmp = await createImageBitmap(await r.blob());
+    const c = new OffscreenCanvas(256, 256), g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(bmp, 0, 0, 256, 256);
+    const d = g.getImageData(0, 0, 256, 256).data, m = new Uint8Array(65536);
+    for (let i = 0, q = 0; q < m.length; i += 4, q++) {
+      m[q] = d[i + 3] > 0 && -10000 + (d[i] * 65536 + d[i + 1] * 256 + d[i + 2]) * 0.1 <= 0.05 ? 1 : 0;
+    }
+    return m;
+  })().catch(() => { demCache.delete(key); return null; });
+  demCache.set(key, p);
+  if (demCache.size > 600) demCache.delete(demCache.keys().next().value);
+  return p;
+}
+function box1(a, w, h, r) {                            // separable box blur, single channel
+  const t = new Float32Array(a.length), o = new Float32Array(a.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let s = 0, n = 0;
+    for (let i = Math.max(0, x - r); i <= Math.min(w - 1, x + r); i++) { s += a[y * w + i]; n++; }
+    t[y * w + x] = s / n;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let s = 0, n = 0;
+    for (let i = Math.max(0, y - r); i <= Math.min(h - 1, y + r); i++) { s += t[i * w + x]; n++; }
+    o[y * w + x] = s / n;
+  }
+  return o;
+}
+const inBox = (lon, lat, b) => lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3];
+async function naturalSea(z, x, y, w, h) {
+  if (!fxKey) return null;
+  const [w0, n0] = tileLonLat(z, x, y), [e0, s0] = tileLonLat(z, x + 1, y + 1);
+  const lon = ((w0 + e0) / 2 + 360) % 360, lat = (n0 + s0) / 2;
+  if (!inBox(lon, lat, SEA_ZONE)) return null;
+  const lw = (w0 + 360) % 360, le = lw + (e0 - w0);
+  const trustPhoto = NO_DEM.some(b => le >= b[0] && lw <= b[2] && n0 >= b[1] && s0 <= b[3]);
+  const zz = Math.min(z, 15), dz = z - zz, sub = 2 ** dz;
+  const cx = Math.floor(x / sub), cy = Math.floor(y / sub);
+  const tiles = await Promise.all([-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => demSea(zz, cx + dx, cy + dy))));
+  if (!tiles[4]) return null;
+  const M = new Float32Array(768 * 768);               // 3×3 tiles of context, 1 = sea
+  tiles.forEach((t, i) => {
+    const ox = (i % 3) * 256, oy = Math.floor(i / 3) * 256;
+    for (let r = 0; r < 256; r++) for (let c = 0; c < 256; c++) M[(oy + r) * 768 + ox + c] = t ? t[r * 256 + c] : 1;
+  });
+  // Inshore glow: land fraction nearby, on a coarse grid (8 DEM px per cell).
+  const G = 96, L = new Float32Array(G * G);
+  for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) {
+    let s = 0;
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) s += 1 - M[(gy * 8 + r) * 768 + gx * 8 + c];
+    L[gy * G + gx] = s / 64;
+  }
+  const near = box1(box1(L, G, G, 3), G, G, 3);
+  const band = box1(M, 768, 768, 2);                   // coast ± 2 DEM px, where the photo gets a say
+  // Where in the 3×3 block this tile sits (a sub-rectangle when z > 15).
+  const fx0 = 256 + (x - cx * sub) * 256 / sub, fy0 = 256 + (y - cy * sub) * 256 / sub, span = 256 / sub;
+  const alpha = new Float32Array(w * h), glow = new Float32Array(w * h), coast = new Float32Array(w * h);
+  const bil = (A, W, u, v) => {
+    const x0 = Math.max(0, Math.min(W - 2, Math.floor(u))), y0 = Math.max(0, Math.min(W - 2, Math.floor(v)));
+    const fx = Math.min(1, Math.max(0, u - x0)), fy = Math.min(1, Math.max(0, v - y0));
+    const a = A[y0 * W + x0], b = A[y0 * W + x0 + 1], c = A[(y0 + 1) * W + x0], d = A[(y0 + 1) * W + x0 + 1];
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+  };
+  let any = false;
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+    const u = fx0 + (c + 0.5) / w * span - 0.5, v = fy0 + (r + 0.5) / h * span - 0.5;
+    const a = bil(M, 768, u, v);
+    const s = Math.max(0, Math.min(1, (a - 0.25) / 0.5));
+    alpha[r * w + c] = s * s * (3 - 2 * s);
+    coast[r * w + c] = bil(band, 768, u, v);
+    if (coast[r * w + c] > 0) any = true;
+    glow[r * w + c] = Math.min(1, bil(near, G, (u + 0.5) / 8 - 0.5, (v + 0.5) / 8 - 0.5) * 2.6);
+  }
+  return any ? { alpha, glow, coast, trustPhoto } : null;
+}
+const rgbOf = hx => [0, 2, 4].map(i => parseInt(hx.replace('#', '').slice(i, i + 2), 16));
+function paintSea(im, { x, y, k, colour, alpha, glow, coast, trustPhoto }) {
+  const w = im.width, h = im.height, d = im.data;
+  const deep = rgbOf(/^[0-9a-f]{6}$/i.test(colour) ? colour : SEA_DEFAULT);
+  const shallow = deep.map((v, i) => v + ([70, 150, 165][i] - v) * 0.45);
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+    const p = r * w + c, i = p * 4;
+    let a = alpha[p];
+    if (!coast[p]) continue;
+    const R = d[i], B = d[i + 2], hasPhoto = d[i + 3] > 0;
+    const water = Math.max(0, Math.min(1, (B - R - 8) / 16));        // blue-dominant: looks like water
+    // Where the DEM can't be trusted (outer islands), only replace pixels that look like water.
+    if (trustPhoto && hasPhoto) a *= water;
+    // Hug the shore: right at the coast, pixels the photo shows as water count as sea too.
+    else if (hasPhoto && a < 1) a = Math.max(a, water * Math.min(1, coast[p] * 4));
+    if (!a) continue;
+    const wx = x * w + c, wy = y * h + r;
+    const n = valueNoise(wx, wy, 110, 21) * 0.6 + valueNoise(wx, wy, 27, 5) * 0.4;
+    const t = glow[p] * k, shade = 0.965 + n * 0.07;
+    for (let ch = 0; ch < 3; ch++) {
+      const sea = (deep[ch] + (shallow[ch] - deep[ch]) * t) * shade;
+      d[i + ch] = hasPhoto ? d[i + ch] * (1 - a) + sea * a : sea;
+    }
+    d[i + 3] = hasPhoto ? d[i + 3] : Math.round(a * 255);
+  }
 }
 
 let emptyPng = null;
@@ -85,7 +217,7 @@ async function emptyTile() {
 }
 
 export function fxTiles(tiles, mode, strength) {
-  if (mode !== 'poster' && mode !== 'watercolour') return tiles;
+  if (mode !== 'poster' && mode !== 'watercolour' && !mode.startsWith('sea_')) return tiles;
   return tiles.map(t => `fx://${mode}/${strength}/{z}/{x}/{y}@${t}`);
 }
 

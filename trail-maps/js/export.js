@@ -305,6 +305,7 @@ export async function drawFurniture(ctx, state, geo) {
   const X = bleed, Y = bleed;
   const ink = wc ? '#3d3428' : '#1b1b1b';
   const panel = wc ? 'rgba(244,236,220,0.9)' : 'rgba(255,255,255,0.9)';
+  let topY = Y + margin;                            // next free spot in the top-left stack
 
   if (p.showTitle && p.title) {
     const ts = unit * 6, ss = unit * 2.6;
@@ -316,6 +317,7 @@ export async function drawFurniture(ctx, state, geo) {
     const bw = Math.max(tW, sW) + padX * 2;
     const bh = ts + (p.subtitle ? ss * 1.5 : 0) + padY * 2;
     ctx.fillStyle = panel; roundRect(ctx, X + margin, Y + margin, bw, bh, unit * 0.8); ctx.fill();
+    topY = Y + margin + bh + unit;
     ctx.fillStyle = ink; ctx.textBaseline = 'top';
     ctx.font = `700 ${ts}px "${titleFont}", sans-serif`;
     ctx.fillText(p.title, X + margin + padX, Y + margin + padY);
@@ -355,8 +357,15 @@ export async function drawFurniture(ctx, state, geo) {
   };
   const credit = creditsInLegend ? null : layoutCredit(Math.min(tw - margin * 2 - unit * 2, mm(260)));
   if (credit) bottom -= credit.h + unit;
+  // Legend and scale stack bottom-left (default) or under the title, for maps with land in that corner.
+  const stackTop = p.legendPos === 'top';
+  const slot = h => {
+    if (stackTop) { const y = topY; topY += h + unit; return y; }
+    const y = bottom - h; bottom = y - unit; return y;
+  };
 
-  if (p.showScale) {
+  const drawScale = () => {
+    if (!p.showScale) return;
     const mPerPx = (geo.scale * MM_PER_IN / 1000) / p.dpi;
     const len = niceLength(Math.min(tw * 0.28, mm(120)) * mPerPx);
     const px = len / mPerPx;
@@ -364,7 +373,7 @@ export async function drawFurniture(ctx, state, geo) {
     const padX = unit * 1.6;
     const label = len >= 1000 ? `${len / 1000} km` : `${len} m`;
     const bw = px + padX * 2 + fs * 2.5, bh = barH + fs * 3.2;
-    const bx = X + margin, by = bottom - bh;
+    const bx = X + margin, by = slot(bh);
     ctx.fillStyle = panel; roundRect(ctx, bx, by, bw, bh, unit * 0.6); ctx.fill();
     const segs = 4;
     for (let i = 0; i < segs; i++) {
@@ -378,10 +387,10 @@ export async function drawFurniture(ctx, state, geo) {
     ctx.fillText(label, bx + padX + px - fs * 0.3, by + fs * 1.3);
     ctx.font = `500 ${fs * 0.85}px "${body}", sans-serif`; ctx.fillStyle = '#444';
     ctx.fillText(`Scale 1:${Math.round(geo.scale).toLocaleString('en-NZ')}`, bx + padX, by + fs * 1.6 + barH + fs * 1.15);
-    bottom = by - unit;
-  }
+  };
 
-  if (p.showLegend) {
+  const drawLegend = () => {
+    if (!p.showLegend) return;
     const items = [];
     const look = effectiveLook(state).mode;
     for (const L of state.layers.filter(l => l.visible)) {
@@ -412,7 +421,7 @@ export async function drawFurniture(ctx, state, geo) {
       const c = creditsInLegend ? layoutCredit(innerW) : null;
       const bw = padX * 2 + innerW;
       const bh = padY * 2 + items.length * row + (c ? c.h + (items.length ? unit : 0) : 0);
-      const bx = X + margin, by = bottom - bh;
+      const bx = X + margin, by = slot(bh);
       ctx.fillStyle = panel; roundRect(ctx, bx, by, bw, bh, unit * 0.6); ctx.fill();
       items.forEach((it, i) => {
         const cy = by + padY + row * i + row / 2;
@@ -436,8 +445,13 @@ export async function drawFurniture(ctx, state, geo) {
             ctx.setLineDash([]); ctx.strokeStyle = s.casingColor; ctx.lineWidth = px(r.width + s.casingWidth * 2);
             ctx.beginPath(); ctx.moveTo(sx, cy); ctx.lineTo(sx + sw, cy); ctx.stroke();
           }
-          ctx.setLineDash(r.dash ? r.dash.map(v => v * px(r.width)) : []);
-          ctx.strokeStyle = r.color; ctx.lineWidth = px(r.width);
+          const rw = Math.max(px(r.width), unit * 0.35);      // hairline styles still need a visible key
+          if (!r.casing) {
+            ctx.setLineDash([]); ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = rw + unit * 0.2;
+            ctx.beginPath(); ctx.moveTo(sx, cy); ctx.lineTo(sx + sw, cy); ctx.stroke();
+          }
+          ctx.setLineDash(r.dash ? r.dash.map(v => v * rw) : []);
+          ctx.strokeStyle = r.color; ctx.lineWidth = rw;
           ctx.beginPath(); ctx.moveTo(sx, cy); ctx.lineTo(sx + sw, cy); ctx.stroke();
           ctx.setLineDash([]);
         } else if (it.L.kind === 'point') {
@@ -446,7 +460,7 @@ export async function drawFurniture(ctx, state, geo) {
           drawPointIcon(ctx, s.icon || 'circle', sx + sw / 2, cy, size, it.color, s.casing ? s.casingColor : null);
         } else {
           const s = it.L.style;
-          const wpx = px(s.width || 2);
+          const wpx = Math.max(px(s.width || 2), unit * 0.35);
           ctx.lineCap = s.dash === 'dot' || s.dash === 'dashdot' ? 'round' : 'butt';
           if (s.casing) {
             ctx.setLineDash([]); ctx.strokeStyle = s.casingColor;
@@ -473,9 +487,9 @@ export async function drawFurniture(ctx, state, geo) {
         if (items.length) { ctx.strokeStyle = 'rgba(0,0,0,0.15)'; ctx.lineWidth = Math.max(1, unit * 0.08); ctx.beginPath(); ctx.moveTo(bx + padX, cyTop - unit * 0.5); ctx.lineTo(bx + bw - padX, cyTop - unit * 0.5); ctx.stroke(); }
         drawCreditLines(c, bx + padX, cyTop);
       }
-      bottom = by - unit;
     }
-  }
+  };
+  if (stackTop) { drawLegend(); drawScale(); } else { drawScale(); drawLegend(); }
 
   if (p.showNorth) {
     const s = unit * 4.2;

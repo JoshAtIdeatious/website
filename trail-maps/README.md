@@ -25,13 +25,17 @@ This runs one OSM query for paths, footways, bridleways, cycleways, steps, track
 - `_walk`: a path-type way, `foot=yes/...`, or is in a hiking route
 - `_road`: a road section that's only included because it's part of a cycle route
 
-Style options: show everything / bike-friendly only / walkable only. Bike-friendly trails can get a **stripe alongside** or be **recoloured**.
+Style options: show everything / bike-friendly only / walkable only. Bike-friendly trails can get a **stripe alongside** or be **recoloured**. **Skip unnamed farm and forestry tracks** hides `highway=track` ways with no name, route or MTB grade (on a whole-country map they're mostly forestry roads, e.g. Kaingaroa).
+
+Labels can name **every named trail**, or (pre-built data only) **major routes only**: Great Walks, Te Araroa, NZ Cycle Trail rides and other long, mostly off-road named routes, with tidied names ("GW - 05 Heaphy Track" → "Heaphy Track", Te Araroa sections → "Te Araroa"). Routes of 120 km or more are named along the line; shorter ones get a level label beside the trail, since at country scale most are barely longer than their own name.
 
 ## Pre-built NZ trail data (instant loading)
 
 `.github/workflows/trail-data.yml` runs twice a week, or on demand from the Actions tab. It downloads the NZ OpenStreetMap extract (Geofabrik, or the OSM France mirror, with retries), filters it to trails, routes, huts, peaks and small places, then classifies each feature with the same code the app uses (`tools/build-data.mjs` imports `js/sources.js`). It also adds DOC tracks and huts and packs everything into one PMTiles file. The output is force-pushed to the `trail-data` branch as a single commit, so the repo doesn't keep growing. The app loads it from raw.githubusercontent.com with HTTP range requests.
 
-Two files are published: `nz-trails.pmtiles` (trails, huts, peaks, villages, DOC) and `nz-roads.pmtiles` (every OSM road and rail). Each is built in zoom bands and merged with `tile-join`: major routes and highways from zoom 5, everything from zoom 8 (about 1:1,000,000), with nothing thinned out. Per-feature `tippecanoe.minzoom` isn't used because tippecanoe 2.49 drops most lines when it is. If both download mirrors refuse the runner, the build reuses the last extract kept in the Actions cache.
+Two files are published: `nz-trails.pmtiles` (trails, huts, peaks, villages, towns, DOC, major routes) and `nz-roads.pmtiles` (every OSM road and rail). Each is built in zoom bands and merged with `tile-join`. Trails: named routes at zoom 5, every trail (with only the fields styling needs) at zooms 6–7, everything from zoom 8. Roads: highways from 5, smaller classes as they fit, everything from 8. The `routes`, `route_pts` and `towns` layers (for country-scale labels) are at every zoom.
+
+The NZ extract comes from Geofabrik when it lets GitHub's runners in. Usually it doesn't, so the build starts from the last copy (Actions cache, or the `osm-seed` release asset) and applies OpenStreetMap's own daily change files with `pyosmium-up-to-date`. Then it refreshes the seed. Per-feature `tippecanoe.minzoom` isn't used because tippecanoe 2.49 drops most lines when it is. If both download mirrors refuse the runner, the build reuses the last extract kept in the Actions cache.
 
 When the data exists, new OSM and DOC layers default to **Pre-built NZ (instant)**. Any layer can be switched to **Live** to pull the latest edits for the current area from Overpass. The data branch carries its own ODbL notice.
 
@@ -41,12 +45,16 @@ On the Imagery tab, pick a season or date range and a cloud limit. The app regis
 
 ## Map looks (Imagery tab)
 
-- **Photo**: the imagery as photographed.
+- **Photo**: the imagery as photographed. **Natural sea** (on by default) repaints the sea as calm open ocean: LINZ's aerial basemap fills the sea with shaded bathymetry, and satellite mosaics show shallows and silt. The coastline comes from LINZ elevation (sea = 0 m) with a tile of context on every side, so there are no seams, plus an optional lighter inshore glow and faint texture. The Chathams and sub-Antarctic islands aren't in the elevation data, so there it only replaces pixels that already look like water.
 - **Illustrated**: LINZ vector land cover (forest, grass, scree, permanent snow and ice, water) plus hillshade. No photo, so it stays razor-sharp at any print size.
 - **Posterised**: the chosen imagery simplified into flat map colours, so the snow present on the photo date shows as white. Lakes and rivers come from LINZ vectors.
 - **Watercolour**: transparent washes over paper, pigment-darkened edges and world-anchored paper grain, so tiles join seamlessly. Trails get softened strokes, labels go to ink italics, and exports get a handwritten title and legend plus a paper texture.
 
 The raster effects run per tile in the browser through a custom `fx://` MapLibre protocol (`js/looks.js`), so the screen and the print match.
+
+## Templates (Print tab)
+
+**Whole of NZ, every trail (A1)** sets up a country poster: LINZ aerial, natural sea, every trail (no unnamed farm tracks) with bike-friendly ones in yellow, major route names, OSM towns sized by population, faint state highways, legend under the title, A1 portrait at 300 dpi, PDF under 100 MB, scale picked to fit the mainland (1:1,800,000).
 
 ## Export
 

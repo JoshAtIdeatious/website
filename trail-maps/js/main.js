@@ -2,7 +2,7 @@ import { getKey, setCustomKey, isCustomKey, loadCatalog, loadTopoStyle, FIXED_BA
 import { PRESETS, LICENCES, GRADES, fetchOSM, fetchDOC, parseFile, bboxOf } from './sources.js';
 import { buildStyle, attachIcons, FONTS, DASHES, ROAD_CLASSES, PLACE_CATS, roadLook, OSM_ROADS_QUERY, bikeStripe } from './style.js';
 import { checkData, register as registerPmtiles } from './data.js';
-import { registerFx, setFxKey, LOOKS } from './looks.js';
+import { registerFx, setFxKey, LOOKS, SEA_DEFAULT } from './looks.js';
 import { printGeometry, boundsOf, niceScale, renderPrint, encode, pdfWriter, tileScaleFor, worldFile, download, paperSize } from './export.js';
 
 const $ = s => document.querySelector(s);
@@ -16,6 +16,7 @@ const DEFAULTS = {
   terrain: { hillshade: false, hillshadeStrength: 0.35, contours: false, contourColor: '#c8691a', contourOpacity: 0.7, labels: true },
   labelFont: 'Open Sans Bold',
   look: { mode: 'photo', strength: 1 },
+  sea: { natural: true, colour: SEA_DEFAULT, glow: 0.45 },
   places: {
     halo: '#ffffff', haloWidth: 1.6,
     cats: {
@@ -33,7 +34,7 @@ const DEFAULTS = {
     scaleMode: 'fit', scale: 25000, title: '', subtitle: '', titleFont: 'Barlow Condensed',
     showTitle: true, showLegend: true, showScale: true, showNorth: true, showAttribution: true, showCropMarks: false,
     credits: '', creditsEdited: false, format: 'png', worldFile: false, frame: true,
-    publisher: '', showFinePrint: true, safety: true, creditsPlacement: 'strip',
+    publisher: '', showFinePrint: true, safety: true, creditsPlacement: 'strip', legendPos: 'bottom',
     imageDetail: 0, quality: '0.9', targetMB: 100,
   },
 };
@@ -466,6 +467,9 @@ const setters = [
   bind('#t-contour-color', TER, 'contourColor'),
   bind('#t-contour-opacity', TER, 'contourOpacity', { num: true }),
   bind('#t-labels', TER, 'labels', { check: true }),
+  bind('#sea-natural', () => state.sea, 'natural', { check: true, after: () => { renderLook(); syncMap(); } }),
+  bind('#sea-colour', () => state.sea, 'colour', { after: () => { clearTimeout(lookTimer); lookTimer = setTimeout(syncMap, 250); } }),
+  bind('#sea-glow', () => state.sea, 'glow', { num: true, after: () => { clearTimeout(lookTimer); lookTimer = setTimeout(syncMap, 250); } }),
 ];
 // ---- Map look --------------------------------------------------------------------------
 const LOOK_HINTS = {
@@ -480,6 +484,9 @@ function renderLook() {
   $('#look-hint').textContent = LOOK_HINTS[m];
   $('#look-strength-row').hidden = m === 'photo' || m === 'illustrated';
   $('#look-strength').value = state.look.strength;
+  // Natural sea only applies to photos (the other looks paint their own water).
+  $('#sea-group').hidden = m !== 'photo' || /topo\d/.test(state.imagery.base);
+  $('#sea-natural').closest('#sea-group').querySelectorAll('.indent').forEach(r => { r.hidden = !state.sea.natural; });
 }
 $('#looks').addEventListener('click', e => {
   const b = e.target.closest('[data-look]');
@@ -711,10 +718,12 @@ function layerBody(L) {
     h += `<label class="row">Show <select data-s="show">${opt('all', s.show || 'all', 'Everything')}${opt('bike', s.show, 'Bike-friendly only')}${opt('walk', s.show, 'Walkable only')}</select></label>
       <div class="row">Bike-friendly <div class="split"><select data-s="bike">${opt('none', s.bike || 'none', 'No highlight')}${opt('side', s.bike, 'Stripe alongside')}${opt('color', s.bike, 'Recolour trail')}</select><input type="color" data-s="bikeColor" value="${s.bikeColor || '#ffd400'}"></div></div>
       ${s.bike === 'side' ? `<label class="row">Stripe width <span class="split"><input type="range" data-s="bikeWidth" data-num min="0.3" max="6" step="0.1" value="${bikeStripe(s).bw}"><span class="muted small" data-mm>${mm(bikeStripe(s).bw)} mm</span></span></label>` : ''}
-      ${p.combined ? `<label class="check"><input type="checkbox" data-s="hideRoads" ${s.hideRoads ? 'checked' : ''}> Hide road sections of cycle routes</label>` : ''}`;
+      ${p.combined ? `<label class="check"><input type="checkbox" data-s="hideRoads" ${s.hideRoads ? 'checked' : ''}> Hide road sections of cycle routes</label>
+      <label class="check"><input type="checkbox" data-s="hideTracks" ${s.hideTracks ? 'checked' : ''}> Skip unnamed farm and forestry tracks</label>` : ''}`;
   }
   h += `<label class="row">Opacity <input type="range" data-s="opacity" data-num min="0.1" max="1" step="0.05" value="${s.opacity}"></label>
     <div class="row">Labels <div class="split"><input type="checkbox" data-s="labels" ${s.labels ? 'checked' : ''}><input type="color" data-s="labelColor" value="${s.labelColor}"></div></div>
+    ${L.kind === 'line' && L.mode === 'tiles' && L.source === 'osm' ? `<label class="row">Name <select data-s="labelWhat">${opt('names', s.labelWhat || 'names', 'Every named trail')}${opt('routes', s.labelWhat, 'Major routes only')}</select></label>` : ''}
     <label class="row">Label size <span class="split"><input type="range" data-s="labelSize" data-num min="2" max="24" step="0.25" value="${s.labelSize}"><span class="muted small" data-pt>${(s.labelSize * 0.75).toFixed(1)} pt</span></span></label>
     <label class="check"><input type="checkbox" data-s="labelDense" ${s.labelDense ? 'checked' : ''}> Dense labels (repeat more, pack tighter: good for small print text)</label>`;
   if (L.source === 'osm' && p.custom) {
@@ -876,6 +885,7 @@ const printSetters = [
   bind('#p-format', PR, 'format', { after: printChanged }),
   bind('#p-publisher', PR, 'publisher', { after: updateFinePreview }),
   bind('#p-credits-pos', PR, 'creditsPlacement', { after: save }),
+  bind('#p-legend-pos', PR, 'legendPos', { after: save }),
   bind('#p-show-fine', PR, 'showFinePrint', { check: true, after: updateFinePreview }),
   bind('#p-safety', PR, 'safety', { check: true, after: updateFinePreview }),
   bind('#p-world', PR, 'worldFile', { check: true, after: save }),
@@ -1192,6 +1202,54 @@ function finishExport({ blob, ext, q, fits }, g, t0) {
     toast(`Saved ${mb.toFixed(1)} MB${qNote}, over your ${p.targetMB} MB target. Lower the DPI to get it smaller.`, 8000);
   } else toast(`Saved ${mb.toFixed(1)} MB${qNote} in ${secs} s`);
 }
+// ---- Templates ---------------------------------------------------------------------------
+// The whole country on one sheet: aerial land, calm sea, every trail, major route names.
+const NZ_BOUNDS = [166.2, -47.45, 178.75, -34.2];
+function nzOverview() {
+  const p = state.print;
+  Object.assign(p, {
+    paper: 'A1', orientation: 'portrait', dpi: 300, bleed: 0, format: 'pdf', quality: 'target', targetMB: 100, imageDetail: 0,
+    title: 'Aotearoa New Zealand', subtitle: 'Walking and biking trails', showTitle: true, showLegend: true,
+    showScale: true, showNorth: true, showAttribution: true, frame: true, creditsEdited: false, legendPos: 'top',
+  });
+  state.imagery.base = 'aerial';
+  state.look = { ...state.look, mode: 'photo' };
+  state.sea = { ...state.sea, natural: true };
+  Object.assign(state.terrain, { labels: true, contours: false, hillshade: false });
+  const C = state.places.cats;
+  C.city.on = false; C.town.on = false;          // OSM towns below cover these at country scale
+  Object.assign(C.water, { on: true, size: 7.5 });
+  Object.assign(C.peak, { on: false });
+  Object.assign(C.island, { on: true, size: 8 });
+  C.suburb.on = false;
+  state.layers = [];
+  const roads = addLayer('linz-roads');
+  roads.name = 'Roads';
+  Object.assign(roads.style, { classes: { highway: true, main: false, local: false, gravel: false, rail: false },
+    hwyColor: '#f4e7cf', width: 0.45, opacity: 0.55, casing: false });
+  const T = addLayer('osm-all');
+  T.name = 'Walking trails';
+  Object.assign(T.style, { hideTracks: true, color: '#ff5533', width: 0.65, casing: true, casingColor: '#3a1a10', casingWidth: 0.25, opacity: 0.95,
+    bike: 'color', bikeColor: '#ffd21f', labels: true, labelWhat: 'routes', labelSize: 6, labelColor: '#2a1608',
+    labelFont: 'Open Sans Bold Italic', labelDense: false });
+  // Added last so it sits on top: town names win over route names where they collide.
+  const towns = addLayer('osm-towns');
+  Object.assign(towns.style, { size: 1.8, casingColor: '#222222', labelSize: 7, labelColor: '#111111', labelFont: 'Roboto Bold' });
+  // Fit the mainland with a little sea around it (scale is true at the centre latitude).
+  const [w, s, e, n] = NZ_BOUNDS, my = l => Math.log(Math.tan(Math.PI / 4 + l * Math.PI / 360));
+  const yMid = (my(n) + my(s)) / 2, lat0 = Math.atan(Math.sinh(yMid)) * 180 / Math.PI;
+  const k = 6378137 * Math.cos(lat0 * Math.PI / 180);
+  const sheet = paperSize(p);
+  const need = Math.max((e - w) * Math.PI / 180 * k * 1000 / sheet.w, (my(n) - my(s)) * k * 1000 / sheet.h);
+  Object.assign(p, { scaleMode: 'fixed', scale: Math.ceil(need / 50000) * 50000 });
+  map.fitBounds([[w, s], [e, n]], { padding: 70, duration: 0 });
+  map.jumpTo({ center: [(w + e) / 2, lat0] });
+  setters.forEach(x => x()); printSetters.forEach(x => x()); renderPlaceEditor();
+  renderLayers(); renderImagery(); syncMap(); printChanged(); refreshCredits();
+  toast('Whole-NZ A1 set up. Preview it on the Print tab, then export.');
+}
+$('#tpl-nz').addEventListener('click', nzOverview);
+
 $('#btn-export').addEventListener('click', () => runExport());
 $('#btn-preview').addEventListener('click', () => runExport({ preview: true }));
 $('#btn-cancel').addEventListener('click', () => exportCtl?.abort());

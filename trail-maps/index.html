@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;500;600;700&family=Caveat:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="css/app.css?v=20261206012407">
+  <link rel="stylesheet" href="css/app.css?v=20261216012825">
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
 </head>
@@ -117,6 +117,11 @@
         </div>
         <p class="muted small" id="look-hint"></p>
         <label class="row" id="look-strength-row">Strength <input type="range" id="look-strength" min="0.2" max="1" step="0.05"></label>
+        <div id="sea-group">
+          <label class="check"><input type="checkbox" id="sea-natural"> Natural sea <span class="muted small">calm ocean instead of depth shading</span></label>
+          <div class="row indent">Colour <input type="color" id="sea-colour"></div>
+          <label class="row indent">Inshore glow <input type="range" id="sea-glow" min="0" max="1" step="0.05"></label>
+        </div>
         <details class="more">
           <summary>Adjust colours</summary>
           <label class="row">Opacity <input type="range" id="img-opacity" min="0" max="1" step="0.05"></label>
@@ -168,6 +173,11 @@
 
     <section class="tab" id="tab-print" hidden>
       <div class="group">
+        <h2>Templates</h2>
+        <button type="button" class="btn small" id="tpl-nz">Whole of NZ, every trail (A1)</button>
+        <p class="muted small">Aerial photos, calm sea, every trail in the country and the names of the major walks and rides. Replaces your current layers.</p>
+      </div>
+      <div class="group">
         <h2>Sheet</h2>
         <div class="grid2">
           <label>Paper
@@ -218,6 +228,9 @@
           <label class="check"><input type="checkbox" id="p-show-attr"> Credits (required)</label>
           <label class="check"><input type="checkbox" id="p-show-crop"> Crop marks</label>
         </div>
+        <label class="stack">Legend &amp; scale bar
+          <select id="p-legend-pos"><option value="bottom">Bottom left</option><option value="top">Top left, under the title</option></select>
+        </label>
         <label class="stack">Credits position
           <select id="p-credits-pos"><option value="strip">Bottom-right strip</option><option value="legend">Inside the legend</option></select>
         </label>
@@ -351,19 +364,20 @@
   
   
   
+  
   <script type="importmap">
   {
     "imports": {
-      "./js/data.js": "./js/data.js?v=20261206012407",
-      "./js/export.js": "./js/export.js?v=20261206012407",
-      "./js/linz.js": "./js/linz.js?v=20261206012407",
-      "./js/looks.js": "./js/looks.js?v=20261206012407",
-      "./js/main.js": "./js/main.js?v=20261206012407",
-      "./js/sources.js": "./js/sources.js?v=20261206012407",
-      "./js/style.js": "./js/style.js?v=20261206012407"
+      "./js/data.js": "./js/data.js?v=20261216012825",
+      "./js/export.js": "./js/export.js?v=20261216012825",
+      "./js/linz.js": "./js/linz.js?v=20261216012825",
+      "./js/looks.js": "./js/looks.js?v=20261216012825",
+      "./js/main.js": "./js/main.js?v=20261216012825",
+      "./js/sources.js": "./js/sources.js?v=20261216012825",
+      "./js/style.js": "./js/style.js?v=20261216012825"
     }
   }
   </script>
-  <script type="module" src="js/main.js?v=20261206012407"></script>
+  <script type="module" src="js/main.js?v=20261216012825"></script>
 </body>
 </html>

@@ -61,14 +61,15 @@ jobs:
             w/highway=tertiary,tertiary_link,unclassified,residential,living_street w/railway=rail \
             r/route=mtb,bicycle,hiking,foot,walking \
             nwr/tourism=alpine_hut,wilderness_hut nwr/amenity=shelter \
-            n/natural=peak,volcano n/place=village,hamlet,locality,isolated_dwelling \
+            n/natural=peak,volcano n/place=city,town,village,hamlet,locality,isolated_dwelling \
             -o filtered.osm.pbf
 
       - name: Classify features and fetch DOC data
         run: node trail-maps/tools/build-data.mjs filtered.osm.pbf out
 
       # No thinning. Each zoom band is built separately and merged, so whatever shows
-      # at a zoom shows completely: major routes and roads from z5, everything from z8.
+      # at a zoom shows completely: named routes at z5, every trail (slimmed fields)
+      # at z6-7, everything from z8. Major routes (smoothed, for labels) and towns at all zooms.
       # (Bands rather than per-feature min zooms: tippecanoe 2.49 drops lines with those.)
       - name: Build PMTiles
         run: |
@@ -79,9 +80,11 @@ jobs:
           DOC="-L doc_tracks:out/doc_tracks.geojsonl -L doc_huts:out/doc_huts.geojsonl"
           build() {   # max zoom for the detailed band
             local Z=$1
-            band t-lo.pmtiles 5 7 -L trails:out/trails_major.geojsonl $DOC
+            band t-5.pmtiles 5 5 -L trails:out/trails_major.geojsonl $DOC
+            band t-67.pmtiles 6 7 -L trails:out/trails_lo.geojsonl $DOC
             band t-hi.pmtiles 8 "$Z" -L trails:out/trails.geojsonl -L pois:out/pois.geojsonl $DOC
-            tile-join -q --force --no-tile-size-limit -o out/nz-trails.pmtiles out/t-lo.pmtiles out/t-hi.pmtiles
+            band rt.pmtiles 5 "$Z" -S 8 -L routes:out/routes.geojsonl -L route_pts:out/route_pts.geojsonl -L towns:out/towns.geojsonl
+            tile-join -q --force --no-tile-size-limit -o out/nz-trails.pmtiles out/t-5.pmtiles out/t-67.pmtiles out/t-hi.pmtiles out/rt.pmtiles
             band r5.pmtiles 5 5 -L roads:out/roads_z5.geojsonl
             band r6.pmtiles 6 6 -L roads:out/roads_z6.geojsonl
             band r7.pmtiles 7 7 -L roads:out/roads_z7.geojsonl
