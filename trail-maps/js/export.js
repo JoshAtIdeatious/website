@@ -142,19 +142,15 @@ export async function renderPrint({ state, key, topo, geo, onProgress, signal, o
   const style = buildStyle(state, { key, topo, tileScale });
 
   // One pass whenever the GPU allows it (perfectly seamless). Otherwise split into
-  // equal-sized parts with overlap, and make label placement deterministic so text is
-  // identical in neighbouring parts (MapLibre's collision pass is per-viewport).
+  // equal-sized parts, each drawn with a wide margin of context around it. Label collision
+  // stays on (turning it off piles every label on top of its neighbours); MapLibre places
+  // labels per viewport, but with ~300 CSS px of the same surroundings on every side, a
+  // label near a join is placed the same way in both parts.
   const limit = Math.min(window.__tmPartLimit || 8192, glLimit());   // override only used by tests
   const single = devW <= limit && devH <= limit;
-  const pad = single ? 0 : 512;
+  const pad = single ? 0 : Math.min(Math.round(300 * pr), Math.floor(limit / 4));
   const inner = single ? Math.max(devW, devH) : limit - pad * 2;
   const cols = Math.ceil(devW / inner), rows = Math.ceil(devH / inner);
-  if (!single) {
-    for (const l of style.layers) {
-      if (l.type !== 'symbol') continue;
-      l.layout = { ...l.layout, 'text-allow-overlap': true, 'icon-allow-overlap': true, 'text-ignore-placement': true, 'icon-ignore-placement': true, 'text-optional': false };
-    }
-  }
   // Every part uses the same size so the renderer (and its tile cache) is reused.
   const partW = Math.min(inner, devW) + pad * 2, partH = Math.min(inner, devH) + pad * 2;
 
