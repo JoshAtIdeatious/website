@@ -1,6 +1,6 @@
 // Headless render of the "Whole of NZ" template with a chosen imagery base.
 // Usage (serve trail-maps/ on :8765 first):
-//   node tools/render-nz.cjs <outDir> <name> <base> [dpi=150] [crop lon,lat[,zoom]]  (env: DETAIL=0|1, SEA=0 to turn natural sea off)
+//   node tools/render-nz.cjs <outDir> <name> <base> [dpi=150] [crop lon,lat[,zoom]]  (env: DETAIL=0|1, SEA=0 natural sea off, FORMAT=pdf for the template's PDF)
 // base: aerial | eox-s2-2016 | s2:<key> (e.g. s2:2026-sum, a season button on the Imagery tab)
 // Full sheet: JPEG at <dpi> with imagery detail +1 (same imagery tiles as a 300 dpi print).
 // With crop: a 160×110 mm patch at the same scale and 300 dpi (true print size).
@@ -26,16 +26,16 @@ const [out, name, base, dpiArg, crop] = process.argv.slice(2);
     await p.waitForFunction(() => __tm.state.imagery.base === 's2' && __tm.state.imagery.s2.searchid, null, { timeout: 120000 });
   } else await p.evaluate(id => __tm.setBase(id), base);
   const dpi = crop ? 300 : +(dpiArg || 150);
-  await p.evaluate(([dpi, crop, DETAIL, SEA]) => {
+  await p.evaluate(([dpi, crop, DETAIL, SEA, PDF]) => {
     if (!SEA) __tm.state.sea.natural = false;
-    Object.assign(__tm.state.print, { dpi, format: 'jpg', quality: '0.9', imageDetail: crop ? 0 : DETAIL });
+    Object.assign(__tm.state.print, { dpi, imageDetail: crop ? 0 : DETAIL }, PDF ? {} : { format: 'jpg', quality: '0.9' });
     if (crop) {
       const [lon, lat, z = 8.5] = crop.split(',').map(Number);
       Object.assign(__tm.state.print, { paper: 'custom', customW: 160, customH: 110, orientation: 'landscape', title: '', showLegend: false, showNorth: false, showScale: false });
       __map.jumpTo({ center: [lon, lat], zoom: z });
     }
     __tm.syncMap();
-  }, [dpi, crop || null, +(process.env.DETAIL ?? 1), process.env.SEA !== '0']);
+  }, [dpi, crop || null, +(process.env.DETAIL ?? 1), process.env.SEA !== '0', !crop && process.env.FORMAT === 'pdf']);
   await p.waitForTimeout(5000);
   await p.evaluate(n => { window.__tmPartLimit = n; }, +(process.env.TM_PART_LIMIT || 2048));
   const t0 = Date.now();
@@ -51,7 +51,7 @@ const [out, name, base, dpiArg, crop] = process.argv.slice(2);
     return btoa(s);
   });
   if (!data) { console.log('export failed'); process.exit(1); }
-  const file = `${out}/${name}.jpg`;
+  const file = `${out}/${name}.${!crop && process.env.FORMAT === 'pdf' ? 'pdf' : 'jpg'}`;
   require('fs').writeFileSync(file, Buffer.from(data, 'base64'));
   console.log(`${file} in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
   await b.close();

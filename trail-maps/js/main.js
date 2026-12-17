@@ -35,7 +35,7 @@ const DEFAULTS = {
     scaleMode: 'fit', scale: 25000, title: '', subtitle: '', titleFont: 'Barlow Condensed',
     showTitle: true, showLegend: true, showScale: true, showNorth: true, showAttribution: true, showCropMarks: false,
     credits: '', creditsEdited: false, format: 'png', worldFile: false, frame: true,
-    publisher: '', showFinePrint: true, safety: true, creditsPlacement: 'strip', legendPos: 'bottom',
+    publisher: '', showFinePrint: true, safety: true, creditsPlacement: 'strip', legendPos: 'bottom', legendScale: '1',
     imageDetail: 0, quality: '0.9', targetMB: 100,
   },
 };
@@ -889,6 +889,7 @@ const printSetters = [
   bind('#p-publisher', PR, 'publisher', { after: updateFinePreview }),
   bind('#p-credits-pos', PR, 'creditsPlacement', { after: save }),
   bind('#p-legend-pos', PR, 'legendPos', { after: save }),
+  bind('#p-legend-size', PR, 'legendScale', { after: save }),
   bind('#p-show-fine', PR, 'showFinePrint', { check: true, after: updateFinePreview }),
   bind('#p-safety', PR, 'safety', { check: true, after: updateFinePreview }),
   bind('#p-world', PR, 'worldFile', { check: true, after: save }),
@@ -1215,7 +1216,8 @@ function nzOverview() {
   Object.assign(p, {
     paper: 'A1', orientation: 'portrait', dpi: 300, bleed: 0, format: 'pdf', quality: 'target', targetMB: 100, imageDetail: 0,
     title: 'Aotearoa New Zealand', subtitle: 'Walking and biking trails', showTitle: false, showLegend: true,
-    showScale: true, showNorth: true, showAttribution: true, frame: true, creditsEdited: false, legendPos: 'top',
+    showScale: false, showNorth: false, showAttribution: true, frame: true, creditsEdited: false,
+    legendPos: 'right', legendScale: '0.55', creditsPlacement: 'legend', showFinePrint: true,
   });
   state.imagery.base = 'eox-s2-2016';     // most natural colours at country scale; swap in the Imagery tab
   state.look = { ...state.look, mode: 'photo' };

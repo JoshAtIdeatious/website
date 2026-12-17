@@ -344,7 +344,9 @@ export async function drawFurniture(ctx, state, geo) {
 
   // Bottom stack (left): legend above scale bar.
   let bottom = Y + th - margin;
-  const attrSize = unit * 1.25, fineSize = unit * 1.02;
+  const ls = Math.max(0.3, Math.min(1.5, parseFloat(p.legendScale) || 1));   // legend + credits size
+  const attrSize = unit * 1.25 * ls, fineSize = unit * 1.02 * ls;
+  const right = p.legendPos === 'right';             // legend (and scale) stack bottom-right
   // Credits (+ fine print) block, bottom right. Laid out once, used for spacing and drawing.
   const creditsInLegend = p.creditsPlacement === 'legend' && p.showLegend;
   const layoutCredit = maxW => {
@@ -388,7 +390,7 @@ export async function drawFurniture(ctx, state, geo) {
     const padX = unit * 1.6;
     const label = len >= 1000 ? `${len / 1000} km` : `${len} m`;
     const bw = px + padX * 2 + fs * 2.5, bh = barH + fs * 3.2;
-    const bx = X + margin, by = slot(bh);
+    const bx = right ? X + tw - margin - bw : X + margin, by = slot(bh);
     ctx.fillStyle = panel; roundRect(ctx, bx, by, bw, bh, unit * 0.6); ctx.fill();
     const segs = 4;
     for (let i = 0; i < segs; i++) {
@@ -411,8 +413,8 @@ export async function drawFurniture(ctx, state, geo) {
     for (const L of state.layers.filter(l => l.visible)) {
       if (L.kind === 'roads') {
         const on = ROAD_CLASSES.slice().reverse().filter(c => L.style.classes?.[c.k]);
-        if (on.length) items.push({ head: L.name });
-        for (const c of on) items.push({ label: c.label, L, road: roadLook(L.style, c), indent: true });
+        if (on.length > 1) items.push({ head: L.name });   // a lone class needs no heading
+        for (const c of on) items.push({ label: c.label, L, road: roadLook(L.style, c), indent: on.length > 1 });
         continue;
       }
       if (L.style.colorBy === 'grade' && L.kind !== 'point') {
@@ -429,16 +431,16 @@ export async function drawFurniture(ctx, state, geo) {
 
     const cr = creditsInLegend ? true : null;
     if (items.length || cr) {
-      const fs = unit * 1.8, row = fs * 1.75, sw = unit * 6, padX = unit * 1.6, padY = unit * 1.2;
+      const fs = unit * 1.8 * ls, row = fs * 1.75, sw = unit * 6 * ls, padX = unit * 1.6 * ls, padY = unit * 1.2 * ls;
       ctx.font = `600 ${fs}px "${body}", sans-serif`;
       const itemsW = items.length ? Math.max(...items.map(i => ctx.measureText(i.head || i.label).width + (i.indent ? unit * 1.5 : 0))) + padX + sw : 0;
       // With credits inside, give the box a readable width for the small print.
-      const innerW = creditsInLegend ? Math.max(itemsW, Math.min(tw * 0.42, mm(110))) : itemsW;
+      const innerW = creditsInLegend ? Math.max(itemsW, Math.min(tw * 0.42, mm(110) * Math.min(1, ls * 1.4))) : itemsW;
       const c = creditsInLegend ? layoutCredit(innerW) : null;
       const bw = padX * 2 + innerW;
       const bh = padY * 2 + items.length * row + (c ? c.h + (items.length ? unit : 0) : 0);
-      const bx = X + margin, by = slot(bh);
-      ctx.fillStyle = panel; roundRect(ctx, bx, by, bw, bh, unit * 0.6); ctx.fill();
+      const bx = right ? X + tw - margin - bw : X + margin, by = slot(bh);
+      ctx.fillStyle = panel; roundRect(ctx, bx, by, bw, bh, unit * 0.6 * ls); ctx.fill();
       items.forEach((it, i) => {
         const cy = by + padY + row * i + row / 2;
         ctx.textBaseline = 'middle';
