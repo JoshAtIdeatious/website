@@ -80,7 +80,7 @@ function lineLayers(L, srcProps) {
   const great = s.great && srcProps.source === 'nzt' && s.show !== 'bike';
   if (great) {
     const gw = { source: 'nzt', 'source-layer': 'routes', filter: ['==', ['get', 'rank'], 0] };
-    const w = s.width * 1.8;
+    const w = s.width * 2.2;
     if (s.casing) out.push({ id: `${id}-great-casing`, type: 'line', ...gw, layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': s.casingColor, 'line-width': w + s.casingWidth * 2, 'line-opacity': s.opacity * 0.9 } });
     out.push({ id: `${id}-great`, type: 'line', ...gw, layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -95,8 +95,10 @@ function lineLayers(L, srcProps) {
     // barely longer than their name at country scale) get a level label beside the trail.
     const LONG = ['>=', ['get', 'km'], LONG_ROUTE_KM];
     // Great Walk names take a deep shade of the highlight colour, so name and line pair up.
-    // Great Walk names a size up, so the headline walks read first.
-    const ts = great && routes ? ['case', ['==', ['get', 'rank'], 0], s.labelSize * 1.4, s.labelSize] : s.labelSize;
+    // Route names sized by how well known the route is (rank: 0 Great Walk, 1 Te Araroa,
+    // 2 national, 3 regional, 4 other), so the famous ones read from across the room.
+    // The size slider sets the smallest tier. Bigger names win collisions (sort key = rank).
+    const ts = routes ? ['match', ['get', 'rank'], 0, s.labelSize * 1.75, [1, 2], s.labelSize * 1.4, 3, s.labelSize * 1.2, s.labelSize] : s.labelSize;
     const tc = great && routes ? ['case', ['==', ['get', 'rank'], 0], darken(s.greatColor || '#2fa8ff', 0.45), s.labelColor] : s.labelColor;
     const where = routes ? { source: 'nzt', 'source-layer': 'routes', filter: ['all', LONG, ...(kindFilter ? [kindFilter] : [])] } : base;
     if (routes) {

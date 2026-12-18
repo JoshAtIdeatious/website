@@ -1253,11 +1253,11 @@ function nzOverview() {
   const T = addLayer('osm-all');
   T.name = 'Walking trails';
   Object.assign(T.style, { great: true, greatColor: '#2fa8ff', hideTracks: true, color: '#ff5533', width: 0.65, casing: true, casingColor: '#3a1a10', casingWidth: 0.25, opacity: 0.95,
-    bike: 'color', bikeColor: '#ffd21f', labels: true, labelWhat: 'routes', labelSize: 7.5, labelColor: '#2a1608',
+    bike: 'color', bikeColor: '#ffd21f', labels: true, labelWhat: 'routes', labelSize: 8, labelColor: '#2a1608',
     labelFont: 'Open Sans Bold Italic', labelDense: false });
   // Added last so it sits on top: town names win over route names where they collide.
   const towns = addLayer('osm-towns');
-  Object.assign(towns.style, { size: 1.8, casingColor: '#222222', labelSize: 8.5, labelColor: '#111111', labelFont: 'Roboto Bold' });
+  Object.assign(towns.style, { size: 2.2, casingColor: '#222222', labelSize: 10, labelColor: '#111111', labelFont: 'Roboto Bold' });
   // Fit the mainland with a little sea around it (scale is true at the centre latitude).
   const [w, s, e, n] = NZ_BOUNDS, my = l => Math.log(Math.tan(Math.PI / 4 + l * Math.PI / 360));
   const yMid = (my(n) + my(s)) / 2, lat0 = Math.atan(Math.sinh(yMid)) * 180 / Math.PI;
