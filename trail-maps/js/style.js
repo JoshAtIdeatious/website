@@ -380,6 +380,20 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
   }
 
   if (t.labels && state.places) layers.push(...placeLabels(state.places));
+  // Hand-placed names (islands, lakes, peaks the basemap drops at country scale), each styled
+  // like its place category (cat: island | water | peak).
+  const extra = t.labels && state.places?.extra;
+  if (extra?.length) {
+    const P = state.places;
+    sources['extra-labels'] = { type: 'geojson', data: { type: 'FeatureCollection', features: extra.map(e =>
+      ({ type: 'Feature', geometry: { type: 'Point', coordinates: e.at }, properties: { name: e.name, cat: e.cat || 'island' } })) } };
+    for (const cat of new Set(extra.map(e => e.cat || 'island'))) {
+      const st = P.cats[cat] || P.cats.island;
+      layers.push({ id: `place-extra-${cat}`, type: 'symbol', source: 'extra-labels', filter: ['==', ['get', 'cat'], cat],
+        layout: { 'text-field': ['get', 'name'], 'text-font': [st.font], 'text-size': st.size, 'text-max-width': 6, 'text-allow-overlap': true },
+        paint: { 'text-color': st.color, 'text-halo-color': P.halo, 'text-halo-width': P.haloWidth, 'text-halo-blur': 0.4 } });
+    }
+  }
   layers.push(...pointLs);
 
   return applyLook({ version: 8, glyphs: GLYPHS, sources, layers }, look);

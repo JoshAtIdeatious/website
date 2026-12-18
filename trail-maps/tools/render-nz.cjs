@@ -25,6 +25,20 @@ const [out, name, base, dpiArg, crop] = process.argv.slice(2);
     await p.evaluate(k => document.querySelector(`#s2-grid [data-s2key="${k}"]`).click(), base.slice(3));
     await p.waitForFunction(() => __tm.state.imagery.base === 's2' && __tm.state.imagery.s2.searchid, null, { timeout: 120000 });
   } else await p.evaluate(id => __tm.setBase(id), base);
+  // BIG=labelFactor,lineFactor (e.g. BIG=1.3,1.7): a bolder variant for wall prints.
+  if (process.env.BIG) await p.evaluate(([lf, wf]) => {
+    const S = __tm.state;
+    for (const L of S.layers) {
+      const st = L.style;
+      if (st.labelSize) st.labelSize *= lf;
+      if (L.kind === 'line' && L.id !== undefined && st.great !== undefined) {
+        st.width *= wf; if (st.casingWidth) st.casingWidth *= wf; if (st.bikeWidth) st.bikeWidth *= wf;
+      }
+      if (L.kind === 'point' && st.size) st.size *= Math.sqrt(lf);
+    }
+    for (const k of ['island', 'water']) S.places.cats[k].size *= lf;
+    __tm.syncMap();
+  }, process.env.BIG.split(',').map(Number));
   const dpi = crop ? 300 : +(dpiArg || 150);
   await p.evaluate(([dpi, crop, DETAIL, SEA, PDF, TMB]) => {
     if (!SEA) __tm.state.sea.natural = false;

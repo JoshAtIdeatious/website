@@ -1241,9 +1241,16 @@ function nzOverview() {
   Object.assign(state.terrain, { labels: true, contours: false, hillshade: false });
   const C = state.places.cats;
   C.city.on = false; C.town.on = false;          // OSM towns below cover these at country scale
-  Object.assign(C.water, { on: true, size: 7.5 });
+  Object.assign(C.water, { on: true, size: 8.5 });
   Object.assign(C.peak, { on: false });
-  Object.assign(C.island, { on: true, size: 8 });
+  Object.assign(C.island, { on: true, size: 10 });
+  Object.assign(C.peak, { size: 9.5, color: '#2a1a0c' });           // style for hand-placed peaks only (category stays off)
+  state.places.extra = [
+    { name: 'Waiheke Island', at: [175.06, -36.80] },
+    { name: 'Lake Tekapo', at: [170.53, -43.88], cat: 'water' },
+    { name: 'Aoraki / Mt Cook', at: [170.142, -43.595], cat: 'peak' },
+    { name: 'Tititea / Mt Aspiring', at: [168.728, -44.384], cat: 'peak' },
+  ];
   C.suburb.on = false;
   state.layers = [];
   const roads = addLayer('linz-roads');
