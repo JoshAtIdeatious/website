@@ -726,7 +726,7 @@ function layerBody(L) {
   }
   h += `<label class="row">Opacity <input type="range" data-s="opacity" data-num min="0.1" max="1" step="0.05" value="${s.opacity}"></label>
     <div class="row">Labels <div class="split"><input type="checkbox" data-s="labels" ${s.labels ? 'checked' : ''}><input type="color" data-s="labelColor" value="${s.labelColor}"></div></div>
-    ${L.kind === 'line' && L.mode === 'tiles' && L.source === 'osm' ? `<label class="row">Name <select data-s="labelWhat">${opt('names', s.labelWhat || 'names', 'Every named trail')}${opt('routes', s.labelWhat, 'Major routes only')}</select></label>` : ''}
+    ${L.kind === 'line' && L.mode === 'tiles' && L.source === 'osm' ? `<label class="row">Name <select data-s="labelWhat">${opt('names', s.labelWhat || 'names', 'Every named trail')}${opt('routes', s.labelWhat, 'Major routes only')}${opt('famous', s.labelWhat, 'Well-known routes only')}</select></label>` : ''}
     <label class="row">Label size <span class="split"><input type="range" data-s="labelSize" data-num min="2" max="24" step="0.25" value="${s.labelSize}"><span class="muted small" data-pt>${(s.labelSize * 0.75).toFixed(1)} pt</span></span></label>
     <label class="check"><input type="checkbox" data-s="labelDense" ${s.labelDense ? 'checked' : ''}> Dense labels (repeat more, pack tighter: good for small print text)</label>`;
   if (L.source === 'osm' && p.custom) {
@@ -1253,11 +1253,14 @@ function nzOverview() {
   const T = addLayer('osm-all');
   T.name = 'Walking trails';
   Object.assign(T.style, { great: true, greatColor: '#2fa8ff', hideTracks: true, color: '#ff5533', width: 0.65, casing: true, casingColor: '#3a1a10', casingWidth: 0.25, opacity: 0.95,
-    bike: 'color', bikeColor: '#ffd21f', labels: true, labelWhat: 'routes', labelSize: 8, labelColor: '#2a1608',
+    bike: 'color', bikeColor: '#ffd21f', labels: true, labelWhat: 'famous', labelSize: 8, labelColor: '#2a1608',
     labelFont: 'Open Sans Bold Italic', labelDense: false });
   // Added last so it sits on top: town names win over route names where they collide.
   const towns = addLayer('osm-towns');
-  Object.assign(towns.style, { size: 2.2, casingColor: '#222222', labelSize: 10, labelColor: '#111111', labelFont: 'Roboto Bold' });
+  // Cities, bigger towns, and the small ones people travel to for the trails.
+  Object.assign(towns.style, { size: 2.2, casingColor: '#222222', labelSize: 9, labelColor: '#111111', labelFont: 'Roboto Bold', minPop: 5000,
+    keepTowns: ['Te Anau', 'Hokitika', 'Kaikōura', 'Paihia', 'Picton', 'Twizel', 'Tākaka', 'Westport', 'Greymouth',
+      'Hanmer Springs', 'Ohakune', 'Tūrangi', 'Methven', 'Motueka', 'Whitianga', 'Coromandel'] });
   // Fit the mainland with a little sea around it (scale is true at the centre latitude).
   const [w, s, e, n] = NZ_BOUNDS, my = l => Math.log(Math.tan(Math.PI / 4 + l * Math.PI / 360));
   const yMid = (my(n) + my(s)) / 2, lat0 = Math.atan(Math.sinh(yMid)) * 180 / Math.PI;

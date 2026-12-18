@@ -37,6 +37,17 @@ const darken = (hex, f) => '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slic
 const halo = s => Math.min(1.6, Math.max(0.8, s.labelSize * 0.18));     // thinner halos keep tiny text crisp
 const labelSpacing = s => Math.round(Math.max(40, s.labelSize * (s.labelDense ? 12 : 30)));
 
+// Trails most people have heard of (names as in the routes data), beyond the Great Walks.
+export const FAMOUS_ROUTES = [
+  'Alps to Ocean Cycle Trail', 'Around the Mountains Cycle Trail', 'Otago Central Rail Trail', 'West Coast Wilderness Trail',
+  'Clutha Gold Trail', 'Twin Coast Cycle Trail', 'The Timber Trail', 'Great Taste Trail', 'Queen Charlotte Track',
+  'Old Ghost Road', 'Great Lake Trails', 'Lake Dunstan Cycle Trail', 'Remutaka Rail Trail', 'Roxburgh Gorge Trail',
+  'St James Cycle Trail', 'Little River Rail Trail', 'The Whale Trail', 'Te Ara Ahi – Thermal by Bike', 'Mangapurua Track',
+  'Tongariro Alpine Crossing', 'Hollyford Track', 'Rees-Dart Track', 'Hillary Trail', 'Travers-Sabine Circuit',
+  'Round The Mountain Track', 'Gillespie Pass Circuit', 'Dusky Track', 'Rakiura North West Circuit', 'Greenstone Track',
+  'Heaphy Track', 'Hump Ridge Track',
+];
+
 function lineLayers(L, srcProps) {
   const s = L.style;
   const id = `u-${L.id}`;
@@ -89,26 +100,32 @@ function lineLayers(L, srcProps) {
   if (s.labels) {
     // "Major routes": one clean name per Great Walk / Great Ride / Te Araroa etc., from
     // the pre-built routes layer, so country-scale maps aren't buried in path names.
-    const routes = s.labelWhat === 'routes' && srcProps.source === 'nzt';
+    const routes = (s.labelWhat === 'routes' || s.labelWhat === 'famous') && srcProps.source === 'nzt';
+    // OSM's network tags are a poor guide to fame (a 16 km local loop can be "national"),
+    // so "well-known only" names Great Walks, Te Araroa and a hand-picked list.
+    const FAM = ['any', ['<=', ['get', 'rank'], 1], ['in', ['get', 'name'], ['literal', FAMOUS_ROUTES]]];
+    const famOnly = routes && s.labelWhat === 'famous' ? [FAM] : [];
     const kindFilter = s.show === 'bike' ? ['==', ['get', 'kind'], 'ride'] : s.show === 'walk' ? ['==', ['get', 'kind'], 'walk'] : null;
     // Long routes carry their name along the line; shorter ones (most Great Walks are
     // barely longer than their name at country scale) get a level label beside the trail.
-    const LONG = ['>=', ['get', 'km'], LONG_ROUTE_KM];
+    // In "well-known" mode only Te Araroa runs its name along the line; the rest sit flat
+    // beside the trail, which reads better and doesn't vanish on wiggly routes.
+    const LONG = s.labelWhat === 'famous' ? ['all', ['>=', ['get', 'km'], LONG_ROUTE_KM], ['==', ['get', 'rank'], 1]] : ['>=', ['get', 'km'], LONG_ROUTE_KM];
     // Great Walk names take a deep shade of the highlight colour, so name and line pair up.
-    // Route names sized by how well known the route is (rank: 0 Great Walk, 1 Te Araroa,
-    // 2 national, 3 regional, 4 other), so the famous ones read from across the room.
-    // The size slider sets the smallest tier. Bigger names win collisions (sort key = rank).
-    const ts = routes ? ['match', ['get', 'rank'], 0, s.labelSize * 1.75, [1, 2], s.labelSize * 1.4, 3, s.labelSize * 1.2, s.labelSize] : s.labelSize;
+    // Route names sized by fame: Great Walks biggest, then Te Araroa and the well-known list,
+    // then the rest at the slider size. Bigger names win collisions (lower sort key).
+    const ts = routes ? ['case', ['==', ['get', 'rank'], 0], s.labelSize * 1.5, FAM, s.labelSize * 1.15, s.labelSize] : s.labelSize;
+    const sk = ['case', ['==', ['get', 'rank'], 0], 0, FAM, 1, ['+', 2, ['get', 'rank']]];
     const tc = great && routes ? ['case', ['==', ['get', 'rank'], 0], darken(s.greatColor || '#2fa8ff', 0.45), s.labelColor] : s.labelColor;
-    const where = routes ? { source: 'nzt', 'source-layer': 'routes', filter: ['all', LONG, ...(kindFilter ? [kindFilter] : [])] } : base;
+    const where = routes ? { source: 'nzt', 'source-layer': 'routes', filter: ['all', LONG, ...famOnly, ...(kindFilter ? [kindFilter] : [])] } : base;
     if (routes) {
       out.push({
         id: `${id}-label-pt`, type: 'symbol', source: 'nzt', 'source-layer': 'route_pts',
-        filter: ['all', ['!', LONG], ...(kindFilter ? [kindFilter] : [])],
+        filter: ['all', ['!', LONG], ...famOnly, ...(kindFilter ? [kindFilter] : [])],
         layout: {
           'text-field': ['get', 'name'], 'text-font': [s.labelFont || 'Open Sans Bold'], 'text-size': ts,
           'text-variable-anchor': ['left', 'right', 'top', 'bottom', 'top-left', 'bottom-right'], 'text-radial-offset': 0.5,
-          'text-justify': 'auto', 'text-max-width': 7, 'symbol-sort-key': ['get', 'rank'], 'text-padding': Math.max(1, s.labelSize * 0.25),
+          'text-justify': 'auto', 'text-max-width': 7, 'symbol-sort-key': sk, 'text-padding': Math.max(1, s.labelSize * 0.25),
         },
         paint: { 'text-color': tc, 'text-halo-color': 'rgba(255,255,255,0.92)', 'text-halo-width': halo(s), 'text-opacity': s.opacity },
       });
@@ -120,7 +137,7 @@ function lineLayers(L, srcProps) {
         // Spacing and padding scale with text size, so tiny print labels repeat densely.
         'text-size': ts, 'symbol-spacing': routes ? Math.max(labelSpacing(s), s.labelSize * 40) : labelSpacing(s), 'text-max-angle': routes ? 50 : 35,
         'text-padding': s.labelDense ? 0 : Math.max(1, s.labelSize * 0.3), 'text-offset': [0, -0.9],
-        ...(routes ? { 'symbol-sort-key': ['get', 'rank'], 'text-letter-spacing': 0.03 } : {}),
+        ...(routes ? { 'symbol-sort-key': sk, 'text-letter-spacing': 0.03 } : {}),
       },
       paint: { 'text-color': tc, 'text-halo-color': 'rgba(255,255,255,0.92)', 'text-halo-width': halo(s), 'text-opacity': s.opacity },
     });
@@ -134,6 +151,9 @@ function pointLayers(L, srcProps) {
   const geom = ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false];
   const base = { source: srcProps.source, ...(srcProps['source-layer'] ? { 'source-layer': srcProps['source-layer'] } : {}),
     filter: srcProps.filter ? ['all', srcProps.filter, geom] : geom };
+  // Optional thinning for whole-country maps: cities, towns over minPop, and named keepers.
+  if (s.minPop) base.filter = ['all', base.filter, ['any', ['==', ['get', 'place'], 'city'],
+    ['>=', ['coalesce', ['get', 'population'], 0], s.minPop], ['in', ['get', 'name'], ['literal', s.keepTowns || []]]]];
   const out = [];
   if (s.icon === 'circle' || !s.icon) {
     out.push({
