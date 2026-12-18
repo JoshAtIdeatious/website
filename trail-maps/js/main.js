@@ -889,6 +889,7 @@ const printSetters = [
   bind('#p-publisher', PR, 'publisher', { after: updateFinePreview }),
   bind('#p-credits-pos', PR, 'creditsPlacement', { after: save }),
   bind('#p-legend-pos', PR, 'legendPos', { after: save }),
+  bind('#p-short-credits', PR, 'shortCredits', { check: true, after: () => { refreshCredits(); save(); } }),
   bind('#p-legend-size', PR, 'legendScale', { after: save }),
   bind('#p-show-fine', PR, 'showFinePrint', { check: true, after: updateFinePreview }),
   bind('#p-safety', PR, 'safety', { check: true, after: updateFinePreview }),
@@ -940,7 +941,7 @@ $('#p-credits-auto').addEventListener('click', () => { state.print.creditsEdited
 // ---- Fine print -------------------------------------------------------------------------------
 function finePrintText() {
   const p = state.print, img = state.imagery;
-  if (!p.showFinePrint) return '';
+  if (!p.showFinePrint || p.shortCredits) return '';
   const adjusted = img.brightness || img.contrast || img.saturation || img.opacity < 1;
   const srcs = activeSources();
   const out = [];
@@ -979,8 +980,23 @@ function activeSources() {
   return [...s];
 }
 
+// One short line for sheets where the credits should stay out of the way (still names
+// every source and its licence, and says the data was modified, as CC BY and ODbL ask).
+function shortCredits(base) {
+  const srcs = activeSources(), names = [];
+  if (state.look.mode === 'illustrated') names.push('LINZ');
+  else if (base.licence === 'eox') names.push('Sentinel-2 cloudless 2016 by EOX (Copernicus data)', 'LINZ');
+  else if (base.licence === 'copernicus') names.push('Copernicus Sentinel data', 'LINZ');
+  else names.push('LINZ');
+  if (srcs.includes('osm')) names.push('© OpenStreetMap contributors');
+  if (srcs.includes('doc')) names.push('DOC');
+  for (const L of state.layers) if (L.visible && L.source === 'file' && L.attribution) names.push(L.attribution);
+  return `Data: ${[...new Set(names)].join(', ')}. CC BY 4.0${srcs.includes('osm') ? ' / ODbL' : ''}, modified.`;
+}
+
 async function buildCredits() {
   const base = findBase(catalog, state.imagery.base, state.imagery);
+  if (state.print.shortCredits) return shortCredits(base);
   const providers = await imageryProviders(state.imagery.base);
   const parts = [];
   const illustrated = state.look.mode === 'illustrated';
@@ -1217,7 +1233,7 @@ function nzOverview() {
     paper: 'A1', orientation: 'portrait', dpi: 300, bleed: 0, format: 'pdf', quality: 'target', targetMB: 100, imageDetail: 0,
     title: 'Aotearoa New Zealand', subtitle: 'Walking and biking trails', showTitle: false, showLegend: true,
     showScale: false, showNorth: false, showAttribution: true, frame: true, creditsEdited: false,
-    legendPos: 'right', legendScale: '0.55', creditsPlacement: 'legend', showFinePrint: true,
+    legendPos: 'right', legendScale: '0.55', creditsPlacement: 'legend', showFinePrint: true, shortCredits: true,
   });
   state.imagery.base = 'eox-s2-2016';     // most natural colours at country scale; swap in the Imagery tab
   state.look = { ...state.look, mode: 'photo' };
@@ -1237,11 +1253,11 @@ function nzOverview() {
   const T = addLayer('osm-all');
   T.name = 'Walking trails';
   Object.assign(T.style, { great: true, greatColor: '#2fa8ff', hideTracks: true, color: '#ff5533', width: 0.65, casing: true, casingColor: '#3a1a10', casingWidth: 0.25, opacity: 0.95,
-    bike: 'color', bikeColor: '#ffd21f', labels: true, labelWhat: 'routes', labelSize: 6, labelColor: '#2a1608',
+    bike: 'color', bikeColor: '#ffd21f', labels: true, labelWhat: 'routes', labelSize: 7.5, labelColor: '#2a1608',
     labelFont: 'Open Sans Bold Italic', labelDense: false });
   // Added last so it sits on top: town names win over route names where they collide.
   const towns = addLayer('osm-towns');
-  Object.assign(towns.style, { size: 1.8, casingColor: '#222222', labelSize: 7, labelColor: '#111111', labelFont: 'Roboto Bold' });
+  Object.assign(towns.style, { size: 1.8, casingColor: '#222222', labelSize: 8.5, labelColor: '#111111', labelFont: 'Roboto Bold' });
   // Fit the mainland with a little sea around it (scale is true at the centre latitude).
   const [w, s, e, n] = NZ_BOUNDS, my = l => Math.log(Math.tan(Math.PI / 4 + l * Math.PI / 360));
   const yMid = (my(n) + my(s)) / 2, lat0 = Math.atan(Math.sinh(yMid)) * 180 / Math.PI;

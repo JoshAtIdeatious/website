@@ -26,19 +26,30 @@ const [out, name, base, dpiArg, crop] = process.argv.slice(2);
     await p.waitForFunction(() => __tm.state.imagery.base === 's2' && __tm.state.imagery.s2.searchid, null, { timeout: 120000 });
   } else await p.evaluate(id => __tm.setBase(id), base);
   const dpi = crop ? 300 : +(dpiArg || 150);
-  await p.evaluate(([dpi, crop, DETAIL, SEA, PDF]) => {
+  await p.evaluate(([dpi, crop, DETAIL, SEA, PDF, TMB]) => {
     if (!SEA) __tm.state.sea.natural = false;
-    Object.assign(__tm.state.print, { dpi, imageDetail: crop ? 0 : DETAIL }, PDF ? {} : { format: 'jpg', quality: '0.9' });
+    Object.assign(__tm.state.print, { dpi, imageDetail: crop ? 0 : DETAIL }, PDF ? (TMB ? { targetMB: TMB } : {}) : { format: 'jpg', quality: '0.9' });
     if (crop) {
       const [lon, lat, z = 8.5] = crop.split(',').map(Number);
       Object.assign(__tm.state.print, { paper: 'custom', customW: 160, customH: 110, orientation: 'landscape', title: '', showLegend: false, showNorth: false, showScale: false });
       __map.jumpTo({ center: [lon, lat], zoom: z });
     }
     __tm.syncMap();
-  }, [dpi, crop || null, +(process.env.DETAIL ?? 1), process.env.SEA !== '0', !crop && process.env.FORMAT === 'pdf']);
+  }, [dpi, crop || null, +(process.env.DETAIL ?? 1), process.env.SEA !== '0', !crop && process.env.FORMAT === 'pdf', +(process.env.TARGET_MB || 0)]);
   await p.waitForTimeout(5000);
   await p.evaluate(n => { window.__tmPartLimit = n; }, +(process.env.TM_PART_LIMIT || 2048));
   const t0 = Date.now();
+  if (!crop && process.env.FORMAT === 'pdf') {
+    // Big PDFs go through a real download: too large to hand back through evaluate().
+    const dl = p.waitForEvent('download', { timeout: 0 });
+    const ok = await p.evaluate(() => __tm.runExport().then(() => true, e => String(e)));
+    if (ok !== true) { console.log('export failed:', ok); process.exit(1); }
+    const file = `${out}/${name}.pdf`;
+    await (await dl).saveAs(file);
+    console.log(`${file} in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+    await b.close();
+    return;
+  }
   const data = await p.evaluate(async () => {
     const orig = HTMLAnchorElement.prototype.click;
     window.__dl = null;

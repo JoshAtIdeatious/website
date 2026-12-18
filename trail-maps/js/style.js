@@ -95,6 +95,8 @@ function lineLayers(L, srcProps) {
     // barely longer than their name at country scale) get a level label beside the trail.
     const LONG = ['>=', ['get', 'km'], LONG_ROUTE_KM];
     // Great Walk names take a deep shade of the highlight colour, so name and line pair up.
+    // Great Walk names a size up, so the headline walks read first.
+    const ts = great && routes ? ['case', ['==', ['get', 'rank'], 0], s.labelSize * 1.4, s.labelSize] : s.labelSize;
     const tc = great && routes ? ['case', ['==', ['get', 'rank'], 0], darken(s.greatColor || '#2fa8ff', 0.45), s.labelColor] : s.labelColor;
     const where = routes ? { source: 'nzt', 'source-layer': 'routes', filter: ['all', LONG, ...(kindFilter ? [kindFilter] : [])] } : base;
     if (routes) {
@@ -102,7 +104,7 @@ function lineLayers(L, srcProps) {
         id: `${id}-label-pt`, type: 'symbol', source: 'nzt', 'source-layer': 'route_pts',
         filter: ['all', ['!', LONG], ...(kindFilter ? [kindFilter] : [])],
         layout: {
-          'text-field': ['get', 'name'], 'text-font': [s.labelFont || 'Open Sans Bold'], 'text-size': s.labelSize,
+          'text-field': ['get', 'name'], 'text-font': [s.labelFont || 'Open Sans Bold'], 'text-size': ts,
           'text-variable-anchor': ['left', 'right', 'top', 'bottom', 'top-left', 'bottom-right'], 'text-radial-offset': 0.5,
           'text-justify': 'auto', 'text-max-width': 7, 'symbol-sort-key': ['get', 'rank'], 'text-padding': Math.max(1, s.labelSize * 0.25),
         },
@@ -114,7 +116,7 @@ function lineLayers(L, srcProps) {
       layout: {
         'symbol-placement': 'line', 'text-field': ['coalesce', ['get', 'name'], ''], 'text-font': [s.labelFont || 'Open Sans Bold'],
         // Spacing and padding scale with text size, so tiny print labels repeat densely.
-        'text-size': s.labelSize, 'symbol-spacing': routes ? Math.max(labelSpacing(s), s.labelSize * 40) : labelSpacing(s), 'text-max-angle': routes ? 50 : 35,
+        'text-size': ts, 'symbol-spacing': routes ? Math.max(labelSpacing(s), s.labelSize * 40) : labelSpacing(s), 'text-max-angle': routes ? 50 : 35,
         'text-padding': s.labelDense ? 0 : Math.max(1, s.labelSize * 0.3), 'text-offset': [0, -0.9],
         ...(routes ? { 'symbol-sort-key': ['get', 'rank'], 'text-letter-spacing': 0.03 } : {}),
       },
