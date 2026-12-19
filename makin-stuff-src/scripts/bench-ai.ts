@@ -90,7 +90,7 @@ for (const task of TASKS.slice(0, only)) {
   const host = headless();
   const messages: Message[] = [{ role: "user", content: [{ type: "text", text: `<current_design>\n${designSummary(host as any)}\n</current_design>` }, { type: "text", text: task.ask }] }];
   const t0 = Date.now();
-  let calls = 0, refused = 0, toolErrors = 0, turns = 0, changed = false, autoChecks = 0, failure = "";
+  let calls = 0, refused = 0, toolErrors = 0, turns = 0, changed = false, autoChecks = 0, failure = "", checkedOk = false;
   try {
     for (; turns < 16; turns++) {
       const out = await streamTurnOpenAi(cfg, SYSTEM_SIMPLE, TOOLS_SIMPLE, messages, {
@@ -101,11 +101,12 @@ for (const task of TASKS.slice(0, only)) {
           if (c.name === "check_design") changed = false; else if (c.name !== "get_design") changed = true;
           const res = await runSimpleTool(host as any, (n, i) => runTool(host as any, n, i), c.name, c.input).catch((e) => ({ content: String(e?.message ?? e), is_error: true }));
           if (res.is_error) { if (res.content.startsWith("ERROR:")) refused++; else toolErrors++; if (process.env.AI_DEBUG) console.log("     ✗", res.content.slice(0, 220)); }
+          if (c.name === "check_design") { try { checkedOk = JSON.parse(res.content).ok === true; } catch { checkedOk = false; } } else if (c.name !== "get_design") checkedOk = false;
           return res;
         },
       }, AbortSignal.timeout(600_000));
       messages.push({ role: "assistant", content: out.content });
-      if (out.stop === "tool_use" && out.results.length) { messages.push({ role: "user", content: out.results }); continue; }
+      if (out.stop === "tool_use" && out.results.length) { messages.push({ role: "user", content: out.results }); if (checkedOk || turns >= 11) break; continue; }
       if (changed && autoChecks < 2) {
         autoChecks++; changed = false;
         const chk = await runTool(host as any, "check_design", {});

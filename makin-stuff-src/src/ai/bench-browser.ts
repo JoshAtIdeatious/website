@@ -18,9 +18,10 @@ export async function benchBrowserModel(host: ToolHost, model: string, only = TA
       host.store.commit((d) => { d.nodes = []; });
       const messages: Message[] = [{ role: "user", content: [{ type: "text", text: `<current_design>\n${designSummary(host)}\n</current_design>` }, { type: "text", text: task.ask }] }];
       const t0 = performance.now();
-      let calls = 0, errors = 0, changed = false, autoChecks = 0, failure = "";
+      let calls = 0, errors = 0, changed = false, autoChecks = 0, failure = "", checkedOk = false;
       try {
         for (let turn = 0; turn < 16; turn++) {
+          (window as any).forgeBenchNow = `request ${TASKS.indexOf(task) + 1}, run ${rep + 1}, step ${turn + 1}, ${Math.round((performance.now() - t0) / 1000)} s`;
           const out = await streamTurnBrowser(model, system, TOOLS_SIMPLE, messages, {
             onText: () => {},
             onTool: async (c) => {
@@ -28,11 +29,12 @@ export async function benchBrowserModel(host: ToolHost, model: string, only = TA
               if (c.name === "check_design") changed = false; else if (c.name !== "get_design") changed = true;
               const res = await runSimpleTool(host, (n, i) => runTool(host, n, i), c.name, c.input).catch((e) => ({ content: String(e?.message ?? e), is_error: true }));
               if (res.is_error) errors++;
+              if (c.name === "check_design") { try { checkedOk = JSON.parse(res.content).ok === true; } catch { checkedOk = false; } } else if (c.name !== "get_design") checkedOk = false;
               return res;
             },
           }, AbortSignal.timeout(600_000));
           messages.push({ role: "assistant", content: out.content });
-          if (out.stop === "tool_use" && out.results.length) { messages.push({ role: "user", content: out.results }); continue; }
+          if (out.stop === "tool_use" && out.results.length) { messages.push({ role: "user", content: out.results }); if (checkedOk || turn >= 11) break; continue; }
           if (changed && autoChecks < 2) {
             autoChecks++; changed = false;
             const chk = await runTool(host, "check_design", {});

@@ -437,7 +437,7 @@ export class AiPanel {
     const tick = window.setInterval(paint, 1000);
     showLive();
     let lastPaint = 0;
-    let changed = false, autoChecks = 0;
+    let changed = false, autoChecks = 0, checkedOk = false;
     let raw = ""; // what a smaller model has written this turn, tool calls and all
     try {
       // After a page reload the in-browser model has to start up again (from the browser's own copy)
@@ -489,6 +489,7 @@ export class AiPanel {
               ? runSimpleTool(this.host, (n, i) => runTool(this.host, n, i), call.name, call.input)
               : runTool(this.host, call.name, call.input)).catch((e) => ({ content: String(e?.message ?? e), is_error: true, added: undefined }));
             if (r.is_error) step.classList.add("is-error");
+            if (call.name === "check_design") { try { checkedOk = JSON.parse(r.content).ok === true; } catch { checkedOk = false; } } else if (call.name !== "get_design" && call.name !== "run_stress_test") checkedOk = false;
             if ((r as any).added?.length && performance.now() - this.lastFocus > 1200) { this.lastFocus = performance.now(); this.host.focus(); }
             steps++;
             label = "Thinking about the next step"; detail = "";
@@ -498,7 +499,13 @@ export class AiPanel {
         }, ctl.abort.signal);
         this.messages.push({ role: "assistant", content });
         raw = ""; reply = simple ? null : reply;
-        if (stop === "tool_use" && results.length) { this.messages.push({ role: "user", content: results }); continue; }
+        if (stop === "tool_use" && results.length) {
+          this.messages.push({ role: "user", content: results });
+          // A smaller model tends to keep checking a part that has already passed: once it's clean, that's the end
+          if (simple && checkedOk) { this.bubble("status", "Built and checked: no problems found."); break; }
+          if (simple && turn >= 11) { this.bubble("status", "Stopped after a dozen steps. Ask again in simpler words, or fix it by hand."); break; }
+          continue;
+        }
         if (stop === "max_tokens") this.bubble("status", "The model hit its output limit. Say “continue” to carry on.");
         // A smaller model often stops without checking its work: run the check for it and hand back the result
         if (simple && changed && autoChecks < 2 && stop !== "max_tokens") {
