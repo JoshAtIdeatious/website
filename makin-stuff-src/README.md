@@ -77,15 +77,26 @@ The AI panel builds in the open design with the app's own tools (`src/ai/tools.t
 what it built (`run_stress_test`), which shows in the Simulate panel.
 
 - **Claude** (the user's own API key): the full brief and every tool.
-- **Free or local model** (`src/ai/openai.ts`, any OpenAI-style service: Ollama or LM Studio on the user's own
+- **Free model in the browser** (`src/ai/browser-model.ts`, WebLLM on WebGPU): one button, a one-off download
+  (2 GB or 5 GB), no account and nothing to install. Uses simple mode, with the tools described in words.
+- **Other free options** (`src/ai/openai.ts`, any OpenAI-style service: Ollama or LM Studio on the user's own
   computer, or OpenRouter / Groq free tiers): "simple mode" (`src/ai/simple.ts`). That is a short step-by-step
   playbook with worked examples, basic shapes only, every tool call checked with a message saying what to fix,
   and an automatic design check when the model stops.
 
 `node --experimental-strip-types scripts/test-ai.ts` checks that path (including that the playbook's own examples
 build cleanly). `scripts/bench-ai.ts` scores a model on ten requests, easy to hard; see the top of that file.
-First result: the Mac's built-in on-device model (macOS 27, through a text-only bridge) passed 1 of 10, and that one under looser scoring than the script now uses, so it is
-not usable for this.
+Scores so far (one run each, ten requests, so treat them as rough):
+
+| Model | Passed |
+| --- | --- |
+| Mac's built-in on-device model (macOS 27, text bridge), before the forgiving tools | 1 of 10 |
+| Llama 3.2 3B (Ollama), before the forgiving tools | 0 of 10 |
+| Llama 3.2 3B (Ollama), with them | 5 of 10 |
+| Qwen2.5-Coder 7B (Ollama), with them | 6 of 10 (7 with the hexagon size the script now expects) |
+
+Passes are mostly the plain plates, boxes and spacers; brackets and multi-part designs mostly fail. The
+in-browser Small model (Qwen2.5-Coder 3B) has only been tried by hand: it built a part but got a size wrong.
 
 ## My parts
 

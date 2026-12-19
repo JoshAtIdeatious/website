@@ -5,7 +5,8 @@ import type { Block, Message } from "./claude.ts";
 import { forgetKey, getKey, getWorkspace, isRemembered, looksLikeKey, maskKey, setKey } from "./key.ts";
 import { SYSTEM, TOOLS, designSummary, runTool } from "./tools.ts";
 import type { ToolHost } from "./tools.ts";
-import { PRESETS, active, chooseClaude, forgetOther, setOther } from "./provider.ts";
+import { PRESETS, active, chooseBrowser, chooseClaude, forgetBrowser, forgetOther, setOther } from "./provider.ts";
+import { BROWSER_MODELS, browserModelReady, browserModelSupported, loadBrowserModel, streamTurnBrowser } from "./browser-model.ts";
 import type { Active } from "./provider.ts";
 import { listModels, streamTurnOpenAi } from "./openai.ts";
 import { SYSTEM_SIMPLE, TOOLS_SIMPLE, runSimpleTool } from "./simple.ts";
@@ -63,7 +64,7 @@ export class AiPanel {
     const key = who;
     const head = h("div", { class: "ai-head" },
       h("span", { class: "ai-avatar" }, icon("sparkle")),
-      h("div", { class: "ai-title" }, h("strong", {}, "Design with AI"), h("span", { class: "muted small" }, who?.kind === "other" ? who.cfg.model : "Claude Opus 5.5")),
+      h("div", { class: "ai-title" }, h("strong", {}, "Design with AI"), h("span", { class: "muted small" }, who?.kind === "other" ? who.cfg.model : who?.kind === "browser" ? `Free model in this browser (${BROWSER_MODELS.find((m) => m.id === who.model)?.label ?? "custom"})` : who ? "Claude Opus 5.5" : "Choose a model")),
       h("span", { class: "spacer" }),
       key && this.messages.length ? h("button", { class: "ai-icon-btn", title: "New chat", onclick: () => this.newChat() }, icon("plus")) : null,
       key ? h("button", { class: "ai-icon-btn", title: "Model and key", onclick: (e: MouseEvent) => this.keyMenu(e) }, icon("key")) : null,
@@ -76,9 +77,14 @@ export class AiPanel {
 
   private renderSetup() {
     const tabs = h("div", { class: "segmented ai-tabs" },
-      ...([["claude", "Claude"], ["other", "Free or local model"]] as const).map(([v, label]) =>
+      ...([["claude", "Claude"], ["other", "Free model"]] as const).map(([v, label]) =>
         h("button", { type: "button", class: this.setupTab === v ? "active" : "", onclick: () => { this.setupTab = v; this.renderSetup(); } }, label)));
-    if (this.setupTab === "other") { this.body.replaceChildren(tabs, this.otherSetup()); this.foot.replaceChildren(); return; }
+    if (this.setupTab === "other") {
+      this.body.replaceChildren(tabs, this.browserSetup(),
+        h("details", { class: "ai-more" }, h("summary", {}, "Other free options (these need some setting up)"), this.otherSetup()));
+      this.foot.replaceChildren();
+      return;
+    }
     const input = h("input", { type: "password", class: "ai-key-input", placeholder: "sk-ant-…", autocomplete: "off", spellcheck: false, "aria-label": "Claude API key" }) as HTMLInputElement;
     const remember = h("input", { type: "checkbox", checked: false }) as HTMLInputElement;
     const status = h("div", { class: "ai-key-status" });
@@ -134,6 +140,45 @@ export class AiPanel {
     );
     this.body.replaceChildren(tabs, form);
     this.foot.replaceChildren();
+  }
+
+  /** The no-setup option: a model that downloads once and then runs in this browser. */
+  private browserSetup(): HTMLElement {
+    const status = h("div", { class: "ai-key-status" });
+    const bar = h("div", { class: "sim-progress", hidden: true }, h("div", { class: "sim-progress-fill" }));
+    const fill = bar.firstElementChild as HTMLElement;
+    const ok = browserModelSupported();
+    const buttons = BROWSER_MODELS.map((m) => h("button", {
+      class: "ai-choice", type: "button", disabled: !ok,
+      onclick: async () => {
+        buttons.forEach((b) => ((b as HTMLButtonElement).disabled = true));
+        bar.hidden = false;
+        status.className = "ai-key-status";
+        try {
+          await loadBrowserModel(m.id, (share, text) => {
+            fill.style.width = `${Math.round(share * 100)}%`;
+            status.textContent = /cache|fetch|load/i.test(text) ? `Getting the model ready: ${Math.round(share * 100)}%. The first time is a ${m.gb} GB download; after that it starts in seconds.` : "Starting the model…";
+          });
+          chooseBrowser(m.id);
+          toast("Ready. It runs on this computer: nothing is sent anywhere.", "success");
+          this.render();
+          setTimeout(() => this.input?.focus(), 50);
+        } catch (err) {
+          status.textContent = err instanceof ApiError ? err.message : "The model couldn't start.";
+          status.className = "ai-key-status is-error";
+          bar.hidden = true;
+          buttons.forEach((b) => ((b as HTMLButtonElement).disabled = false));
+        }
+      },
+    }, h("strong", {}, `${m.label} · ${m.gb} GB`), h("span", {}, m.note)));
+    return h("div", { class: "ai-setup" },
+      h("p", {}, "Use a free model that runs inside this browser. Nothing to install and no account: pick a size, wait for the one-off download, and start typing. It is much smaller than Claude, so it suits simple parts (plates, spacers, brackets, boxes) and gets complicated ones wrong."),
+      h("div", { class: "ai-choices" }, buttons),
+      ok ? null : h("p", { class: "ai-key-status is-error" }, "This browser can't run a model itself. Use a recent Chrome or Edge on a computer (not a phone)."),
+      bar, status,
+      h("ul", { class: "ai-secure" },
+        h("li", {}, icon("lock"), h("span", {}, "It runs on your own computer. Your requests and designs are not sent anywhere.")),
+        h("li", {}, icon("info"), h("span", {}, "The download is kept by your browser, so it only happens once."))));
   }
 
   /** Connect a model that isn't Claude: one on this computer, or a hosted service with a free tier. */
@@ -250,7 +295,14 @@ export class AiPanel {
   private keyMenu(e: MouseEvent) {
     const who = active();
     const k = getKey();
-    const menu = who?.kind === "other"
+    const menu = who?.kind === "browser"
+      ? h("div", { class: "ai-menu" },
+        h("div", { class: "ai-menu-info" }, h("strong", {}, "Free model in this browser"), h("span", { class: "muted small" }, "Runs on this computer")),
+        h("button", {
+          class: "ai-menu-item danger",
+          onclick: () => { this.stop(); forgetBrowser(); if (getKey()) chooseClaude(); menu.remove(); this.newChat(); },
+        }, icon("trash"), h("span", {}, "Use a different model")))
+      : who?.kind === "other"
       ? h("div", { class: "ai-menu" },
         h("div", { class: "ai-menu-info" }, h("strong", {}, who.cfg.model), h("span", { class: "muted small" }, PRESETS.find((p) => p.id === who.cfg.preset)?.label ?? who.cfg.baseUrl)),
         h("button", {
@@ -315,16 +367,16 @@ export class AiPanel {
 
   /** One model turn, with whichever model is connected. Smaller models get the short playbook and fewer tools. */
   private turn(who: Active, messages: Message[], handlers: Parameters<typeof streamTurn>[4], signal: AbortSignal) {
-    return who.kind === "claude"
-      ? streamTurn(who.key, SYSTEM, TOOLS, messages, handlers, signal)
-      : streamTurnOpenAi(who.cfg, SYSTEM_SIMPLE, TOOLS_SIMPLE, messages, handlers, signal);
+    if (who.kind === "claude") return streamTurn(who.key, SYSTEM, TOOLS, messages, handlers, signal);
+    if (who.kind === "other") return streamTurnOpenAi(who.cfg, SYSTEM_SIMPLE, TOOLS_SIMPLE, messages, handlers, signal);
+    return streamTurnBrowser(who.model, SYSTEM_SIMPLE, TOOLS_SIMPLE, messages, handlers, signal);
   }
 
   private async send() {
     const text = this.input?.value.trim();
     const who = active();
     if (!text || this.running || !who) return;
-    const simple = who.kind === "other";
+    const simple = who.kind !== "claude";
     this.input.value = "";
     this.bubble("user", text);
 
@@ -362,13 +414,30 @@ export class AiPanel {
     showLive();
     let lastPaint = 0;
     let changed = false, autoChecks = 0;
+    let raw = ""; // what a smaller model has written this turn, tool calls and all
     try {
+      // After a page reload the in-browser model has to start up again (from the browser's own copy)
+      if (who.kind === "browser" && !browserModelReady(who.model)) {
+        await loadBrowserModel(who.model, (share) => { label = "Starting the model"; detail = `${Math.round(share * 100)}%`; paint(); });
+        detail = "";
+      }
       for (let turn = 0; turn < 60; turn++) {
         label = steps ? "Thinking about the next step" : "Thinking";
         detail = "";
         paint();
         const { content, results, stop } = await this.turn(who, this.messages, {
           onText: (d) => {
+            if (simple) {
+              // Smaller models write their tool calls out as text: show only the words before them
+              raw += d;
+              const cut = raw.search(TOOL_TEXT);
+              const say = (cut >= 0 ? raw.slice(0, cut) : raw).trim();
+              if (!say) return;
+              if (!reply) { reply = this.bubble("assistant"); showLive(); }
+              reply.textContent = say;
+              this.scroll();
+              return;
+            }
             if (!reply) { reply = this.bubble("assistant"); showLive(); }
             reply.textContent += d;
             this.scroll();
@@ -404,6 +473,7 @@ export class AiPanel {
           },
         }, ctl.abort.signal);
         this.messages.push({ role: "assistant", content });
+        raw = ""; reply = simple ? null : reply;
         if (stop === "tool_use" && results.length) { this.messages.push({ role: "user", content: results }); continue; }
         if (stop === "max_tokens") this.bubble("status", "The model hit its output limit. Say “continue” to carry on.");
         // A smaller model often stops without checking its work: run the check for it and hand back the result
@@ -425,7 +495,7 @@ export class AiPanel {
     } catch (err) {
       if (ctl.abort.signal.aborted) this.bubble("status", "Stopped. Everything built so far stays in your design (⌘Z to undo).");
       else {
-        const msg = err instanceof ApiError ? err.message : simple ? "Couldn't reach the model. Check it is still running." : "Couldn't reach Anthropic. Check your connection and try again.";
+        const msg = err instanceof ApiError ? err.message : who.kind === "browser" ? "The model stopped unexpectedly. Try again." : simple ? "Couldn't reach the model. Check it is still running." : "Couldn't reach Anthropic. Check your connection and try again.";
         this.bubble("error", msg);
         if (!simple && err instanceof ApiError && err.status === 401) { forgetKey(); setTimeout(() => this.render(), 2500); }
       }
@@ -443,6 +513,9 @@ export class AiPanel {
     }
   }
 }
+
+/** Where a tool call written as text begins: a code fence, a tool's name before a brace, or a bare JSON object. */
+const TOOL_TEXT = /```|<tool_call>|\b(?:build_part|add_group|add_shapes|update_part|copy_part|delete_parts|get_design|check_design|run_stress_test)\s*[:(]?\s*\{|^\s*\{/m;
 
 const TOOL_WORDS: Record<string, string> = {
   get_design: "Reading your design",

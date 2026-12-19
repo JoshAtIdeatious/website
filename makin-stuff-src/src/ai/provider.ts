@@ -30,7 +30,17 @@ export const PRESETS: Preset[] = [
 export interface OtherModel extends OpenAiConfig { preset: string }
 
 const OTHER = "makinstuff:other-model";
-const CHOICE = "makinstuff:ai-choice"; // "claude" | "other"
+const CHOICE = "makinstuff:ai-choice"; // "claude" | "other" | "browser"
+const BROWSER = "makinstuff:browser-model";
+
+/** Use the model that runs inside the browser (see browser-model.ts). */
+export function chooseBrowser(id: string) {
+  try { localStorage.setItem(BROWSER, id); localStorage.setItem(CHOICE, "browser"); } catch { /* ignore */ }
+}
+
+export function forgetBrowser() {
+  try { localStorage.removeItem(BROWSER); if (localStorage.getItem(CHOICE) === "browser") localStorage.removeItem(CHOICE); } catch { /* ignore */ }
+}
 
 export function getOther(): OtherModel | null {
   try {
@@ -58,15 +68,19 @@ export function chooseClaude() {
   try { localStorage.setItem(CHOICE, "claude"); } catch { /* ignore */ }
 }
 
-export type Active = { kind: "claude"; key: string } | { kind: "other"; cfg: OtherModel };
+export type Active = { kind: "claude"; key: string } | { kind: "other"; cfg: OtherModel } | { kind: "browser"; model: string };
 
 /** The model to use now: the one last connected, if it is still set up. */
 export function active(): Active | null {
   let choice: string | null = null;
   try { choice = localStorage.getItem(CHOICE); } catch { /* ignore */ }
   const key = getKey(), other = getOther();
+  let browser: string | null = null;
+  try { browser = localStorage.getItem(BROWSER); } catch { /* ignore */ }
+  if (choice === "browser" && browser) return { kind: "browser", model: browser };
   if (choice === "other" && other) return { kind: "other", cfg: other };
   if (key) return { kind: "claude", key };
   if (other) return { kind: "other", cfg: other };
+  if (browser) return { kind: "browser", model: browser };
   return null;
 }

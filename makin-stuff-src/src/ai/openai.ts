@@ -54,6 +54,8 @@ export function callsFromText(text: string, names: Set<string>): { name: string;
   // Walk the text for balanced {...} spans and try each as JSON
   for (let i = 0; i < text.length; i++) {
     if (text[i] !== "{") continue;
+    // The tool's name written just before the braces, as in `build_part {...}` or `build_part({...})`
+    const before = /([A-Za-z_]+)\s*[:(]?\s*$/.exec(text.slice(Math.max(0, i - 40), i))?.[1];
     let depth = 0, inStr = false, esc = false, end = -1;
     for (let j = i; j < text.length; j++) {
       const c = text[j];
@@ -65,6 +67,7 @@ export function callsFromText(text: string, names: Set<string>): { name: string;
     if (end < 0) break;
     try {
       const o = JSON.parse(text.slice(i, end + 1));
+      if (before && names.has(before) && !(typeof o?.name === "string" && names.has(o.name))) { found.push({ name: before, input: o }); i = end; continue; }
       const name = o?.name ?? o?.tool ?? o?.function?.name;
       let args = o?.arguments ?? o?.parameters ?? o?.input ?? o?.function?.arguments ?? {};
       if (typeof args === "string") { try { args = JSON.parse(args); } catch { args = {}; } }
@@ -157,6 +160,16 @@ export async function streamTurnOpenAi(
     }
   }
 
+  return finishTurn(text, calls, tools, h, finish);
+}
+
+/**
+ * Turn what a model said into our turn result: run its tool calls in order (taking them from the text if it
+ * wrote them out instead of using the tool-call channel). Shared with the in-browser model.
+ */
+export async function finishTurn(
+  text: string, calls: { id: string; name: string; args: string }[], tools: Tool[], h: StreamHandlers, finish: string,
+): Promise<{ content: Block[]; results: Block[]; stop: string }> {
   const names = new Set(tools.map((t) => t.name));
   let parsed: { id: string; name: string; input: any; bad: boolean }[] = calls.filter((c) => c?.name).map((c) => {
     let input: any = {}, bad = false;

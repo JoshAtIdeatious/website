@@ -62,6 +62,8 @@ const cfg = { baseUrl: "http://localhost:1/v1", model: "m" };
   ran.length = 0;
   const out = await streamTurnOpenAi(cfg, "s", TOOLS_SIMPLE, [{ role: "user", content: "x" }], handlers, new AbortController().signal);
   check(out.stop === "tool_use" && ran.length === 1 && ran[0].input.name === "Box {1}", "a tool call written out as text is still picked up");
+  const written = callsFromText('Plan: a plate.\nbuild_part {"name": "Plate", "solids": [{"kind": "box", "params": {"width": 6, "depth": 4, "height": 1}}]}\ncheck_design {}', new Set(["build_part", "check_design"]));
+  check(written.length === 2 && written[0].name === "build_part" && written[0].input.name === "Plate" && written[1].name === "check_design", "calls written the way the playbook shows them (name then JSON) are picked up");
   check(callsFromText('{"name":"not_a_tool","arguments":{}} and {"a":1}', new Set(["add_group"])).length === 0, "text that isn't a known tool call is left alone");
 }
 {

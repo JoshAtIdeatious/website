@@ -300,6 +300,13 @@ export async function runSimpleTool(
       if (j.warnings) out.warnings = [...(out.warnings ?? []), ...j.warnings];
     }
   }
-  out.next = "Now call check_design.";
   return { content: JSON.stringify(out), added };
 }
+
+/**
+ * The tools described in words, for models with no tool-call channel (the in-browser model): they answer with
+ * the tool's name and its JSON, exactly as the playbook's examples show.
+ */
+export const TOOLS_AS_TEXT = `HOW TO CALL A TOOL
+Write the tool's name, then its JSON, on a line of its own, exactly like the examples above. One tool call per reply, and nothing after it. You will then be shown the tool's answer. When the part is finished and checked, reply in plain words with no tool call.
+${TOOLS_SIMPLE.map((t) => `- ${t.name}: ${t.description}`).join("\n")}`;

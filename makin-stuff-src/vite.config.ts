@@ -8,8 +8,9 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
   "worker-src 'self' blob:",
+  // huggingface / githubusercontent: the one-off download of the model that runs in the browser.
   // Anthropic for Claude; a model on this computer (Ollama, LM Studio); and the hosted free-tier services offered in the AI panel
-  "connect-src 'self' https://api.anthropic.com http://localhost:* http://127.0.0.1:* https://openrouter.ai https://api.groq.com blob: data:",
+  "connect-src 'self' https://api.anthropic.com http://localhost:* http://127.0.0.1:* https://openrouter.ai https://api.groq.com https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com blob: data:",
   "img-src 'self' data: blob:",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",

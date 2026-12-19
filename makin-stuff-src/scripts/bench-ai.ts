@@ -89,7 +89,7 @@ const TASKS: Task[] = [
   { level: 1, ask: "A plate 80 by 50 mm, 6 mm thick, with four M5 bolt holes, each 8 mm in from the corners.", size: [80, 50, 6], holes: 4 },
   { level: 2, ask: "An L-shaped bracket 50 mm wide. Each leg is 40 mm long and 4 mm thick. Put one M5 hole in the middle of each leg.", size: [50, 40, 40], holes: 2 },
   { level: 2, ask: "An open-topped box, 80 by 60 mm and 30 mm tall on the outside, with walls and floor 2 mm thick.", size: [80, 60, 30], holes: 1 },
-  { level: 2, ask: "A hexagonal nut blank: 13 mm across the corners, 6.5 mm thick, with an 8 mm hole through it.", size: [13, 13, 6.5], holes: 1 },
+  { level: 2, ask: "A hexagonal nut blank: 13 mm across the corners, 6.5 mm thick, with an 8 mm hole through it.", size: [13, 11.26, 6.5], holes: 1 }, // a hexagon 13 across corners is 11.26 across flats
   { level: 2, ask: "A desk cable tidy: a block 100 mm long, 20 mm deep and 15 mm tall with five 8 mm wide slots cut down from the top, evenly spaced along its length, each 10 mm deep.", size: [100, 20, 15], holes: 5 },
   { level: 3, ask: "A phone stand for a phone 75 mm wide and 10 mm thick: a base, a back rest leaning back about 20 degrees, and a lip at the front to stop the phone sliding off.", shapes: 3 },
   { level: 3, ask: "A shelf bracket: a 100 mm vertical leg and a 100 mm horizontal leg, both 30 mm wide and 5 mm thick, with a triangular gusset between them and two M5 screw holes in each leg.", holes: 4, shapes: 7 },
