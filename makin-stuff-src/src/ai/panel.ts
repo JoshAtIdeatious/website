@@ -76,6 +76,7 @@ export class AiPanel {
   }
 
   private renderSetup() {
+    if (this.dl) this.setupTab = "other";
     const tabs = h("div", { class: "segmented ai-tabs" },
       ...([["claude", "Claude"], ["other", "Free model"]] as const).map(([v, label]) =>
         h("button", { type: "button", class: this.setupTab === v ? "active" : "", onclick: () => { this.setupTab = v; this.renderSetup(); } }, label)));
@@ -142,43 +143,66 @@ export class AiPanel {
     this.foot.replaceChildren();
   }
 
+  /** A free-model download in progress. It carries on while the panel is minimised or redrawn. */
+  private dl: { id: string; gb: number; share: number; phase: "download" | "start"; error?: string } | null = null;
+
+  private dlText(): string {
+    const d = this.dl;
+    if (!d) return "";
+    const pc = `${Math.round(d.share * 100)}%`;
+    return d.phase === "download" ? `Downloading the free model: ${pc} of ${d.gb} GB. You can minimise this and carry on designing.` : `Starting the model: ${pc}`;
+  }
+
+  /** Show the download's progress wherever it is visible: in the panel if open, and on the minimised button. */
+  private paintDl() {
+    const d = this.dl;
+    const status = this.el.querySelector<HTMLElement>(".ai-dl-status"), bar = this.el.querySelector<HTMLElement>(".ai-dl-bar"), fill = bar?.firstElementChild as HTMLElement | undefined;
+    if (status) { status.textContent = d?.error ?? this.dlText(); status.className = "ai-key-status ai-dl-status" + (d?.error ? " is-error" : ""); }
+    if (bar) bar.hidden = !d || !!d.error;
+    if (fill && d) fill.style.width = `${Math.round(d.share * 100)}%`;
+    this.el.querySelectorAll<HTMLButtonElement>(".ai-choice").forEach((b) => (b.disabled = (!!d && !d.error) || !browserModelSupported()));
+    if (!this.running) this.setLauncher(d && !d.error ? { text: d.phase === "download" ? "Downloading the free model" : "Starting the free model", time: `${Math.round(d.share * 100)}%` } : null);
+  }
+
+  private async startDownload(m: { id: string; gb: number }) {
+    if (this.dl && !this.dl.error) return;
+    this.dl = { id: m.id, gb: m.gb, share: 0, phase: "download" };
+    this.paintDl();
+    try {
+      await loadBrowserModel(m.id, (share, text) => {
+        if (!this.dl) return;
+        this.dl.share = share;
+        this.dl.phase = /fetch/i.test(text) ? "download" : "start";
+        this.paintDl();
+      });
+      this.dl = null;
+      chooseBrowser(m.id);
+      this.setLauncher(null);
+      toast("The free model is ready. It runs on this computer: nothing is sent anywhere.", "success", 5000);
+      this.render();
+      setTimeout(() => this.input?.focus(), 50);
+    } catch (err) {
+      this.dl = { ...this.dl!, error: err instanceof ApiError ? err.message : "The model couldn't start." };
+      this.paintDl();
+    }
+  }
+
   /** The no-setup option: a model that downloads once and then runs in this browser. */
   private browserSetup(): HTMLElement {
-    const status = h("div", { class: "ai-key-status" });
-    const bar = h("div", { class: "sim-progress", hidden: true }, h("div", { class: "sim-progress-fill" }));
-    const fill = bar.firstElementChild as HTMLElement;
     const ok = browserModelSupported();
-    const buttons = BROWSER_MODELS.map((m) => h("button", {
-      class: "ai-choice", type: "button", disabled: !ok,
-      onclick: async () => {
-        buttons.forEach((b) => ((b as HTMLButtonElement).disabled = true));
-        bar.hidden = false;
-        status.className = "ai-key-status";
-        try {
-          await loadBrowserModel(m.id, (share, text) => {
-            fill.style.width = `${Math.round(share * 100)}%`;
-            status.textContent = /cache|fetch|load/i.test(text) ? `Getting the model ready: ${Math.round(share * 100)}%. The first time is a ${m.gb} GB download; after that it starts in seconds.` : "Starting the model…";
-          });
-          chooseBrowser(m.id);
-          toast("Ready. It runs on this computer: nothing is sent anywhere.", "success");
-          this.render();
-          setTimeout(() => this.input?.focus(), 50);
-        } catch (err) {
-          status.textContent = err instanceof ApiError ? err.message : "The model couldn't start.";
-          status.className = "ai-key-status is-error";
-          bar.hidden = true;
-          buttons.forEach((b) => ((b as HTMLButtonElement).disabled = false));
-        }
-      },
-    }, h("strong", {}, `${m.label} · ${m.gb} GB`), h("span", {}, m.note)));
-    return h("div", { class: "ai-setup" },
+    const buttons = BROWSER_MODELS.map((m) => h("button", { class: "ai-choice", type: "button", disabled: !ok, onclick: () => this.startDownload(m) },
+      h("strong", {}, `${m.label} · ${m.gb} GB`), h("span", {}, m.note)));
+    const el = h("div", { class: "ai-setup" },
       h("p", {}, "Use a free model that runs inside this browser. Nothing to install and no account: pick a size, wait for the one-off download, and start typing. It is much smaller than Claude, so it suits simple parts (plates, spacers, brackets, boxes) and gets complicated ones wrong."),
       h("div", { class: "ai-choices" }, buttons),
       ok ? null : h("p", { class: "ai-key-status is-error" }, "This browser can't run a model itself. Use a recent Chrome or Edge on a computer (not a phone)."),
-      bar, status,
+      h("div", { class: "sim-progress ai-dl-bar", hidden: true }, h("div", { class: "sim-progress-fill" })),
+      h("div", { class: "ai-key-status ai-dl-status" }),
       h("ul", { class: "ai-secure" },
         h("li", {}, icon("lock"), h("span", {}, "It runs on your own computer. Your requests and designs are not sent anywhere.")),
         h("li", {}, icon("info"), h("span", {}, "The download is kept by your browser, so it only happens once."))));
+    queueMicrotask(() => this.paintDl());
+    return el;
   }
 
   /** Connect a model that isn't Claude: one on this computer, or a hosted service with a free tier. */
