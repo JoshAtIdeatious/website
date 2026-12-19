@@ -5,6 +5,7 @@
 // stiffness matrix, scaled by its density, so the solver never assembles a global matrix: it multiplies
 // element by element inside a preconditioned conjugate-gradient loop.
 
+import { elementMatvec } from "./kernel24.ts";
 export interface Grid {
   nx: number; ny: number; nz: number;
   h: number; // cube size, mm
@@ -156,28 +157,8 @@ function makeLevel(g: Grid, nodes: Int32Array, scale: Float64Array, fixed: Uint8
   return { g, nodes, scale, free, inv, ndof };
 }
 
-const UE = new Float64Array(24);
 function matvec(L: Level, Ke: Float64Array, x: Float64Array, y: Float64Array) {
-  y.fill(0);
-  const nodes = L.nodes, scale = L.scale, nEl = scale.length, ue = UE;
-  for (let n = 0; n < nEl; n++) {
-    const s = scale[n];
-    if (s === 0) continue;
-    const o = n * 8;
-    for (let a = 0; a < 8; a++) {
-      const b = nodes[o + a] * 3;
-      ue[3 * a] = x[b]; ue[3 * a + 1] = x[b + 1]; ue[3 * a + 2] = x[b + 2];
-    }
-    for (let a = 0; a < 8; a++) {
-      const b = nodes[o + a] * 3;
-      for (let d = 0; d < 3; d++) {
-        const row = (3 * a + d) * 24;
-        let sum = 0;
-        for (let c = 0; c < 24; c++) sum += Ke[row + c] * ue[c];
-        y[b + d] += s * sum;
-      }
-    }
-  }
+  elementMatvec(L.nodes, L.scale, Ke, x, y);
   const free = L.free;
   for (let i = 0; i < L.ndof; i++) if (!free[i]) y[i] = 0;
 }
@@ -516,7 +497,7 @@ export function optimise(g: Grid, mat: Material, loads: Loads, opts: OptimiseOpt
   for (; it < maxIt; it++) {
     for (let n = 0; n < nEl; n++) scale[n] = mat.E * g.h * (Emin + (1 - Emin) * Math.pow(x[n], penal));
     const sol = solve(g, Ke, en, scale, loads, { tol: 1e-3, maxIter: 25, guess: u });
-    u = sol.u;
+    u = sol.u; if ((globalThis as any).DEBUG_TO) console.log("  solve its", sol.iterations, sol.residual.toExponential(1));
     compliance = 0;
     for (let n = 0; n < nEl; n++) {
       for (let a = 0; a < 8; a++) {

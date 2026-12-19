@@ -2,7 +2,8 @@
 
 import type { Grid, Loads, Material } from "./fe.ts";
 import { nodeCount, optimise, staticAnalysis, elementNodes } from "./fe.ts";
-import { boundaryFaces, countSolid, densitySurface, elementToNodes, meshVolume, nodesNearFace, usedNodes, voxelizeTarget } from "./voxel.ts";
+import { countSolid, densitySurface, elementToNodes, meshBounds, meshVolume, nodesNearFace, usedNodes, voxelizeTarget } from "./voxel.ts";
+import { refineMesh, sampleNodal, upsampleDensity, weldSoup } from "./surface.ts";
 import type { SimRequest, SimResponse, Support, Load } from "./protocol.ts";
 
 const post = (m: SimResponse, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
@@ -57,23 +58,23 @@ function runStatic(req: Extract<SimRequest, { type: "static" }>) {
   const r = staticAnalysis(grid, req.material, loads, (f) => post({ type: "progress", stage: "Solving…", frac: 0.08 + f * 0.85 }));
   if (!r.converged && r.iterations > 0) warnings.push("The solver didn't fully settle; treat the numbers as rough.");
   if (!(r.maxDisp > 0)) throw new Error("The load didn't move the part at all. Check the loaded faces aren't also held.");
-  const faces = boundaryFaces(grid);
-  const nodeStress = elementToNodes(grid, r.elems, r.stress);
-  const nv = faces.nodes.length;
-  const disp = new Float32Array(nv * 3);
-  const stress = new Float32Array(nv);
-  for (let v = 0; v < nv; v++) {
-    const n = faces.nodes[v];
-    disp[v * 3] = r.u[n * 3]; disp[v * 3 + 1] = r.u[n * 3 + 1]; disp[v * 3 + 2] = r.u[n * 3 + 2];
-    stress[v] = nodeStress[n];
-  }
+  post({ type: "progress", stage: "Mapping results onto the part…", frac: 0.95 });
+  // Read the answers back onto the part's own surface, divided finely enough that colours change smoothly.
+  const b = meshBounds(req.tris);
+  const size = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);
+  const mesh = refineMesh(req.display ?? weldSoup(req.tris), Math.max(grid.h * 0.75, size / 500), 700_000);
+  const used = usedNodes(grid);
+  const disp = sampleNodal(grid, used, r.u, 3, mesh.positions);
+  const stress = sampleNodal(grid, used, elementToNodes(grid, r.elems, r.stress), 1, mesh.positions);
+  let maxDisp = 0;
+  for (let v = 0; v < disp.length; v += 3) maxDisp = Math.max(maxDisp, Math.hypot(disp[v], disp[v + 1], disp[v + 2]));
   post({
     type: "static",
-    positions: faces.positions, disp, stress,
-    peakStress: r.peakStress, maxStress: r.maxStress, maxDisp: r.maxDisp,
+    positions: mesh.positions, normals: mesh.normals, index: mesh.index, disp, stress,
+    peakStress: r.peakStress, maxStress: r.maxStress, maxDisp: Math.max(maxDisp, r.maxDisp),
     mass: (meshVol * req.material.density) / 1e9, // mm³ × kg/m³ → kg
     cubes: r.elems.length, cubeSize: grid.h, warnings,
-  }, [faces.positions.buffer, disp.buffer, stress.buffer]);
+  }, [mesh.positions.buffer, mesh.normals.buffer, mesh.index.buffer, disp.buffer, stress.buffer]);
 }
 
 function runOptimise(req: Extract<SimRequest, { type: "optimise" }>) {
@@ -101,7 +102,10 @@ function runOptimise(req: Extract<SimRequest, { type: "optimise" }>) {
       post({ type: "progress", stage: `Shaping: step ${it} of up to ${maxIt}`, frac: Math.min(0.97, it / maxIt), surface, compliance, change }, surface ? [surface.buffer] : []);
     },
   });
-  const surface = densitySurface(grid, result.density, 0.5, 6);
+  post({ type: "progress", stage: "Smoothing the shape…", frac: 0.98 });
+  // Extract the final shape on a grid twice as fine (blended densities), so it comes out smooth, not blocky.
+  const fine = grid.solid.length <= 400_000 ? upsampleDensity(grid, result.density, 2) : { grid, density: result.density };
+  const surface = densitySurface(fine.grid, fine.density, 0.5, 8);
   let kept = 0, total = 0;
   for (let e = 0; e < grid.solid.length; e++) if (grid.solid[e]) { total++; if (result.density[e] >= 0.5) kept++; }
   const volume = total ? meshVol * (kept / total) : 0;

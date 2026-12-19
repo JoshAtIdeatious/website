@@ -469,6 +469,7 @@ export class Viewport {
     this.placePill();
     this.sketch.frame();
     if (this.lightFollowsView) this.placeLight();
+    for (const f of this.frameHooks) f();
   }
 
   /** Solid top-level part (something you can sketch on or drop features onto). */
@@ -765,6 +766,30 @@ export class Viewport {
   }
 
   /** Bounds of parts in world space. `precise` walks every vertex (slow on big parts: only for framing the view). */
+  /** The displayed surface of a part in world space, with its shared corners (null for an unindexed mesh). */
+  worldMesh(id: string): { positions: Float32Array; normals: Float32Array; index: Uint32Array } | null {
+    const e = this.entries.get(id);
+    const g = e?.mesh.geometry;
+    if (!e || !g || !g.index || !g.getAttribute("position") || !g.getAttribute("normal")) return null;
+    e.root.updateMatrixWorld(true);
+    const m = e.mesh.matrixWorld;
+    const nm = new THREE.Matrix3().getNormalMatrix(m);
+    const p = g.getAttribute("position"), n = g.getAttribute("normal");
+    const positions = new Float32Array(p.count * 3), normals = new Float32Array(p.count * 3);
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(m).toArray(positions, i * 3);
+      v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize().toArray(normals, i * 3);
+    }
+    const index = Uint32Array.from(g.index.array as ArrayLike<number>);
+    // A mirrored part turns its triangles inside out: flip them back so they face outwards
+    if (m.determinant() < 0) for (let t = 0; t < index.length; t += 3) { const a = index[t + 1]; index[t + 1] = index[t + 2]; index[t + 2] = a; }
+    return { positions, normals, index };
+  }
+
+  /** Called on every drawn frame (for labels that follow parts on screen). */
+  readonly frameHooks = new Set<() => void>();
+
   worldBox(ids: string[], precise = false): THREE.Box3 {
     const box = new THREE.Box3();
     for (const id of ids) {
@@ -1184,7 +1209,7 @@ export class Viewport {
   }
 
   /** Nearest visible part under the cursor, with the face normal pointing back at the camera. */
-  hitTest(ev: MouseEvent, filter?: (id: string) => boolean): { id: string; point: THREE.Vector3; normal: THREE.Vector3; distance: number; mesh: THREE.Mesh } | null {
+  hitTest(ev: MouseEvent, filter?: (id: string) => boolean): { id: string; point: THREE.Vector3; normal: THREE.Vector3; distance: number; mesh: THREE.Mesh; faceIndex: number } | null {
     this.raycaster.setFromCamera(this.ndc(ev), this.camera);
     const meshes = [...this.entries.entries()]
       .filter(([id, e]) => e.root.visible && (!filter || filter(id)))
@@ -1193,7 +1218,7 @@ export class Viewport {
     if (!hit || !hit.face) return null;
     const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
     if (normal.dot(this.raycaster.ray.direction) > 0) normal.negate();
-    return { id: hit.object.userData.id, point: hit.point.clone(), normal, distance: hit.distance, mesh: hit.object as THREE.Mesh };
+    return { id: hit.object.userData.id, point: hit.point.clone(), normal, distance: hit.distance, mesh: hit.object as THREE.Mesh, faceIndex: hit.faceIndex ?? -1 };
   }
 
   /** Which direct child of a group owns the surface at this depth along the current ray. */

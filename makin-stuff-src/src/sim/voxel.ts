@@ -84,11 +84,11 @@ export function voxelizeTarget(tris: Float32Array, target: number): Grid {
   const b = meshBounds(tris);
   const size = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);
   let h = Math.cbrt(Math.max(vol, 1e-9) / target);
-  h = Math.max(h, size / 160); // keep the grid a sensible size for very thin, spread-out parts
+  h = Math.max(h, size / 400); // keep the grid a sensible size for very thin, spread-out parts
   let g = voxelize(tris, h);
   // Thin parts can lose too much: refine once if fewer than half the cubes we wanted came out.
   const count = countSolid(g);
-  if (count < target * 0.5 && h > size / 160) g = voxelize(tris, Math.max(size / 160, h * Math.cbrt(count / target)));
+  if (count < target * 0.5 && h > size / 400) g = voxelize(tris, Math.max(size / 400, h * Math.cbrt(count / target)));
   return g;
 }
 
@@ -175,51 +175,106 @@ export function nodesNearFace(g: Grid, used: Uint8Array, faceTris: Float32Array,
  * is taken whole, like picking a face in a CAD program.
  */
 export function facePatch(tris: Float32Array, seed: number, maxBend = 25): Float32Array {
-  const nt = tris.length / 9;
-  const q = (v: number) => Math.round(v * 1e3);
-  const vkey = (o: number) => `${q(tris[o])},${q(tris[o + 1])},${q(tris[o + 2])}`;
-  const edges = new Map<string, number[]>();
-  const normals = new Float64Array(nt * 3);
-  for (let t = 0; t < nt; t++) {
-    const o = t * 9;
-    const ux = tris[o + 3] - tris[o], uy = tris[o + 4] - tris[o + 1], uz = tris[o + 5] - tris[o + 2];
-    const vx = tris[o + 6] - tris[o], vy = tris[o + 7] - tris[o + 1], vz = tris[o + 8] - tris[o + 2];
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz) || 1;
-    nx /= l; ny /= l; nz /= l;
-    normals[t * 3] = nx; normals[t * 3 + 1] = ny; normals[t * 3 + 2] = nz;
-    const ks = [vkey(o), vkey(o + 3), vkey(o + 6)];
-    for (let e = 0; e < 3; e++) {
-      const a = ks[e], b = ks[(e + 1) % 3];
-      const key = a < b ? a + "|" + b : b + "|" + a;
-      const list = edges.get(key);
-      if (list) list.push(t); else edges.set(key, [t]);
+  return new FaceIndex(tris).patch(seed, maxBend).tris;
+}
+
+/**
+ * Triangle neighbours of a part, built once so picking (and the hover preview while picking) is instant.
+ * A "face" is the patch of triangles reachable from a seed without crossing a fold sharper than `maxBend`.
+ */
+export class FaceIndex {
+  readonly count: number;
+  readonly tris: Float32Array;
+  private normals: Float32Array;
+  private adj: Int32Array; // 3 neighbours per triangle (-1 = none or more than one)
+
+  constructor(tris: Float32Array) {
+    this.tris = tris;
+    const nt = (this.count = tris.length / 9);
+    const q = (v: number) => Math.round(v * 1e3);
+    const vkey = (o: number) => `${q(tris[o])},${q(tris[o + 1])},${q(tris[o + 2])}`;
+    const ids = new Map<string, number>();
+    const vid = new Int32Array(nt * 3);
+    for (let i = 0; i < nt * 3; i++) {
+      const k = vkey(i * 3);
+      let id = ids.get(k);
+      if (id === undefined) { id = ids.size; ids.set(k, id); }
+      vid[i] = id;
+    }
+    const nvert = ids.size;
+    this.normals = new Float32Array(nt * 3);
+    for (let t = 0; t < nt; t++) {
+      const o = t * 9;
+      const ux = tris[o + 3] - tris[o], uy = tris[o + 4] - tris[o + 1], uz = tris[o + 5] - tris[o + 2];
+      const vx = tris[o + 6] - tris[o], vy = tris[o + 7] - tris[o + 1], vz = tris[o + 8] - tris[o + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const l = Math.hypot(nx, ny, nz) || 1;
+      this.normals[t * 3] = nx / l; this.normals[t * 3 + 1] = ny / l; this.normals[t * 3 + 2] = nz / l;
+    }
+    const first = new Map<number, number>(); // edge → first triangle edge slot (t*3+e), or -2 when shared by 3+
+    this.adj = new Int32Array(nt * 3).fill(-1);
+    for (let t = 0; t < nt; t++) for (let e = 0; e < 3; e++) {
+      const a = vid[t * 3 + e], b = vid[t * 3 + ((e + 1) % 3)];
+      if (a === b) continue;
+      const key = a < b ? a * nvert + b : b * nvert + a;
+      const f = first.get(key);
+      if (f === undefined) first.set(key, t * 3 + e);
+      else if (f >= 0) {
+        const u = (f / 3) | 0;
+        this.adj[t * 3 + e] = u;
+        this.adj[f] = t;
+        first.set(key, -2 - f); // remember it's paired
+      }
     }
   }
-  const cosMax = Math.cos((maxBend * Math.PI) / 180);
-  const seen = new Uint8Array(nt);
-  const stack = [seed];
-  seen[seed] = 1;
-  const out: number[] = [];
-  while (stack.length) {
-    const t = stack.pop()!;
-    out.push(t);
-    const o = t * 9;
-    const ks = [vkey(o), vkey(o + 3), vkey(o + 6)];
-    for (let e = 0; e < 3; e++) {
-      const a = ks[e], b = ks[(e + 1) % 3];
-      for (const u of edges.get(a < b ? a + "|" + b : b + "|" + a) ?? []) {
-        if (seen[u]) continue;
-        const c = normals[t * 3] * normals[u * 3] + normals[t * 3 + 1] * normals[u * 3 + 1] + normals[t * 3 + 2] * normals[u * 3 + 2];
+
+  /** Triangles of the face around `seed`: their indices, and their corners as a soup. */
+  patch(seed: number, maxBend = 25): { ids: Int32Array; tris: Float32Array } {
+    const nt = this.count, N = this.normals, adj = this.adj;
+    if (seed < 0 || seed >= nt) return { ids: new Int32Array(0), tris: new Float32Array(0) };
+    const cosMax = Math.cos((maxBend * Math.PI) / 180);
+    const seen = new Uint8Array(nt);
+    const stack = [seed];
+    seen[seed] = 1;
+    const out: number[] = [];
+    while (stack.length) {
+      const t = stack.pop()!;
+      out.push(t);
+      for (let e = 0; e < 3; e++) {
+        const u = adj[t * 3 + e];
+        if (u < 0 || seen[u]) continue;
+        const c = N[t * 3] * N[u * 3] + N[t * 3 + 1] * N[u * 3 + 1] + N[t * 3 + 2] * N[u * 3 + 2];
         if (c < cosMax) continue;
         seen[u] = 1;
         stack.push(u);
       }
     }
+    out.sort((a, b) => a - b);
+    const ids = Int32Array.from(out);
+    const res = new Float32Array(out.length * 9);
+    out.forEach((t, i) => res.set(this.tris.subarray(t * 9, t * 9 + 9), i * 9));
+    return { ids, tris: res };
   }
-  const res = new Float32Array(out.length * 9);
-  out.forEach((t, i) => res.set(tris.subarray(t * 9, t * 9 + 9), i * 9));
-  return res;
+}
+
+/** Outline of a triangle patch: the edges used by only one of its triangles (pairs of points, for line drawing). */
+export function patchOutline(tris: Float32Array): Float32Array {
+  const q = (v: number) => Math.round(v * 1e3);
+  const vkey = (o: number) => `${q(tris[o])},${q(tris[o + 1])},${q(tris[o + 2])}`;
+  const count = new Map<string, { n: number; a: number; b: number }>();
+  for (let o = 0; o < tris.length; o += 9) {
+    const ks = [vkey(o), vkey(o + 3), vkey(o + 6)];
+    for (let e = 0; e < 3; e++) {
+      const ka = ks[e], kb = ks[(e + 1) % 3];
+      if (ka === kb) continue;
+      const key = ka < kb ? ka + "|" + kb : kb + "|" + ka;
+      const c = count.get(key);
+      if (c) c.n++; else count.set(key, { n: 1, a: o + e * 3, b: o + ((e + 1) % 3) * 3 });
+    }
+  }
+  const out: number[] = [];
+  for (const c of count.values()) if (c.n === 1) out.push(tris[c.a], tris[c.a + 1], tris[c.a + 2], tris[c.b], tris[c.b + 1], tris[c.b + 2]);
+  return Float32Array.from(out);
 }
 
 /** The triangle of a soup closest to a point (for turning a click into a face). */

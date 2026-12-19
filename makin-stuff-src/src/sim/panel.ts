@@ -7,7 +7,8 @@ import type { Viewport, ActiveTool } from "../viewport/viewport.ts";
 import type { MaterialId } from "../model.ts";
 import { ENG_MATERIALS, engById, engFor } from "./materials.ts";
 import type { EngMaterial } from "./materials.ts";
-import { facePatch, meshBounds, nearestTriangle } from "./voxel.ts";
+import { FaceIndex, meshBounds, nearestTriangle } from "./voxel.ts";
+import { FaceMarker } from "./markers.ts";
 import type { SimRequest, SimResponse } from "./protocol.ts";
 
 export type SimMode = "test" | "design";
@@ -39,21 +40,21 @@ const DIRS: { value: Dir; label: string }[] = [
 
 interface Face {
   tris: Float32Array; // world
-  centre: THREE.Vector3;
-  normal: THREE.Vector3; // outward
-  mesh: THREE.Mesh;
-  arrow?: THREE.ArrowHelper;
+  ids: Int32Array; // triangles of the part
+  marker: FaceMarker; // tint, outline, symbols and label in the view
 }
 interface LoadFace extends Face { newtons: number; dir: Dir }
 
 type Detail = "draft" | "normal" | "fine";
 const TARGET: Record<SimMode, Record<Detail, number>> = {
-  test: { draft: 6000, normal: 20000, fine: 60000 },
-  design: { draft: 4000, normal: 9000, fine: 20000 },
+  test: { draft: 25000, normal: 100000, fine: 250000 },
+  design: { draft: 8000, normal: 20000, fine: 50000 },
 };
-
-const supportMat = new THREE.MeshBasicMaterial({ color: "#3d9bff", transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-const loadMat = new THREE.MeshBasicMaterial({ color: "#ff7a2f", transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+/** Rough run times on a typical laptop, shown under the detail switch. */
+const TIME: Record<SimMode, Record<Detail, string>> = {
+  test: { draft: "about a second", normal: "a few seconds", fine: "about 10 seconds" },
+  design: { draft: "about 20 seconds", normal: "about a minute", fine: "2 to 3 minutes" },
+};
 
 /** Blue → cyan → green → yellow → red. */
 function heat(t: number, out: THREE.Color): THREE.Color {
@@ -62,7 +63,8 @@ function heat(t: number, out: THREE.Color): THREE.Color {
   const x = t * (stops.length - 1);
   const i = Math.min(stops.length - 2, Math.floor(x));
   const f = x - i;
-  return out.setRGB(stops[i][0] + (stops[i + 1][0] - stops[i][0]) * f, stops[i][1] + (stops[i + 1][1] - stops[i][1]) * f, stops[i][2] + (stops[i + 1][2] - stops[i][2]) * f);
+  // Same colours as the legend's CSS gradient
+  return out.setRGB(stops[i][0] + (stops[i + 1][0] - stops[i][0]) * f, stops[i][1] + (stops[i + 1][1] - stops[i][1]) * f, stops[i][2] + (stops[i + 1][2] - stops[i][2]) * f, THREE.SRGBColorSpace);
 }
 
 export class SimPanel {
@@ -89,13 +91,26 @@ export class SimPanel {
   private prevTool: ActiveTool | null = null;
   private tool: ActiveTool;
   private lastPreview: Float32Array | null = null;
+  private faceIndex: FaceIndex | null = null;
+  private faceIndexOf = "";
+  private hover: { marker: FaceMarker; ids: Int32Array; kind: "support" | "load" } | null = null;
+  private hoverFrame = 0;
+  private layer: HTMLElement; // labels and the stress readout, over the view
+  private probe: HTMLElement;
+  private frameHook = () => this.placeLabels();
+  private undeformed: Float32Array | null = null;
 
   constructor(private app: SimHost, mode: SimMode) {
     this.mode = mode;
     this.el = h("div", { class: "sim-panel", role: "dialog", "aria-label": "Simulate" });
     app.host.appendChild(this.el);
     app.vp.scene.add(this.overlay);
-    this.tool = { click: (ev) => this.onClick(ev) };
+    this.layer = h("div", { class: "sim-tags" });
+    this.probe = h("div", { class: "sim-probe" });
+    this.layer.append(this.probe);
+    app.vp.renderer.domElement.parentElement?.appendChild(this.layer);
+    app.vp.frameHooks.add(this.frameHook);
+    this.tool = { click: (ev) => this.onClick(ev), move: (ev) => this.onMove(ev) };
     this.prevTool = app.vp.tool;
     app.vp.tool = this.tool;
     const sel = app.selectedPart();
@@ -119,6 +134,9 @@ export class SimPanel {
     const key = this.app.partKey(this.partId);
     if (key === this.partKey) return;
     this.partKey = key;
+    this.faceIndex = null;
+    this.partTris = this.app.vp.worldTriangles(this.partId);
+    this.measure();
     if (this.supports.length || this.loads.length || this.result || this.design) {
       this.clearResults();
       this.clearFaces();
@@ -132,8 +150,12 @@ export class SimPanel {
     this.stop(false);
     this.clearResults();
     this.clearFaces();
+    this.clearHover();
     this.app.vp.scene.remove(this.overlay);
+    this.app.vp.frameHooks.delete(this.frameHook);
+    this.layer.remove();
     if (this.app.vp.tool === this.tool) this.app.vp.tool = this.prevTool;
+    this.app.vp.renderer.domElement.style.cursor = "";
     this.app.vp.invalidate();
     this.el.remove();
   }
@@ -142,6 +164,8 @@ export class SimPanel {
     this.clearResults();
     this.clearFaces();
     this.partId = id;
+    this.faceIndex = null;
+    this.clearHover();
     this.partTris = id ? this.app.vp.worldTriangles(id) : null;
     this.partKey = id ? this.app.partKey(id) : "";
     this.measure();
@@ -156,10 +180,21 @@ export class SimPanel {
   }
 
   private disposeFace(f: Face) {
-    this.overlay.remove(f.mesh);
-    f.mesh.geometry.dispose();
-    if (f.arrow) { this.overlay.remove(f.arrow); f.arrow.dispose(); }
+    f.marker.dispose();
     this.app.vp.invalidate();
+  }
+
+  /** Labels on the picked faces: what's held and what's loaded, with the force. */
+  private refreshLabels() {
+    this.supports.forEach((f, i) => f.marker.setLabel(this.supports.length > 1 ? `Held ${i + 1}` : "Held"));
+    this.loads.forEach((l, i) => l.marker.setLabel(`${this.loads.length > 1 ? `Load ${i + 1} · ` : ""}${fmtNum(l.newtons)} N ${DIR_SHORT[l.dir]}`));
+    this.app.vp.invalidate();
+  }
+
+  private placeLabels() {
+    const el = this.app.vp.renderer.domElement;
+    const w = el.clientWidth, hh = el.clientHeight;
+    for (const f of [...this.supports, ...this.loads]) f.marker.place(this.app.vp.camera, w, hh);
   }
 
   private clearResults() {
@@ -172,6 +207,9 @@ export class SimPanel {
     this.result = null;
     this.design = null;
     this.lastPreview = null;
+    this.undeformed = null;
+    this.probe.style.display = "none";
+    for (const f of [...this.supports, ...this.loads]) f.marker.setTint(true);
     this.app.vp.setSimHidden([]);
     this.app.vp.invalidate();
   }
@@ -193,54 +231,136 @@ export class SimPanel {
     if (this.result || this.design) { this.clearResults(); }
     const hit = this.app.vp.hitTest(ev, (id) => id === this.partId);
     if (!hit) { toast("Click a face of the part being tested."); return true; }
-    this.partTris = this.app.vp.worldTriangles(this.partId) ?? this.partTris;
-    if (!this.partTris) { toast("The part is still being built. Try again in a moment."); return true; }
-    this.measure();
-    const seed = nearestTriangle(this.partTris, [hit.point.x, hit.point.y, hit.point.z]);
-    const tris = facePatch(this.partTris, seed, 25);
+    const found = this.faceAt(hit);
+    if (!found) { toast("The part is still being built. Try again in a moment."); return true; }
+    const { ids, tris, orient } = found;
+    this.clearHover();
+    const kind = this.picking;
     // Clicking a face that's already picked removes it
-    const list: Face[] = this.picking === "support" ? this.supports : this.loads;
-    const existing = list.findIndex((f) => f.tris.length === tris.length && f.tris[0] === tris[0] && f.tris[1] === tris[1] && f.tris[2] === tris[2]);
+    const list: Face[] = kind === "support" ? this.supports : this.loads;
+    const existing = list.findIndex((f) => sameIds(f.ids, ids));
     if (existing >= 0) {
       this.disposeFace(list[existing]);
       list.splice(existing, 1);
+      this.refreshLabels();
       this.render();
       return true;
     }
-    const centre = new THREE.Vector3();
-    let area = 0;
-    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-    for (let t = 0; t < tris.length; t += 9) {
-      a.fromArray(tris, t); b.fromArray(tris, t + 3); c.fromArray(tris, t + 6);
-      const ar = b.clone().sub(a).cross(c.clone().sub(a)).length() / 2;
-      centre.addScaledVector(a.add(b).add(c).divideScalar(3), ar);
-      area += ar;
+    const other: Face[] = kind === "support" ? this.loads : this.supports;
+    if (other.some((f) => sameIds(f.ids, ids))) {
+      toast(kind === "load" ? "That face is held, so a load there can't move it. Pick another face." : "That face is loaded. Remove the load first to hold it instead.");
+      return true;
     }
-    centre.divideScalar(area || 1);
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(tris.slice(), 3));
-    const mesh = new THREE.Mesh(g, this.picking === "support" ? supportMat : loadMat);
-    mesh.renderOrder = 6;
-    this.overlay.add(mesh);
-    const face: Face = { tris, centre, normal: hit.normal.clone(), mesh };
-    if (this.picking === "support") this.supports.push(face);
+    const marker = new FaceMarker(tris, kind, this.partSize(), false, this.layer, orient, hit.normal);
+    this.overlay.add(marker.group);
+    const face: Face = { tris, ids, marker };
+    if (kind === "support") this.supports.push(face);
     else {
       const lf: LoadFace = { ...face, newtons: this.loads.at(-1)?.newtons ?? 100, dir: this.loads.at(-1)?.dir ?? "push" };
       this.loads.push(lf);
       this.updateArrow(lf);
     }
-    this.app.vp.invalidate();
+    this.refreshLabels();
     // After the first held face, move straight on to picking where it's loaded
-    if (this.picking === "support" && this.supports.length === 1 && !this.loads.length) this.picking = "load";
+    if (kind === "support" && this.supports.length === 1 && !this.loads.length) this.picking = "load";
     this.render();
     return true;
+  }
+
+  /** The face (patch of triangles) under a hit on the part, and which way its triangles wind. */
+  private faceAt(hit: { point: THREE.Vector3; normal: THREE.Vector3; faceIndex: number; mesh: THREE.Mesh }): { ids: Int32Array; tris: Float32Array; orient: 1 | -1 } | null {
+    // The shown shape can change under the same design (the exact solid replacing its quick stand-in)
+    if (this.faceIndexOf !== hit.mesh.geometry.uuid) this.faceIndex = null;
+    if (!this.faceIndex) {
+      this.faceIndexOf = hit.mesh.geometry.uuid;
+      this.partTris = this.app.vp.worldTriangles(this.partId!) ?? this.partTris;
+      if (!this.partTris?.length) return null;
+      this.measure();
+      this.faceIndex = new FaceIndex(this.partTris);
+    }
+    const fi = this.faceIndex;
+    const seed = hit.faceIndex >= 0 && hit.faceIndex < fi.count ? hit.faceIndex : nearestTriangle(fi.tris, [hit.point.x, hit.point.y, hit.point.z]);
+    const { ids, tris } = fi.patch(seed, 25);
+    const t = fi.tris, o = seed * 9;
+    const ux = t[o + 3] - t[o], uy = t[o + 4] - t[o + 1], uz = t[o + 5] - t[o + 2];
+    const vx = t[o + 6] - t[o], vy = t[o + 7] - t[o + 1], vz = t[o + 8] - t[o + 2];
+    const wind = (uy * vz - uz * vy) * hit.normal.x + (uz * vx - ux * vz) * hit.normal.y + (ux * vy - uy * vx) * hit.normal.z;
+    return { ids, tris, orient: wind >= 0 ? 1 : -1 };
+  }
+
+  // Hover: while picking, light up the face under the pointer; with results, read out the stress there.
+  private onMove(ev: PointerEvent) {
+    if (ev.buttons) return; // orbiting
+    if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
+    this.hoverFrame = requestAnimationFrame(() => {
+      this.hoverFrame = 0;
+      if (this.running) return;
+      if (this.result && this.resultMesh) { this.readStress(ev); return; }
+      this.hoverFace(ev);
+    });
+  }
+
+  private hoverFace(ev: PointerEvent) {
+    const canvas = this.app.vp.renderer.domElement;
+    if (!this.partId || !this.picking || this.result || this.design) {
+      this.clearHover();
+      if (canvas.style.cursor === "pointer") canvas.style.cursor = "";
+      return;
+    }
+    const hit = this.app.vp.hitTest(ev, (id) => id === this.partId);
+    if (!hit) { this.clearHover(); canvas.style.cursor = ""; return; }
+    canvas.style.cursor = "pointer";
+    const kind = this.picking;
+    const cur = this.hover;
+    if (cur && cur.kind === kind && hit.faceIndex >= 0 && binaryHas(cur.ids, hit.faceIndex)) return; // same face
+    const found = this.faceAt(hit);
+    if (!found) return;
+    this.clearHover();
+    const marker = new FaceMarker(found.tris, kind, this.partSize(), true, null, found.orient, hit.normal);
+    this.overlay.add(marker.group);
+    this.hover = { marker, ids: found.ids, kind };
+    this.app.vp.invalidate();
+  }
+
+  private clearHover() {
+    if (!this.hover) return;
+    this.hover.marker.dispose();
+    this.hover = null;
+    this.app.vp.invalidate();
+  }
+
+  /** Stress and movement under the pointer, read from the result surface. */
+  private readStress(ev: PointerEvent) {
+    const mesh = this.resultMesh!, r = this.result!;
+    const canvas = this.app.vp.renderer.domElement;
+    const rect = canvas.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1), this.app.vp.camera);
+    (ray as any).firstHitOnly = true;
+    const g = mesh.geometry as any;
+    if (!g.boundsTree) g.computeBoundsTree();
+    const hit = ray.intersectObject(mesh, false)[0];
+    if (!hit?.face) { this.probe.style.display = "none"; return; }
+    const pos = g.getAttribute("position") as THREE.BufferAttribute;
+    const { a, b, c } = hit.face;
+    const bary = new THREE.Triangle(
+      new THREE.Vector3().fromBufferAttribute(pos, a), new THREE.Vector3().fromBufferAttribute(pos, b), new THREE.Vector3().fromBufferAttribute(pos, c),
+    ).getBarycoord(hit.point, new THREE.Vector3());
+    if (!bary) return;
+    const mix = (arr: Float32Array, w: number, i: number) => arr[a * w + i] * bary.x + arr[b * w + i] * bary.y + arr[c * w + i] * bary.z;
+    const stress = mix(r.stress, 1, 0);
+    const move = Math.hypot(mix(r.disp, 3, 0), mix(r.disp, 3, 1), mix(r.disp, 3, 2));
+    const sf = stress > 0 ? this.mat.yield / stress : Infinity;
+    this.probe.textContent = `${fmtNum(stress)} MPa · moves ${fmtNum(move)} mm${Number.isFinite(sf) && sf < 100 ? ` · safety ${sf.toFixed(1)}` : ""}`;
+    this.probe.style.display = "block";
+    this.probe.style.transform = `translate(${ev.clientX - rect.left + 14}px, ${ev.clientY - rect.top + 14}px)`;
   }
 
   private forceVector(l: LoadFace): THREE.Vector3 {
     const v = new THREE.Vector3();
     switch (l.dir) {
-      case "push": v.copy(l.normal).negate(); break;
-      case "pull": v.copy(l.normal); break;
+      case "push": v.copy(l.marker.normal).negate(); break;
+      case "pull": v.copy(l.marker.normal); break;
       case "+x": v.set(1, 0, 0); break; case "-x": v.set(-1, 0, 0); break;
       case "+y": v.set(0, 1, 0); break; case "-y": v.set(0, -1, 0); break;
       case "+z": v.set(0, 0, 1); break; case "-z": v.set(0, 0, -1); break;
@@ -259,18 +379,8 @@ export class SimPanel {
   }
 
   private updateArrow(l: LoadFace) {
-    if (l.arrow) { this.overlay.remove(l.arrow); l.arrow.dispose(); }
-    const dir = this.forceVector(l).normalize();
-    const len = this.partSize() * 0.22;
-    // Arrows that push end at the face; arrows that pull start from it
-    const towards = dir.dot(l.normal) < 0;
-    const origin = towards ? l.centre.clone().addScaledVector(dir, -len) : l.centre.clone();
-    l.arrow = new THREE.ArrowHelper(dir, origin, len, 0xff7a2f, len * 0.28, len * 0.16);
-    l.arrow.renderOrder = 7;
-    (l.arrow.line.material as THREE.Material).depthTest = false;
-    (l.arrow.cone.material as THREE.Material).depthTest = false;
-    this.overlay.add(l.arrow);
-    this.app.vp.invalidate();
+    l.marker.setForce(l.newtons ? this.forceVector(l).normalize() : null);
+    this.refreshLabels();
   }
 
   // ------------------------------------------------------------------ running
@@ -296,13 +406,14 @@ export class SimPanel {
     if (!tris) { toast("The part is still being built. Try again in a moment."); return; }
     const testing = this.mode === "test" || !!on;
     const req: SimRequest = testing
-      ? { type: "static", tris, target: TARGET.test[this.detail], material: this.mat, supports: this.supports.map((s) => ({ tris: s.tris })), loads: this.loads.map((l) => ({ tris: l.tris, force: this.forceVector(l).toArray() as [number, number, number] })) }
-      : { type: "optimise", tris, target: TARGET.design[this.detail], material: this.mat, supports: this.supports.map((s) => ({ tris: s.tris })), loads: this.loads.map((l) => ({ tris: l.tris, force: this.forceVector(l).toArray() as [number, number, number] })), keep: this.keep, iterations: this.detail === "fine" ? 60 : 40 };
+      ? { type: "static", tris, target: TARGET.test[this.detail], material: this.mat, supports: this.supports.map((s) => ({ tris: s.tris })), loads: this.loads.map((l) => ({ tris: l.tris, force: this.forceVector(l).toArray() as [number, number, number] })), display: on ? undefined : this.app.vp.worldMesh(this.partId!) ?? undefined }
+      : { type: "optimise", tris, target: TARGET.design[this.detail], material: this.mat, supports: this.supports.map((s) => ({ tris: s.tris })), loads: this.loads.map((l) => ({ tris: l.tris, force: this.forceVector(l).toArray() as [number, number, number] })), keep: this.keep, iterations: this.detail === "fine" ? 50 : 40 };
     const keepDesign = on ? this.design : null;
     this.clearResults();
     this.design = keepDesign;
     this.running = true;
     this.picking = null;
+    this.clearHover();
     this.progress = { stage: "Starting…", frac: 0 };
     const w = this.newWorker();
     w.onmessage = (ev: MessageEvent<SimResponse>) => this.onMessage(ev.data, !!on);
@@ -371,6 +482,7 @@ export class SimPanel {
     }
     this.resultMesh = new THREE.Mesh(g, mat);
     this.overlay.add(this.resultMesh);
+    for (const f of [...this.supports, ...this.loads]) f.marker.setTint(false);
     if (this.partId) this.app.vp.setSimHidden([this.partId]);
     this.app.vp.invalidate();
   }
@@ -392,7 +504,10 @@ export class SimPanel {
   private showStress(_onDesign: boolean) {
     const r = this.result!;
     const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(r.positions.length), 3));
+    g.setAttribute("position", new THREE.BufferAttribute(r.positions.slice(), 3));
+    g.setAttribute("normal", new THREE.BufferAttribute(r.normals.slice(), 3));
+    g.setIndex(new THREE.BufferAttribute(r.index, 1));
+    this.undeformed = r.positions;
     const colors = new Float32Array(r.positions.length);
     const c = new THREE.Color();
     const top = r.peakStress || 1;
@@ -401,20 +516,34 @@ export class SimPanel {
       colors[v * 3] = c.r; colors[v * 3 + 1] = c.g; colors[v * 3 + 2] = c.b;
     }
     g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    this.setResultMesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    // Smooth shading on the part's own surface, a little shine so its form still reads
+    this.setResultMesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, envMapIntensity: 0.6 }));
     this.applyDeform();
   }
 
+  private deformFrame = 0;
   private applyDeform() {
     const r = this.result;
-    if (!r || !this.resultMesh) return;
+    if (!r || !this.resultMesh || !this.undeformed) return;
     const s = this.autoScale() * this.deform;
-    const pos = this.resultMesh.geometry.getAttribute("position") as THREE.BufferAttribute;
-    const arr = pos.array as Float32Array;
-    for (let i = 0; i < arr.length; i++) arr[i] = r.positions[i] + r.disp[i] * s;
+    const g = this.resultMesh.geometry;
+    const pos = g.getAttribute("position") as THREE.BufferAttribute;
+    const arr = pos.array as Float32Array, base = this.undeformed;
+    for (let i = 0; i < arr.length; i++) arr[i] = base[i] + r.disp[i] * s;
     pos.needsUpdate = true;
-    this.resultMesh.geometry.computeVertexNormals();
-    this.resultMesh.geometry.computeBoundingSphere();
+    g.computeBoundingSphere();
+    g.computeBoundingBox();
+    (g as any).boundsTree?.refit();
+    // Shading follows the bend, recomputed once the slider rests (big surfaces)
+    if (this.deformFrame) clearTimeout(this.deformFrame);
+    this.deformFrame = window.setTimeout(() => {
+      this.deformFrame = 0;
+      if (this.resultMesh?.geometry !== g) return;
+      if (s === 0) (g.getAttribute("normal") as THREE.BufferAttribute).copyArray(r.normals);
+      else g.computeVertexNormals();
+      g.getAttribute("normal").needsUpdate = true;
+      this.app.vp.invalidate();
+    }, 120);
     this.app.vp.invalidate();
   }
 
@@ -445,7 +574,7 @@ export class SimPanel {
         h("span", {}, `${kind === "support" ? "Held face" : "Loaded face"} ${i + 1}`),
         h("button", { class: "sim-x", title: "Remove", "aria-label": "Remove face", disabled: this.running, onclick: () => {
           const list = kind === "support" ? this.supports : this.loads;
-          this.disposeFace(list[i]); list.splice(i, 1); this.clearResults(); this.render();
+          this.disposeFace(list[i]); list.splice(i, 1); this.clearResults(); this.refreshLabels(); this.render();
         } }, "×"));
 
     const matSelect = h("select", { class: "sim-select", disabled: this.running, "aria-label": "Material" },
@@ -458,7 +587,7 @@ export class SimPanel {
       dir.addEventListener("change", () => { l.dir = dir.value as Dir; this.clearResults(); this.updateArrow(l); this.render(); });
       return h("div", { class: "sim-load-row" },
         faceChip(l, i, "load"),
-        numField("Force", l.newtons, (v) => { l.newtons = v; }, (v) => { l.newtons = v; this.clearResults(); this.render(); }, { unit: "N", min: 0, step: 10, title: "Total force on this face. 1 kg of weight is about 9.8 N." }),
+        numField("Force", l.newtons, (v) => { l.newtons = v; }, (v) => { l.newtons = v; this.clearResults(); this.updateArrow(l); this.render(); }, { unit: "N", min: 0, step: 10, title: "Total force on this face. 1 kg of weight is about 9.8 N." }),
         dir);
     });
 
@@ -482,6 +611,7 @@ export class SimPanel {
         h("p", { class: "sim-hint" }, "Of the part's material. Its whole shape is the space the design can use.")) : null,
       h("div", { class: "sim-row sim-detail" }, h("span", { class: "sim-label" }, "Detail"),
         segmented([{ value: "draft", label: "Draft" }, { value: "normal", label: "Normal" }, { value: "fine", label: "Fine" }], this.detail, (v) => { this.detail = v; this.render(); })),
+      h("p", { class: "sim-hint" }, `${Math.round(TARGET[this.mode][this.detail] / 1000)}k cubes, ${TIME[this.mode][this.detail]}.`),
     ];
 
     const actions = this.running
@@ -527,13 +657,26 @@ export class SimPanel {
           stat("Moves at most", `${fmtNum(r.maxDisp)} mm`, ""),
           stat("Mass", fmtMass(r.mass), "")),
         h("p", { class: "sim-verdict " + sfClass }, verdict),
-        h("div", { class: "sim-legend" }, h("span", {}, "0"), h("div", { class: "sim-ramp" }), h("span", {}, `${fmtNum(r.peakStress)} MPa`)),
+        this.legend(r.peakStress),
+        h("p", { class: "sim-hint" }, "Point at the part to read the stress there."),
         h("label", { class: "sim-row sim-deform" }, h("span", { class: "sim-label" }, "Exaggerate"), slider),
         ...r.warnings.map((w) => h("p", { class: "sim-warn" }, w)),
         h("p", { class: "sim-note" }, `Estimate from ${r.cubes.toLocaleString()} cubes of ${fmtNum(r.cubeSize)} mm. Good for comparing designs and finding weak spots; check critical parts with a full FEA package.`),
       );
     }
     return null;
+  }
+
+  /** Colour scale with values, and where the material starts to yield if that's on the scale. */
+  private legend(peak: number): HTMLElement {
+    const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => h("span", { class: "sim-tick", style: { left: `${t * 100}%` } }, fmtNum(peak * t)));
+    const y = this.mat.yield / (peak || 1);
+    const yieldMark = y <= 1
+      ? h("span", { class: "sim-yield", style: { left: `${y * 100}%` }, title: `${this.mat.label} starts to yield at ${fmtNum(this.mat.yield)} MPa` }, "yield")
+      : null;
+    return h("div", { class: "sim-legend" },
+      h("div", { class: "sim-ramp-wrap" }, h("div", { class: "sim-ramp" }), yieldMark, h("div", { class: "sim-ticks" }, ticks)),
+      h("span", { class: "sim-unit" }, "MPa"));
   }
 
   private renderDesign(): HTMLElement | null {
@@ -581,3 +724,22 @@ function fmtMass(kg: number): string {
   return kg >= 1 ? `${fmtNum(kg)} kg` : `${fmtNum(kg * 1000)} g`;
 }
 
+
+const DIR_SHORT: Record<Dir, string> = { push: "push", pull: "pull", "-z": "down", "+z": "up", "+x": "+X", "-x": "−X", "+y": "+Y", "-y": "−Y" };
+
+function sameIds(a: Int32Array, b: Int32Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/** Is `v` in the sorted list? */
+function binaryHas(list: Int32Array, v: number): boolean {
+  let lo = 0, hi = list.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid] === v) return true;
+    if (list[mid] < v) lo = mid + 1; else hi = mid - 1;
+  }
+  return false;
+}

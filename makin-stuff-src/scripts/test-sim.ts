@@ -3,6 +3,7 @@
 import { staticAnalysis, optimise, nodeCount } from "../src/sim/fe.ts";
 import { voxelizeTarget, usedNodes, facePatch, nearestTriangle, nodesNearFace, densitySurface } from "../src/sim/voxel.ts";
 import { evalNumber } from "../src/ui/dom.ts";
+import { refineMesh, sampleNodal, weldSoup, upsampleDensity } from "../src/sim/surface.ts";
 
 let failed = 0;
 const check = (ok: boolean, what: string) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) failed++; };
@@ -31,6 +32,20 @@ function setup(tris: Float32Array, target: number, fixAt: [number, number, numbe
   check(r.converged, `cantilever solve converged (${r.iterations} iterations)`);
   check(Math.abs(r.maxDisp - 0.2) / 0.2 < 0.15, `cantilever deflection ${r.maxDisp.toFixed(3)} mm ≈ 0.200 mm`);
   check(Math.abs(r.peakStress - 60) / 60 < 0.2, `cantilever peak stress ${r.peakStress.toFixed(1)} MPa ≈ 60 MPa`);
+  // Results read onto the real surface: finely divided, still closed, tip moves the same as the cubes say
+  const m = refineMesh(weldSoup(t), g.h * 0.75);
+  const edges = new Map<string, number>();
+  for (let i = 0; i < m.index.length; i += 3) for (let e = 0; e < 3; e++) {
+    const a = m.index[i + e], b = m.index[i + ((e + 1) % 3)];
+    const k = a < b ? `${a},${b}` : `${b},${a}`;
+    edges.set(k, (edges.get(k) ?? 0) + 1);
+  }
+  const open = [...edges.values()].filter((c) => c !== 2).length;
+  check(m.index.length / 3 > 1000 && open === 0, `surface divided into ${m.index.length / 3} triangles, closed (${open} open edges)`);
+  const d = sampleNodal(g, usedNodes(g), r.u, 3, m.positions);
+  let tip = 0;
+  for (let v = 0; v < d.length; v += 3) tip = Math.max(tip, Math.abs(d[v + 2]));
+  check(Math.abs(tip - r.maxDisp) / r.maxDisp < 0.05, `surface tip movement ${tip.toFixed(3)} mm matches the solve`);
 }
 
 // Generative design on a 60 × 20 × 40 block: closed, outward-facing result using about the asked share
@@ -41,7 +56,8 @@ function setup(tris: Float32Array, target: number, fixAt: [number, number, numbe
   let kept = 0, total = 0;
   for (let e = 0; e < g.solid.length; e++) if (g.solid[e]) { total++; if (o.density[e] >= 0.5) kept++; }
   check(kept / total > 0.15 && kept / total < 0.45, `kept ${(100 * kept / total).toFixed(0)}% of the block (asked 30%)`);
-  const s = densitySurface(g, o.density);
+  const fine = upsampleDensity(g, o.density, 2);
+  const s = densitySurface(fine.grid, fine.density);
   const edges = new Map<string, number>();
   const key = (o: number) => `${s[o].toFixed(4)},${s[o + 1].toFixed(4)},${s[o + 2].toFixed(4)}`;
   let vol = 0;
