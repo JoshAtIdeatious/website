@@ -117,7 +117,8 @@ export function sampleNodal(g: Grid, used: Uint8Array, values: ArrayLike<number>
   for (let p = 0; p < np; p++) {
     const gx = (points[p * 3] - g.origin[0]) / g.h, gy = (points[p * 3 + 1] - g.origin[1]) / g.h, gz = (points[p * 3 + 2] - g.origin[2]) / g.h;
     let done = false;
-    for (let reach = 0; reach <= 2 && !done; reach++) {
+    // Look further out only when nothing is near (a thin detail the cubes missed), so every point gets a value
+    for (let reach = 0; reach <= 10 && !done; reach = reach < 2 ? reach + 1 : reach + 2) {
       const i0 = Math.min(g.nx - 1, Math.max(0, Math.floor(gx))), j0 = Math.min(g.ny - 1, Math.max(0, Math.floor(gy))), k0 = Math.min(g.nz - 1, Math.max(0, Math.floor(gz)));
       acc.fill(0);
       let wsum = 0;
@@ -168,6 +169,9 @@ export function upsampleDensity(g: Grid, density: Float32Array, f: number): { gr
           const di = c & 1, dj = (c >> 1) & 1, dk = (c >> 2) & 1;
           v += (di ? tx : 1 - tx) * (dj ? ty : 1 - ty) * (dk ? tz : 1 - tz) * at(i0 + di, j0 + dj, k0 + dk);
         }
+        // Never thin out a kept cube (a one-cube strut would blend away): it stays at least just over half
+        const own = density[ci + g.nx * (cj + g.ny * ck)];
+        if (own >= 0.5) v = Math.max(v, 0.52);
         const e = i + nx * (j + ny * k);
         out[e] = v;
         grid.solid[e] = 1;

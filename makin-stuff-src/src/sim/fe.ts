@@ -497,7 +497,7 @@ export function optimise(g: Grid, mat: Material, loads: Loads, opts: OptimiseOpt
   for (; it < maxIt; it++) {
     for (let n = 0; n < nEl; n++) scale[n] = mat.E * g.h * (Emin + (1 - Emin) * Math.pow(x[n], penal));
     const sol = solve(g, Ke, en, scale, loads, { tol: 1e-3, maxIter: 25, guess: u });
-    u = sol.u; if ((globalThis as any).DEBUG_TO) console.log("  solve its", sol.iterations, sol.residual.toExponential(1));
+    u = sol.u;
     compliance = 0;
     for (let n = 0; n < nEl; n++) {
       for (let a = 0; a < 8; a++) {

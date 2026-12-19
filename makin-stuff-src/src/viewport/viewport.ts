@@ -166,7 +166,8 @@ export class Viewport {
     setMaxAnisotropy(r.capabilities.getMaxAnisotropy());
     setTextureListener(() => this.invalidate());
     this.scene.environmentIntensity = 1.0;
-    this.designBg = gradientTexture("#f4f6f9", "#d9dee6");
+    // Pre-toned: this is how #f4f6f9 → #d9dee6 looked through the old tone-mapping pass
+    this.designBg = gradientTexture("#e9ebee", "#d3d9e1");
     // Photo view keeps a soft light-grey studio backdrop whatever the lighting: the environment only changes what
     // shiny surfaces reflect (like a product shot on white).
     this.photoBg = gradientTexture("#f7f8fa", "#c9cdd3");
@@ -205,6 +206,8 @@ export class Viewport {
     controls.addEventListener("change", () => { this.lastViewMove = performance.now(); this.invalidate(); });
     controls.addEventListener("start", () => this.interactionStart());
     controls.addEventListener("end", () => this.interactionEnd());
+    // OrbitControls never says "end" for a cancelled touch
+    r.domElement.addEventListener("pointercancel", () => { if (this.orbiting) this.interactionEnd(); });
 
     const gizmo = (this.gizmo = new TransformControls(cam, r.domElement));
     gizmo.setSize(0.62);
@@ -212,8 +215,8 @@ export class Viewport {
     this.overlay.add(this.pivot);
     gizmo.addEventListener("dragging-changed", (e: any) => {
       controls.enabled = !e.value;
-      if (e.value) { this.interactionStart(); this.beginDrag(); }
-      else { this.interactionEnd(); this.events.onTransformCommit(); }
+      if (e.value) this.beginDrag();
+      else { this.settleSoon(); this.events.onTransformCommit(); }
     });
     gizmo.addEventListener("objectChange", () => this.onGizmoChange());
     gizmo.addEventListener("change", () => this.invalidate());
@@ -352,7 +355,7 @@ export class Viewport {
 
   // ---------------------------------------------------------------- rendering speed
 
-  private interactions = 0;
+  private orbiting = false;
   private lastViewMove = 0;
   private idleTimer = 0;
   private frameNo = 0;
@@ -364,18 +367,18 @@ export class Viewport {
 
   /** Something is moving the view or a part (orbit, zoom, gizmo, slide, handle drag). */
   get interacting(): boolean {
-    return this.interactions > 0 || performance.now() - this.lastViewMove < 120 || !!this.slide || this.features.dragging || this.gizmo.dragging;
+    return this.orbiting || performance.now() - this.lastViewMove < 120 || !!this.slide || this.features.dragging || this.gizmo.dragging;
   }
 
   interactionStart() {
-    this.interactions++;
+    this.orbiting = true;
     window.clearTimeout(this.idleTimer);
     this.frameAvg = 16;
     if (this.slowScreen) this.setLowRes(true);
   }
 
   interactionEnd() {
-    this.interactions = Math.max(0, this.interactions - 1);
+    this.orbiting = false;
     this.settleSoon();
   }
 
@@ -409,9 +412,9 @@ export class Viewport {
     this.resize();
   }
 
-  private draw() {
+  private draw(force = false) {
     const r = this.renderer;
-    const moving = this.interacting;
+    const moving = !force && this.interacting;
     if (moving) this.settleSoon();
     // The key light turns with the view, so its shadow has to be redrawn as you orbit; every third frame is
     // plenty while moving, and every frame once still.
@@ -524,7 +527,7 @@ export class Viewport {
     for (const id of this.selection) {
       const path = pathTo(this.doc.nodes, id);
       if (!path || !path.every((n) => n.visible)) continue;
-      if (path.length === 1 && this.entries.has(id)) box.union(this.worldBox([id]));
+      if (path.length === 1 && this.entries.has(id)) box.union(this.worldBox([id], false));
       else {
         const g = previewGeometry(path[path.length - 1]);
         if (g) { g.computeBoundingBox(); box.union(g.boundingBox!.clone().applyMatrix4(worldMatrix(this.doc.nodes, id))); g.dispose(); }
@@ -580,6 +583,7 @@ export class Viewport {
         e.mesh.geometry.dispose();
         e.edges.geometry.dispose();
         this.entries.delete(id);
+        this.boxCache.delete(id);
       }
     }
     this.updateGizmo();
@@ -790,19 +794,29 @@ export class Viewport {
   /** Called on every drawn frame (for labels that follow parts on screen). */
   readonly frameHooks = new Set<() => void>();
 
-  worldBox(ids: string[], precise = false): THREE.Box3 {
+  /** Exact world bounds per part, kept until its shape or placement changes (walking every vertex is slow). */
+  private boxCache = new Map<string, { geo: string; m: number[]; box: THREE.Box3 }>();
+  /** Bounds of parts in world space: exact by default, or the quick box (looser for rotated parts). */
+  worldBox(ids: string[], precise = true): THREE.Box3 {
     const box = new THREE.Box3();
     for (const id of ids) {
       const e = this.entries.get(id);
       if (!e || !e.root.visible || !e.mesh.geometry.getAttribute("position")) continue;
       e.root.updateMatrixWorld(true);
-      box.expandByObject(e.mesh, precise);
+      if (!precise) { box.expandByObject(e.mesh, false); continue; }
+      const m = e.mesh.matrixWorld.elements, geo = e.mesh.geometry.uuid;
+      let c = this.boxCache.get(id);
+      if (!c || c.geo !== geo || c.m.some((v, i) => v !== m[i])) {
+        c = { geo, m: [...m], box: new THREE.Box3().expandByObject(e.mesh, true) };
+        this.boxCache.set(id, c);
+      }
+      box.union(c.box);
     }
     return box;
   }
 
   private updateShadowBounds() {
-    const box = this.worldBox([...this.entries.keys()]);
+    const box = this.worldBox([...this.entries.keys()], false);
     if (box.isEmpty()) box.set(new THREE.Vector3(-50, -50, 0), new THREE.Vector3(50, 50, 30));
     const c = box.getCenter(new THREE.Vector3());
     const r = Math.max(box.getSize(new THREE.Vector3()).length() * 0.6, 30);
@@ -1384,7 +1398,7 @@ export class Viewport {
 
   focus(ids?: string[], animate = true, pad = 1, dur = 420) {
     const list = ids && ids.length ? ids : [...this.entries.keys()];
-    const box = this.worldBox(list, true);
+    const box = this.worldBox(list);
     if (box.isEmpty()) {
       // Parts exist but aren't built yet (a big model still computing): keep the current view rather than
       // jumping to a tiny default box that would put the camera inside the model.
@@ -1402,7 +1416,7 @@ export class Viewport {
    * Where focus() would put the camera, without moving it: lets callers skip tiny reframes.
    */
   focusTarget(ids: string[], pad = 1): { target: THREE.Vector3; distance: number } | null {
-    const box = this.worldBox(ids, true);
+    const box = this.worldBox(ids);
     if (box.isEmpty()) return null;
     const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 5);
     return { target: box.getCenter(new THREE.Vector3()), distance: this.fitDistance(radius) * pad };
@@ -1463,8 +1477,9 @@ export class Viewport {
     this.frameUpdate();
     const g = this.gizmo.getHelper().visible;
     this.gizmo.getHelper().visible = false;
+    this.setLowRes(false);
     this.renderer.shadowMap.needsUpdate = true;
-    if (this.photoMode) this.composer.render(); else this.draw();
+    if (this.photoMode) this.composer.render(); else this.draw(true);
     const url = this.renderer.domElement.toDataURL("image/png");
     this.gizmo.getHelper().visible = g;
     this.invalidate();

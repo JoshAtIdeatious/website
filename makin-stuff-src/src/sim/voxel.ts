@@ -85,10 +85,14 @@ export function voxelizeTarget(tris: Float32Array, target: number): Grid {
   const size = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);
   let h = Math.cbrt(Math.max(vol, 1e-9) / target);
   h = Math.max(h, size / 400); // keep the grid a sensible size for very thin, spread-out parts
+  // The solver works over every point of the grid's box, so cap the box too (memory, for hollow or spread-out parts)
+  const boxVol = (b.max[0] - b.min[0]) * (b.max[1] - b.min[1]) * (b.max[2] - b.min[2]);
+  const minH = Math.max(size / 400, Math.cbrt(boxVol / 2e6));
+  h = Math.max(h, minH);
   let g = voxelize(tris, h);
   // Thin parts can lose too much: refine once if fewer than half the cubes we wanted came out.
   const count = countSolid(g);
-  if (count < target * 0.5 && h > size / 400) g = voxelize(tris, Math.max(size / 400, h * Math.cbrt(count / target)));
+  if (count < target * 0.5 && h > minH) g = voxelize(tris, Math.max(minH, h * Math.cbrt(count / target)));
   return g;
 }
 

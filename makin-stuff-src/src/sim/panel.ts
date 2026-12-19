@@ -150,6 +150,7 @@ export class SimPanel {
     this.stop(false);
     this.clearResults();
     this.clearFaces();
+    if (this.hoverFrame) { cancelAnimationFrame(this.hoverFrame); this.hoverFrame = 0; }
     this.clearHover();
     this.app.vp.scene.remove(this.overlay);
     this.app.vp.frameHooks.delete(this.frameHook);
@@ -294,7 +295,7 @@ export class SimPanel {
     if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
     this.hoverFrame = requestAnimationFrame(() => {
       this.hoverFrame = 0;
-      if (this.running) return;
+      if (this.running || !this.isOpen) return;
       if (this.result && this.resultMesh) { this.readStress(ev); return; }
       this.hoverFace(ev);
     });
@@ -519,6 +520,8 @@ export class SimPanel {
     // Smooth shading on the part's own surface, a little shine so its form still reads
     this.setResultMesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, envMapIntensity: 0.6 }));
     this.applyDeform();
+    // Index the surface for the hover readout now, rather than on the first hover
+    window.setTimeout(() => { if (this.resultMesh?.geometry === g && !(g as any).boundsTree) { (g as any).computeBoundsTree(); (g as any).boundsTree?.refit(); } }, 300);
   }
 
   private deformFrame = 0;
