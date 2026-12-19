@@ -338,6 +338,9 @@ details.insp-section[open] summary { margin-bottom: 4px; }
   transition: transform 0.14s cubic-bezier(.2,.8,.2,1), background 0.14s, color 0.14s, box-shadow 0.14s;
 }
 .pp-arrow { width: 16px; height: 16px; transform: rotate(var(--ang, 0rad)); transition: transform 0.08s; }
+/* Handles take the colour of the axis they move along (red X, green Y, blue Z) */
+.pp-handle.pp-x { --pp-accent: var(--x); } .pp-handle.pp-y { --pp-accent: var(--y); } .pp-handle.pp-z { --pp-accent: var(--z); }
+.pp-handle.pp-x .pp-knob, .pp-handle.pp-y .pp-knob, .pp-handle.pp-z .pp-knob { box-shadow: 0 0 0 2.5px var(--pp-accent), 0 2px 6px rgba(15, 25, 45, 0.28), 0 6px 18px rgba(15, 25, 45, 0.16); }
 .pp-handle.end-on .pp-arrow { display: none; }
 .pp-handle.end-on .pp-knob::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .pp-handle.behind .pp-knob { transform: scale(0.78); opacity: 0.72; }

@@ -252,6 +252,9 @@ export class FeatureTool {
       walk(top.children ?? [], localMatrix(top));
     }
 
+    // A light wash of the axis colours over the selected shape's flat faces, matching its handles
+    if (geo && !this.drag) this.ghost.add(axisTint(geo, world));
+
     const defs = handleDefs(n).map((def) => ({
       def,
       world: new THREE.Vector3(...def.pos).applyMatrix4(world),
@@ -271,7 +274,11 @@ export class FeatureTool {
       defs.forEach((d, i) => Object.assign(this.handles[i], d));
     }
     if (n) this.handles.forEach((h) => {
-      h.el.classList.toggle("pp-edge", h.def.key === "edgeSize");
+      const edge = h.def.key === "edgeSize";
+      h.el.classList.toggle("pp-edge", edge);
+      // Coloured by the shape's own axis the handle moves along (red X, green Y, blue Z), so they can be told apart
+      const ax = edge ? -1 : axisOf(h.def.dir);
+      h.el.classList.toggle("pp-x", ax === 0); h.el.classList.toggle("pp-y", ax === 1); h.el.classList.toggle("pp-z", ax === 2);
       h.el.title = "";
       h.el.dataset.label = `${h.def.label} · ${fmt(valueOf(n, h.def.key))} mm`;
     });
@@ -766,6 +773,46 @@ function accentMaterials(color: string) {
     accentMats.set(color, m);
   }
   return m;
+}
+
+/** Which of the shape's own axes a direction runs along (0 X, 1 Y, 2 Z), or -1 if it's well off all three. */
+function axisOf(d: ArrayLike<number>): number {
+  const a = [Math.abs(d[0]), Math.abs(d[1]), Math.abs(d[2])];
+  const m = Math.max(a[0], a[1], a[2]);
+  return m < 0.9 * Math.hypot(a[0], a[1], a[2]) ? -1 : a.indexOf(m);
+}
+
+const AXIS_COLORS = ["#e5534b", "#3fb950", "#4c8dff"].map((c) => new THREE.Color(c)); // --x, --y, --z in style.css
+const axisTintMat = new THREE.MeshBasicMaterial({
+  vertexColors: true, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.FrontSide, // front faces only: the far side must not show through
+  polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+});
+
+/** The faces of a shape that square up to its X, Y or Z axis, each tinted with that axis's colour. */
+function axisTint(geo: THREE.BufferGeometry, world: THREE.Matrix4): THREE.Mesh {
+  const src = geo.index ? geo.toNonIndexed() : geo;
+  const p = src.getAttribute("position");
+  const pos: number[] = [], col: number[] = [];
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+  for (let i = 0; i + 2 < p.count; i += 3) {
+    a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
+    n.copy(b).sub(a).cross(c.clone().sub(a));
+    if (n.lengthSq() < 1e-18) continue;
+    const ax = axisOf(n.normalize().toArray());
+    // Only truly flat, square-on faces: a round side would come out in stripes
+    if (ax < 0 || Math.abs(n.getComponent(ax)) < 0.999) continue;
+    const k = AXIS_COLORS[ax];
+    for (const v of [a, b, c]) { pos.push(v.x, v.y, v.z); col.push(k.r, k.g, k.b); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  const mesh = new THREE.Mesh(g, axisTintMat);
+  mesh.renderOrder = 19;
+  mesh.matrixAutoUpdate = false;
+  mesh.matrix.copy(world);
+  mesh.raycast = () => {};
+  return mesh;
 }
 
 function ghostMesh(geo: THREE.BufferGeometry, world: THREE.Matrix4, hole: boolean, strength: number, drop = false, accent?: string): THREE.Group {
