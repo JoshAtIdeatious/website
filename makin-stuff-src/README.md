@@ -84,7 +84,7 @@ what it built (`run_stress_test`), which shows in the Simulate panel.
 
 `node --experimental-strip-types scripts/test-ai.ts` checks that path (including that the playbook's own examples
 build cleanly). `scripts/bench-ai.ts` scores a model on ten requests, easy to hard; see the top of that file.
-First result: the Mac's built-in on-device model (macOS 27, through a text-only bridge) built 1 of 10, so it is
+First result: the Mac's built-in on-device model (macOS 27, through a text-only bridge) passed 1 of 10, and that one under looser scoring than the script now uses, so it is
 not usable for this.
 
 ## My parts
