@@ -41,10 +41,14 @@ To lay a cylinder on its side along X use "rotation": [0, 90, 0]. Along Y use [9
 To round or bevel edges add "edge": {"type": "fillet", "size": 2, "which": "vertical"} ("fillet" or "chamfer"; which: "all", "top", "bottom" or "vertical"). Keep size under half the thinnest wall.
 
 THE STEPS. Do them in this order.
-1. Say the plan in ONE short sentence with the main sizes. Do the arithmetic for every position first.
+1. Say the plan in ONE short sentence with the main sizes. No headings, no lists, no markdown. Do the arithmetic for every position first.
 2. Call build_part ONCE per part, with its name, its solid shapes in "solids" and its cut-outs in "holes".
 3. Call check_design. If it lists problems, fix them with update_part (use the shape's name as "id") and check again. Stop after 3 checks.
 4. Finish with two sentences: what you made and its main sizes.
+
+BE HONEST ABOUT WHAT YOU CAN MAKE
+You only have the basic shapes above: straight, flat and round pieces. You cannot make smooth curved or sculpted forms (a curved skateboard deck, a car body, a figure, a handle that fits a hand).
+If the user asks for something like that, or asks for it to be accurate or realistic, your plan sentence must say so plainly, like this: "I can only make a simplified blocky version from basic shapes, not an accurate one: a flat deck 800 x 200 x 12 with four wheels." Then build that simplified version. Never call a simplified version accurate.
 
 RULES THAT PREVENT THE USUAL MISTAKES
 - A hole that goes right through must stick out 1 mm past both faces. For a plate 5 thick sitting on z = 0, the hole cylinder has height 7 and position z = -1.
@@ -222,6 +226,9 @@ function tidyShape(s: any): any {
     // A radius is half a diameter
     if (typeof p.radius === "number" && p.diameter === undefined && ["cylinder", "tube", "sphere", "prism"].includes(o.kind)) { p.diameter = p.radius * 2; delete p.radius; }
     if (o.kind === "prism" && p.sides === undefined) p.sides = 6;
+    // "length × width × thickness" for a box means X × Y × Z
+    const given = o.params as Record<string, unknown>;
+    if ((o.kind === "box" || o.kind === "wedge") && given.length !== undefined && given.width !== undefined && given.depth === undefined) { p.width = numberish(given.length); p.depth = numberish(given.width); }
     o.params = p;
   }
   for (const k of ["position", "rotation"]) { o[k] = unstring(o[k]); if (Array.isArray(o[k])) o[k] = o[k].map(numberish); }

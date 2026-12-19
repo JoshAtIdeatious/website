@@ -64,6 +64,10 @@ const cfg = { baseUrl: "http://localhost:1/v1", model: "m" };
   check(out.stop === "tool_use" && ran.length === 1 && ran[0].input.name === "Box {1}", "a tool call written out as text is still picked up");
   const written = callsFromText('Plan: a plate.\nbuild_part {"name": "Plate", "solids": [{"kind": "box", "params": {"width": 6, "depth": 4, "height": 1}}]}\ncheck_design {}', new Set(["build_part", "check_design"]));
   check(written.length === 2 && written[0].name === "build_part" && written[0].input.name === "Plate" && written[1].name === "check_design", "calls written the way the playbook shows them (name then JSON) are picked up");
+  const fenced = callsFromText('### JSON Call:\n```json\n{"name": "build_part", "arguments": {"name": "Deck", // the board\n "solids": [{"kind": "box", "params": {"width": 400, "depth": 150, "height": 10},}],}}\n```', new Set(["build_part"]));
+  check(fenced.length === 1 && fenced[0].input.solids[0].params.width === 400, "a call with comments and trailing commas inside a code fence is read");
+  const cut = callsFromText('build_part {"name": "Board", "solids": [{"kind": "box", "name": "Deck", "params": {"width": 400, "depth": 150, "height": 10}}, {"kind": "cylinder", "name": "Wheel", "params": {"diam', new Set(["build_part"]));
+  check(cut.length === 1 && cut[0].input.solids.length === 1 && cut[0].input.solids[0].name === "Deck", "a call cut off part-way keeps the shapes that were complete");
   check(callsFromText('{"name":"not_a_tool","arguments":{}} and {"a":1}', new Set(["add_group"])).length === 0, "text that isn't a known tool call is left alone");
 }
 {
@@ -99,6 +103,8 @@ const cfg = { baseUrl: "http://localhost:1/v1", model: "m" };
   check(Array.isArray(a.solids) && a.solids[0].params.width === 60 && checkSimpleCall("build_part", a) === null, "a shape list sent as cut-off, single-quoted text is read");
   const b = tidySimpleCall("build_part", { name: "Spacer", solids: [{ type: "cyl", parameters: { radius: "10", height: "10" } }, { kind: "cylinder", hole: true, params: { diameter: 6, height: 12 }, position: ["0", "0", "-1"] }] }, none);
   check(b.solids.length === 1 && b.solids[0].kind === "cylinder" && b.solids[0].params.diameter === 20 && b.holes.length === 1 && b.holes[0].position[2] === -1 && checkSimpleCall("build_part", b) === null, "type/parameters/radius, numbers as text and a hole among the solids are put right");
+  const lw = tidySimpleCall("build_part", { name: "Plate", solids: [{ kind: "box", params: { length: 80, width: 50, thickness: 6 } }] }, none);
+  check(lw.solids[0].params.width === 80 && lw.solids[0].params.depth === 50 && lw.solids[0].params.height === 6 && checkSimpleCall("build_part", lw) === null, "length × width × thickness for a box is read as X × Y × Z");
   const c = tidySimpleCall("update_part", { name: "Base", params: { height: "6" } }, (nm) => (nm === "Base" ? "id123" : undefined));
   check(c.id === "id123" && c.params.height === 6, "a shape can be named instead of giving its id");
 }

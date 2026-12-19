@@ -71,7 +71,7 @@ export async function streamTurnBrowser(
   const stop = () => { engine?.interruptGenerate?.(); };
   signal.addEventListener("abort", stop);
   try {
-    const stream = await engine.chat.completions.create({ messages: merged, stream: true, temperature: 0.2, max_tokens: 1500 });
+    const stream = await engine.chat.completions.create({ messages: merged, stream: true, temperature: 0.2, max_tokens: 3000 });
     for await (const chunk of stream) {
       if (signal.aborted) throw new DOMException("Stopped", "AbortError");
       const d = chunk?.choices?.[0]?.delta?.content;

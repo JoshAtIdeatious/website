@@ -313,7 +313,7 @@ export class AiPanel {
         : h("button", { type: "submit", class: "ai-send", title: "Send (Enter)" }, icon("send")),
     ));
     this.input.disabled = running;
-    if (running) this.input.placeholder = this.running!.paused ? "Paused" : "Claude is designing…";
+    if (running) this.input.placeholder = this.running!.paused ? "Paused" : active()?.kind === "claude" ? "Claude is designing…" : "Designing…";
   }
 
   private keyMenu(e: MouseEvent) {
@@ -407,7 +407,8 @@ export class AiPanel {
     // Tell Claude what's in the design now if it changed since it last looked.
     const summary = designSummary(this.host);
     const blocks: Block[] = [];
-    if (summary !== this.lastSummary) blocks.push({ type: "text", text: `<current_design>\n${summary}\n</current_design>` });
+    // A smaller model is told the state of the design every time: it can't be trusted to remember what it did or didn't build
+    if (summary !== this.lastSummary || simple) blocks.push({ type: "text", text: `<current_design>\n${summary}\n</current_design>` });
     blocks.push({ type: "text", text });
     const last = this.messages[this.messages.length - 1];
     if (last?.role === "user" && Array.isArray(last.content)) last.content.push(...blocks); // after a stop mid-task
@@ -437,7 +438,7 @@ export class AiPanel {
     const tick = window.setInterval(paint, 1000);
     showLive();
     let lastPaint = 0;
-    let changed = false, autoChecks = 0, checkedOk = false;
+    let changed = false, autoChecks = 0, checkedOk = false, toolsRun = 0, nudges = 0;
     let raw = ""; // what a smaller model has written this turn, tool calls and all
     try {
       // After a page reload the in-browser model has to start up again (from the browser's own copy)
@@ -455,8 +456,9 @@ export class AiPanel {
               // Smaller models write their tool calls out as text: show only the words before them
               raw += d;
               const cut = raw.search(TOOL_TEXT);
-              const say = (cut >= 0 ? raw.slice(0, cut) : raw).trim();
-              if (!say) return;
+              const say = (cut >= 0 ? raw.slice(0, cut) : raw).replace(/^#{1,6}\s*/gm, "").replace(/\*\*/g, "").replace(/\n*(?:JSON Call|Tool call|Call):?\s*$/i, "").trim();
+              // Only the tool's bare name so far, or nothing worth showing: no bubble
+              if (!say || /^[a-z_]+$/.test(say)) { if (reply) { reply.remove(); reply = null; } return; }
               if (!reply) { reply = this.bubble("assistant"); showLive(); }
               reply.textContent = say;
               this.scroll();
@@ -481,6 +483,7 @@ export class AiPanel {
             while (ctl.paused && !ctl.abort.signal.aborted) { paint(); await sleep(100); }
             if (ctl.abort.signal.aborted) return { content: "Stopped by the user.", is_error: true };
             reply = null;
+            toolsRun++;
             label = call.name === "check_design" ? "Waiting for the CAD kernel to finish" : stepLabel(call.name, call.input); detail = ""; paint();
             const step = this.bubble("step", stepLabel(call.name, call.input));
             // Smaller models get every call checked first, with a plain message saying what to fix
@@ -506,7 +509,16 @@ export class AiPanel {
           if (simple && turn >= 11) { this.bubble("status", "Stopped after a dozen steps. Ask again in simpler words, or fix it by hand."); break; }
           continue;
         }
-        if (stop === "max_tokens") this.bubble("status", "The model hit its output limit. Say “continue” to carry on.");
+        if (stop === "max_tokens" && !simple) this.bubble("status", "The model hit its output limit. Say “continue” to carry on.");
+        // A smaller model that answered without a tool call it could have made: nothing happened, so say so and ask again
+        if (simple && !toolsRun && nudges < 2) {
+          nudges++;
+          this.bubble("status", nudges === 1 ? "The model described a design but didn't build it. Asking it to build…" : "Still nothing built. Asking once more…");
+          reply = null;
+          this.messages.push({ role: "user", content: [{ type: "text", text: "Nothing has been built yet: your reply contained no tool call that could be read. Reply with ONLY a build_part call and nothing else: the word build_part, then its JSON on the same line. Valid JSON only: double quotes, no comments, no trailing commas. Keep it to at most 8 shapes." }] });
+          continue;
+        }
+        if (simple && !toolsRun) { this.bubble("error", "Nothing was built. This free model couldn't manage that request. Try describing a simpler part, with sizes, or use Claude for complicated designs."); break; }
         // A smaller model often stops without checking its work: run the check for it and hand back the result
         if (simple && changed && autoChecks < 2 && stop !== "max_tokens") {
           autoChecks++; changed = false;

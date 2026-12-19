@@ -49,6 +49,39 @@ export function toOpenAiMessages(system: string, messages: Message[]): any[] {
  * Tool calls a model wrote out as text instead of using the tool-call channel (small models often do):
  * {"name": "...", "arguments": {...}} objects, bare or inside ``` fences or <tool_call> tags.
  */
+/** JSON as small models write it: with // comments, trailing commas, or single quotes. Throws if still unreadable. */
+function looseJson(t: string): any {
+  try { return JSON.parse(t); } catch { /* try harder */ }
+  const cleaned = t.replace(/^\s*\/\/.*$/gm, "").replace(/([^:"])\/\/[^\n"]*$/gm, "$1").replace(/,(\s*[}\]])/g, "$1");
+  try { return JSON.parse(cleaned); } catch { /* try harder */ }
+  return JSON.parse(cleaned.replace(/'/g, '"').replace(/\bTrue\b/g, "true").replace(/\bFalse\b/g, "false").replace(/\bNone\b/g, "null"));
+}
+
+/** Close whatever brackets a cut-off piece of JSON left open (dropping a half-written last item). */
+function closeJson(t: string): string {
+  const stack: string[] = [];
+  let inStr = false, esc = false, lastSafe = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === "{" || c === "[") stack.push(c === "{" ? "}" : "]");
+    else if (c === "}" || c === "]") { stack.pop(); lastSafe = i + 1; }
+  }
+  if (!stack.length) return t;
+  // Cut back to the end of the last complete item, then close what is still open there
+  const head = t.slice(0, lastSafe).replace(/,\s*$/, "");
+  const open: string[] = [];
+  inStr = false; esc = false;
+  for (const c of head) {
+    if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === "{" || c === "[") open.push(c === "{" ? "}" : "]");
+    else if (c === "}" || c === "]") open.pop();
+  }
+  return head + open.reverse().join("");
+}
+
 export function callsFromText(text: string, names: Set<string>): { name: string; input: any }[] {
   const found: { name: string; input: any }[] = [];
   // Walk the text for balanced {...} spans and try each as JSON
@@ -64,9 +97,11 @@ export function callsFromText(text: string, names: Set<string>): { name: string;
       else if (c === "{") depth++;
       else if (c === "}" && --depth === 0) { end = j; break; }
     }
-    if (end < 0) break;
+    // Cut off before its closing brackets (the model ran out of room): close it and use what is complete
+    let span = end >= 0 ? text.slice(i, end + 1) : closeJson(text.slice(i));
+    if (end < 0) end = text.length - 1;
     try {
-      const o = JSON.parse(text.slice(i, end + 1));
+      const o = looseJson(span);
       if (before && names.has(before) && !(typeof o?.name === "string" && names.has(o.name))) { found.push({ name: before, input: o }); i = end; continue; }
       const name = o?.name ?? o?.tool ?? o?.function?.name;
       let args = o?.arguments ?? o?.parameters ?? o?.input ?? o?.function?.arguments ?? {};
