@@ -150,6 +150,8 @@ export class Viewport {
     r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Shadows are redrawn by draw(): every frame when still, every few frames while the view moves.
+    r.shadowMap.autoUpdate = false;
     r.toneMapping = THREE.NeutralToneMapping;
     r.toneMappingExposure = 1.0;
     host.appendChild(r.domElement);
@@ -200,7 +202,9 @@ export class Viewport {
     controls.zoomToCursor = true;
     controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
     controls.target.set(0, 0, 10);
-    controls.addEventListener("change", () => this.invalidate());
+    controls.addEventListener("change", () => { this.lastViewMove = performance.now(); this.invalidate(); });
+    controls.addEventListener("start", () => this.interactionStart());
+    controls.addEventListener("end", () => this.interactionEnd());
 
     const gizmo = (this.gizmo = new TransformControls(cam, r.domElement));
     gizmo.setSize(0.62);
@@ -208,8 +212,8 @@ export class Viewport {
     this.overlay.add(this.pivot);
     gizmo.addEventListener("dragging-changed", (e: any) => {
       controls.enabled = !e.value;
-      if (e.value) this.beginDrag();
-      else this.events.onTransformCommit();
+      if (e.value) { this.interactionStart(); this.beginDrag(); }
+      else { this.interactionEnd(); this.events.onTransformCommit(); }
     });
     gizmo.addEventListener("objectChange", () => this.onGizmoChange());
     gizmo.addEventListener("change", () => this.invalidate());
@@ -257,7 +261,14 @@ export class Viewport {
       if (this.sketch.active) { if (ev.target === r.domElement) this.sketch.pointerMove(ev); return; }
       if (this.tool?.move && ev.target === r.domElement) this.tool.move(ev);
       if (this.slide) { this.moveSlide(ev); ev.stopPropagation(); return; }
-      if (!this.gizmo.dragging && !this.sketch.active && !this.features.dragging && ev.target === r.domElement) this.hoverCursor(ev);
+      if (ev.buttons || this.interacting || ev.target !== r.domElement) return; // orbiting: no hover picking
+      this.hoverEv = ev;
+      if (!this.hoverFrame) this.hoverFrame = requestAnimationFrame(() => {
+        this.hoverFrame = 0;
+        const e = this.hoverEv;
+        this.hoverEv = null;
+        if (e && !this.gizmo.dragging && !this.sketch.active && !this.features.dragging) this.hoverCursor(e);
+      });
     }, true);
     host.addEventListener("pointerup", (ev) => {
       if (this.sketch.active && this.sketch.pointerUp(ev)) { ev.stopPropagation(); this.down = null; return; }
@@ -326,16 +337,95 @@ export class Viewport {
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
     this.bindPointer();
-    const loop = () => {
+    const loop = (t: number) => {
       requestAnimationFrame(loop);
       this.controls.update();
       if (this.needsRender) {
         this.needsRender = false;
+        this.trackFrame(t);
         this.frameUpdate();
-        this.composer.render();
-      }
+        this.draw();
+      } else this.lastFrame = 0;
     };
-    loop();
+    requestAnimationFrame(loop);
+  }
+
+  // ---------------------------------------------------------------- rendering speed
+
+  private interactions = 0;
+  private lastViewMove = 0;
+  private idleTimer = 0;
+  private frameNo = 0;
+  private lastFrame = 0;
+  private frameAvg = 16;
+  /** Set once moving the view has been slow on this screen: later moves start at the lighter resolution. */
+  private slowScreen = false;
+  private lowRes = false;
+
+  /** Something is moving the view or a part (orbit, zoom, gizmo, slide, handle drag). */
+  get interacting(): boolean {
+    return this.interactions > 0 || performance.now() - this.lastViewMove < 120 || !!this.slide || this.features.dragging || this.gizmo.dragging;
+  }
+
+  interactionStart() {
+    this.interactions++;
+    window.clearTimeout(this.idleTimer);
+    this.frameAvg = 16;
+    if (this.slowScreen) this.setLowRes(true);
+  }
+
+  interactionEnd() {
+    this.interactions = Math.max(0, this.interactions - 1);
+    this.settleSoon();
+  }
+
+  /** Once movement stops (an orbit coasts for a moment), draw one full-quality frame. */
+  private settleSoon() {
+    window.clearTimeout(this.idleTimer);
+    this.idleTimer = window.setTimeout(() => {
+      if (this.interacting) { this.settleSoon(); return; }
+      this.setLowRes(false);
+      this.invalidate();
+    }, 220);
+  }
+
+  private trackFrame(t: number) {
+    if (this.lastFrame && this.interacting) {
+      const dt = Math.min(t - this.lastFrame, 100);
+      this.frameAvg = this.frameAvg * 0.8 + dt * 0.2;
+      // Below ~45 fps while moving on a sharp (high-DPI) screen: draw fewer pixels until the movement stops.
+      if (this.frameAvg > 22 && !this.lowRes && window.devicePixelRatio > 1) { this.slowScreen = true; this.setLowRes(true); }
+    }
+    this.lastFrame = t;
+  }
+
+  private setLowRes(on: boolean) {
+    if (this.lowRes === on) return;
+    this.lowRes = on;
+    const full = Math.min(window.devicePixelRatio, 2);
+    const ratio = on ? Math.max(1, full * 0.5) : full;
+    if (this.renderer.getPixelRatio() === ratio) return;
+    this.renderer.setPixelRatio(ratio);
+    this.resize();
+  }
+
+  private draw() {
+    const r = this.renderer;
+    const moving = this.interacting;
+    if (moving) this.settleSoon();
+    // The key light turns with the view, so its shadow has to be redrawn as you orbit; every third frame is
+    // plenty while moving, and every frame once still.
+    r.shadowMap.needsUpdate = !moving || this.frameNo++ % 3 === 0;
+    if (this.photoMode) { this.composer.render(); return; }
+    // Design view: draw straight to the screen (the canvas has its own antialiasing). The post-processing chain
+    // (half-float multisampled buffer + extra full-screen passes) is only needed for Photo view's ambient occlusion.
+    r.autoClear = false;
+    r.setRenderTarget(null);
+    r.clear();
+    r.render(this.scene, this.camera);
+    r.clearDepth();
+    r.render(this.overlay, this.camera);
+    r.autoClear = true;
   }
 
   /** Parts hidden while simulation results are drawn in their place. */
@@ -460,17 +550,10 @@ export class Viewport {
         e = this.createEntry(n);
         this.entries.set(n.id, e);
       }
-      const selected = selection.includes(n.id) || this.dropTarget === n.id;
       e.root.visible = n.visible && !this.simHidden.has(n.id);
       e.root.position.set(...n.position);
       e.root.rotation.set(n.rotation[0] * DEG, n.rotation[1] * DEG, n.rotation[2] * DEG, "XYZ");
-      const isHole = n.hole;
-      e.mesh.material = surfaceMaterial(n.material, n.color, isHole, selected);
-      e.mesh.castShadow = !isHole && n.material !== "resin" && n.material !== "glass";
-      e.mesh.receiveShadow = !isHole;
-      e.mesh.renderOrder = isHole ? 2 : 0;
-      e.edges.material = selected ? edgeMaterialFor(n.color) : isHole ? edgeMaterialHole : edgeMaterial;
-      e.edges.visible = selected || isHole || (this.showEdges && !this.photoMode);
+      this.styleEntry(e, n);
       if (n.kind === "mesh") {
         const key = geometryKey(n);
         if (e.key !== key && n.data) {
@@ -480,12 +563,6 @@ export class Viewport {
         // Planes and 3D curves are reference geometry: drawn here, never built into solids
         const key = geometryKey(n);
         if (e.key !== key) this.showReference(e, n, key);
-        e.mesh.material = refMaterial(n.kind, selected);
-        e.mesh.castShadow = false;
-        e.mesh.receiveShadow = false;
-        e.mesh.renderOrder = 5;
-        e.edges.material = selected ? edgeMaterialFor("#7f848c") : refEdgeMaterial;
-        e.edges.visible = true;
       } else if (n.visible) {
         const key = geometryKey(n);
         if (e.key !== key) {
@@ -509,6 +586,43 @@ export class Viewport {
     this.updateShadowBounds();
     this.invalidate();
     return toBuild;
+  }
+
+  /** Materials and edge lines for a part (depends on selection, colour, material and the view mode). */
+  private styleEntry(e: Entry, n: SceneNode) {
+    const selected = this.selection.includes(n.id) || this.dropTarget === n.id;
+    if (REF_KINDS.has(n.kind)) {
+      e.mesh.material = refMaterial(n.kind, selected);
+      e.mesh.castShadow = false;
+      e.mesh.receiveShadow = false;
+      e.mesh.renderOrder = 5;
+      e.edges.material = selected ? edgeMaterialFor("#7f848c") : refEdgeMaterial;
+      e.edges.visible = true;
+      return;
+    }
+    const isHole = n.hole;
+    e.mesh.material = surfaceMaterial(n.material, n.color, isHole, selected);
+    e.mesh.castShadow = !isHole && n.material !== "resin" && n.material !== "glass";
+    e.mesh.receiveShadow = !isHole;
+    e.mesh.renderOrder = isHole ? 2 : 0;
+    e.edges.material = selected ? edgeMaterialFor(n.color) : isHole ? edgeMaterialHole : edgeMaterial;
+    e.edges.visible = selected || isHole || (this.showEdges && !this.photoMode);
+  }
+
+  /**
+   * Selection changed but the design didn't: restyle the parts and move the handles, without re-checking any
+   * geometry (sync hashes every part's shape, which is slow on big imported meshes).
+   */
+  setSelection(doc: Doc, selection: string[]) {
+    this.doc = doc;
+    this.selection = selection;
+    for (const n of doc.nodes) {
+      const e = this.entries.get(n.id);
+      if (e) this.styleEntry(e, n);
+    }
+    this.updateGizmo();
+    this.features.update(doc, selection);
+    this.invalidate();
   }
 
   /** Where the pointer hits a part (with the surface normal), else the ground; for tools that place points. */
@@ -650,13 +764,14 @@ export class Viewport {
     return arr;
   }
 
-  worldBox(ids: string[]): THREE.Box3 {
+  /** Bounds of parts in world space. `precise` walks every vertex (slow on big parts: only for framing the view). */
+  worldBox(ids: string[], precise = false): THREE.Box3 {
     const box = new THREE.Box3();
     for (const id of ids) {
       const e = this.entries.get(id);
       if (!e || !e.root.visible || !e.mesh.geometry.getAttribute("position")) continue;
       e.root.updateMatrixWorld(true);
-      box.expandByObject(e.mesh, true);
+      box.expandByObject(e.mesh, precise);
     }
     return box;
   }
@@ -937,6 +1052,8 @@ export class Viewport {
     this.clickAt(ev);
   }
 
+  private hoverEv: PointerEvent | null = null;
+  private hoverFrame = 0;
   private hoverCursor(ev: PointerEvent) {
     const el = this.renderer.domElement;
     if (el.style.cursor === "grab" && !this.features.dragging) el.style.cursor = "";
@@ -1242,7 +1359,7 @@ export class Viewport {
 
   focus(ids?: string[], animate = true, pad = 1, dur = 420) {
     const list = ids && ids.length ? ids : [...this.entries.keys()];
-    const box = this.worldBox(list);
+    const box = this.worldBox(list, true);
     if (box.isEmpty()) {
       // Parts exist but aren't built yet (a big model still computing): keep the current view rather than
       // jumping to a tiny default box that would put the camera inside the model.
@@ -1260,7 +1377,7 @@ export class Viewport {
    * Where focus() would put the camera, without moving it: lets callers skip tiny reframes.
    */
   focusTarget(ids: string[], pad = 1): { target: THREE.Vector3; distance: number } | null {
-    const box = this.worldBox(ids);
+    const box = this.worldBox(ids, true);
     if (box.isEmpty()) return null;
     const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 5);
     return { target: box.getCenter(new THREE.Vector3()), distance: this.fitDistance(radius) * pad };
@@ -1321,7 +1438,8 @@ export class Viewport {
     this.frameUpdate();
     const g = this.gizmo.getHelper().visible;
     this.gizmo.getHelper().visible = false;
-    this.composer.render();
+    this.renderer.shadowMap.needsUpdate = true;
+    if (this.photoMode) this.composer.render(); else this.draw();
     const url = this.renderer.domElement.toDataURL("image/png");
     this.gizmo.getHelper().visible = g;
     this.invalidate();

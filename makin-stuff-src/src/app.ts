@@ -706,6 +706,15 @@ export class App {
       });
       return;
     }
+    if (reason === "selection" && !this.previewFrame && !this.buildTimer) {
+      // Only the selection changed: restyle parts, mark rows and redraw the inspector. No geometry checks or
+      // rebuilds, and no full tree rebuild, so clicking parts stays instant on big designs.
+      this.vp.setSelection(this.store.doc, this.store.selection);
+      this.renderStatus();
+      this.markTreeSelection();
+      this.renderInspector();
+      return;
+    }
     if (this.previewFrame) { cancelAnimationFrame(this.previewFrame); this.previewFrame = 0; }
     if (this.buildTimer) { window.clearTimeout(this.buildTimer); this.buildTimer = 0; }
     const doc = this.store.doc;
@@ -771,6 +780,15 @@ export class App {
 
   // =================================================================== tree
 
+  /** Tick the selected rows without rebuilding the list (a selected child inside a closed group needs a rebuild). */
+  private markTreeSelection() {
+    const sel = new Set(this.store.selection);
+    const rows = this.els.tree.querySelectorAll<HTMLElement>(".tree-row[data-id]");
+    const shown = new Set<string>();
+    rows.forEach((r) => { const id = r.dataset.id!; shown.add(id); r.classList.toggle("selected", sel.has(id)); });
+    if ([...sel].some((id) => !shown.has(id))) this.renderTree();
+  }
+
   private renderTree() {
     const tree = this.els.tree;
     const scroll = tree.scrollTop;
@@ -790,6 +808,7 @@ export class App {
         "div",
         {
           class: `tree-row${selected ? " selected" : ""}${!n.visible ? " hidden-node" : ""}${n.hole ? " is-hole" : ""}`,
+          "data-id": n.id,
           draggable: "true",
           ondragstart: (e: DragEvent) => {
             e.dataTransfer?.setData("application/x-makin-part", n.id);
