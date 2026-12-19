@@ -26,4 +26,22 @@ For development with live reload: `npm run dev`, then open http://localhost:5190
 | `src/kernel/` | Solid building (`build.ts`), worker and client |
 | `src/viewport/` | Rendering, materials, grid, gizmo, sketch tool |
 | `src/io/` | STL / 3MF writers, mesh importers |
-| `src/app.ts` | UI panels, actions, shortcuts, import/export |
+| `src/app.ts` | UI panels, actions, shortcuts, import/export, My parts tab |
+| `src/sim/` | Simulate: voxel FEA solver and topology optimisation (`fe.ts`), meshing (`voxel.ts`), worker, panel |
+| `src/catalog/` | My parts: the user's own catalog, stored in IndexedDB |
+
+## Simulate (stress test and generative design)
+
+Select a part and press **Simulate** (or T). Click the faces it's held by, then the faces that carry load
+and give each a force in newtons. **Stress test** shows stress colours, the safety factor (strength ÷ peak
+stress) and how far it moves. **Generative design** treats the part as the space to fill and finds the
+stiffest shape using the share of material you choose; add the result as a mesh part (STL / 3MF).
+
+It's a voxel solver (8-node cubes, multigrid-preconditioned conjugate gradients, SIMP with a sensitivity
+filter), so treat results as good estimates for comparing designs. `npm test` checks it against beam theory.
+
+## My parts
+
+Drag a part from the view, or a row from the Design list, onto the shapes panel to save it under **My parts**.
+Drag it back into any design: onto a face to add it to that part, or onto the ground as its own part.
+Parts are kept in this browser; the back-up button saves them to a file to share or move.

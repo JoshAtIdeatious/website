@@ -126,8 +126,8 @@ export class AdvancedTools {
     this.panel = null;
     if (this.activeId) this.buttons.get(this.activeId)?.classList.remove("active");
     this.activeId = null;
+    if (this.host.vp.tool === this.tool) this.host.vp.tool = null;
     this.tool = null;
-    this.host.vp.tool = null;
     this.host.vp.invalidate();
   }
 

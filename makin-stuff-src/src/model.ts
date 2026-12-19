@@ -308,6 +308,41 @@ export function cloneNode(n: SceneNode, freshIds = false): SceneNode {
   };
 }
 
+/**
+ * Check and repair a design read from storage or a file: fills in missing fields with defaults and drops
+ * anything that isn't a shape, so one bad entry can't break every redraw. Returns null if it isn't a design.
+ */
+export function sanitizeDoc(raw: unknown): Doc | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Partial<Doc>;
+  if (!Array.isArray(r.nodes)) return null;
+  const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : d);
+  const v3 = (v: unknown): Vec3 => (Array.isArray(v) ? [num(v[0], 0), num(v[1], 0), num(v[2], 0)] : [0, 0, 0]);
+  const fix = (n: any): SceneNode | null => {
+    if (!n || typeof n !== "object" || !Object.hasOwn(KINDS, n.kind)) return null;
+    const def = KINDS[n.kind as ShapeKind];
+    const params: Record<string, number> = { ...def.defaults };
+    if (n.params && typeof n.params === "object") for (const [k, v] of Object.entries(n.params)) params[k] = num(v, params[k] ?? 0);
+    const out: SceneNode = {
+      ...n,
+      id: typeof n.id === "string" && n.id ? n.id : newId(),
+      name: typeof n.name === "string" ? n.name : def.label,
+      hole: !!n.hole,
+      visible: n.visible !== false,
+      position: v3(n.position),
+      rotation: v3(n.rotation),
+      color: typeof n.color === "string" && /^#[0-9a-f]{6}$/i.test(n.color) ? n.color : DEFAULT_GREY,
+      material: Object.hasOwn(MATERIALS, n.material) ? n.material : "cast",
+      params,
+      edge: n.edge && typeof n.edge === "object" ? { type: n.edge.type ?? "none", size: num(n.edge.size, 1), which: n.edge.which ?? "all" } : { type: "none", size: 1, which: "all" },
+    };
+    if (n.kind === "group") out.children = (Array.isArray(n.children) ? n.children : []).map(fix).filter((c: SceneNode | null): c is SceneNode => !!c);
+    else delete out.children;
+    return out;
+  };
+  return { version: 1, name: typeof r.name === "string" && r.name.trim() ? r.name : "Untitled design", nodes: r.nodes.map(fix).filter((n): n is SceneNode => !!n) };
+}
+
 export function cloneDoc(d: Doc): Doc {
   return { ...d, nodes: d.nodes.map((n) => cloneNode(n)) };
 }

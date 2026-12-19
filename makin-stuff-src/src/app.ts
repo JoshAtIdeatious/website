@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { Store } from "./store.ts";
 import type { Doc, EdgeWhich, MaterialId, SceneNode, ShapeKind, Vec3 } from "./model.ts";
 import {
-  KINDS, MATERIALS, PALETTE, colorForMaterial, DEFAULT_GREY, cloneNode, findNode, findParent, geometryKey, makeNode, newId, topLevelOf, uniqueName, containsKind,
+  KINDS, MATERIALS, PALETTE, colorForMaterial, DEFAULT_GREY, cloneNode, findNode, findParent, geometryKey, makeNode, newId, topLevelOf, uniqueName, containsKind, sanitizeDoc,
 } from "./model.ts";
 import { Kernel } from "./kernel/client.ts";
 import { Viewport } from "./viewport/viewport.ts";
@@ -14,7 +14,7 @@ import type { PatternState } from "./ui/pattern.ts";
 import { contextMenu } from "./ui/menu.ts";
 import type { SketchResult, SketchToolName } from "./viewport/sketch.ts";
 import { pointsToEntities } from "./sketch/geom.ts";
-import { h, icon, button, numField, segmented, toast, modal, fmt, put } from "./ui/dom.ts";
+import { h, icon, button, numField, segmented, toast, modal, fmt, put, confirmDialog } from "./ui/dom.ts";
 import { download, safeFilename, write3MF, writeBinarySTL } from "./io/export.ts";
 import type { ExportMesh } from "./io/export.ts";
 import { loadMeshFile } from "./io/import.ts";
@@ -28,6 +28,12 @@ import { ReplayDirector } from "./replay.ts";
 import type { DemoDef } from "./demo.ts";
 import { shapeIcon } from "./ui/shapeIcons.ts";
 import { materialThumbnails } from "./viewport/materials.ts";
+import { SimPanel } from "./sim/panel.ts";
+import type { SimMode } from "./sim/panel.ts";
+import { meshBounds } from "./sim/voxel.ts";
+import { MyParts, libraryNode, placeableNode, thumbnail } from "./catalog/myparts.ts";
+import type { MyPart } from "./catalog/myparts.ts";
+import { contextMenu as menuAt } from "./ui/menu.ts";
 
 /** The shape catalog: drag an item onto a part to add it there, or click to drop it in the middle of the view. */
 interface CatalogItem { kind: ShapeKind; label: string; icon: string; hole: boolean; params?: Record<string, number> }
@@ -64,8 +70,14 @@ export class App {
     hint: HTMLElement; palette: HTMLElement; topRight: HTMLElement; loading: HTMLElement;
   };
 
+  myParts = new MyParts();
+
   constructor(private root: HTMLElement) {
     this.layout();
+    this.myParts.on(() => this.renderPalette());
+    this.store.onSaveError = (msg) => toast(msg, "error", 9000);
+    this.kernel.onRestart = () => { toast("The CAD kernel ran out of memory and restarted. Rebuilding your design…", "error", 5000); this.scheduleBuild(); };
+    void this.myParts.load();
     this.store.on((reason) => this.onChange(reason));
     this.kernel.onBusyChange = (busy) => this.els.kernelStatus.classList.toggle("busy", busy);
     this.kernel.init().then(
@@ -113,6 +125,7 @@ export class App {
         button("Open", "open", () => fileInput.click(), { cls: "ghost", title: "Open a project, or import STEP / STL / 3MF / OBJ (⌘O)" }),
         button("Save", "save", () => this.saveProject(), { cls: "ghost", title: "Save project file (⌘S)" }),
         button("Examples", "sparkle", () => this.examplesDialog(), { cls: "ghost", title: "Open an example design" }),
+        button("Simulate", "simulate", () => this.openSim("test"), { cls: "ghost", title: "Stress-test a part, or let it design its own shape (T)" }),
       ),
       h("div", { class: "tb-group" }, undo, redo),
       h("div", { class: "spacer" }),
@@ -236,6 +249,14 @@ export class App {
         });
       },
       onFeatureCommit: () => this.commitPreview(),
+      onSlideOutside: (id, ev, drop) => {
+        const over = !!document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".palette");
+        this.els.palette.classList.toggle("drop-here", over && !drop);
+        document.body.classList.toggle("saving-part", over && !drop);
+        if (drop && over) this.saveToMyParts(id);
+        return over;
+      },
+      onTransformCancel: () => this.store.cancelPreview(),
     });
     // Advanced modelling tools: the thin toolbar under the top bar
     this.adv = new AdvancedTools({ store: this.store, vp: this.vp, host, expand: (id) => { this.expanded.add(id); this.renderTree(); } });
@@ -262,9 +283,25 @@ export class App {
     this.els.kernelStatus.querySelector(".k-text")!.textContent = t;
   }
 
+  private paletteTab: "shapes" | "mine" = (() => { try { return localStorage.getItem("forge:tab") === "mine" ? "mine" : "shapes"; } catch { return "shapes"; } })();
+
+  private setPaletteTab(tab: "shapes" | "mine") {
+    this.paletteTab = tab;
+    try { localStorage.setItem("forge:tab", tab); } catch { /* ignore */ }
+    this.renderPalette();
+  }
+
   private renderPalette() {
     const p = this.els.palette;
     p.innerHTML = "";
+    this.catalogButtons.clear();
+    const tabs = h("div", { class: "cat-tabs", role: "tablist" },
+      h("button", { class: "cat-tab" + (this.paletteTab === "shapes" ? " active" : ""), role: "tab", "aria-selected": String(this.paletteTab === "shapes"), onclick: () => this.setPaletteTab("shapes") }, "Shapes"),
+      h("button", { class: "cat-tab" + (this.paletteTab === "mine" ? " active" : ""), role: "tab", "aria-selected": String(this.paletteTab === "mine"), title: "Your own parts: drag a part here from the view or the Design list to save it", onclick: () => this.setPaletteTab("mine") },
+        "My parts", this.myParts.items.length ? h("span", { class: "cat-count" }, String(this.myParts.items.length)) : null),
+    );
+    p.append(tabs);
+    if (this.paletteTab === "mine") { p.append(this.renderMyParts()); return; }
     const item = (it: CatalogItem | null) => {
       if (!it) return h("span");
       const b = h("button", { class: "cat-btn" + (it.hole ? " hole" : ""), title: `Drag onto a part, or click to add${it.hole ? " (cuts into the part)" : ""}` },
@@ -307,6 +344,8 @@ export class App {
 
   /** Click adds the item at the view centre; dragging it onto the viewport places it on whatever face is under the cursor. */
   private bindCatalogDrag(btn: HTMLButtonElement, item: CatalogItem) {
+    // Keyboard: Enter or Space adds the shape, like a click.
+    btn.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this.addShape(item); } });
     btn.addEventListener("pointerdown", (down) => {
       if (down.button !== 0) return;
       down.preventDefault();
@@ -354,6 +393,13 @@ export class App {
    */
   private bindEdgeDrag(btn: HTMLButtonElement, type: "fillet" | "chamfer") {
     const name = type === "fillet" ? "Fillet" : "Chamfer";
+    btn.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      const sel = this.store.selected[0];
+      if (sel && KINDS[sel.kind].edges && sel.kind !== "group") this.applyEdge(sel.id, type, "top");
+      else toast(`Select a shape first, or drag ${name} onto a face of a part.`);
+    });
     btn.addEventListener("pointerdown", (down) => {
       if (down.button !== 0) return;
       down.preventDefault();
@@ -672,6 +718,7 @@ export class App {
     document.title = `${doc.name} · Makin' Stuff`;
     this.renderTree();
     this.renderInspector();
+    if (this.sim?.isOpen) this.sim.docChanged();
   }
 
   private scheduleBuild() {
@@ -743,6 +790,12 @@ export class App {
         "div",
         {
           class: `tree-row${selected ? " selected" : ""}${!n.visible ? " hidden-node" : ""}${n.hole ? " is-hole" : ""}`,
+          draggable: "true",
+          ondragstart: (e: DragEvent) => {
+            e.dataTransfer?.setData("application/x-makin-part", n.id);
+            e.dataTransfer?.setData("text/plain", n.name);
+            if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy";
+          },
           style: { paddingLeft: `${8 + depth * 16}px` },
           onclick: (e: MouseEvent) => {
             if (e.shiftKey || e.metaKey || e.ctrlKey) this.store.toggleSelect(n.id);
@@ -823,7 +876,32 @@ export class App {
         button("Examples", "sparkle", () => this.examplesDialog(), { cls: "ghost small" }),
         button("How it works", "help", () => this.showHelp(), { cls: "ghost small" }),
       ),
+      d.nodes.length ? h("div", { class: "empty-actions" },
+        button("Check design", "check", () => this.checkDesign(), { cls: "ghost small", title: "Look for holes that cut nothing, floating or almost-touching parts, thin walls and lopsided copies" }),
+        button("Simulate", "simulate", () => this.openSim("test"), { cls: "ghost small" }),
+      ) : null,
     );
+  }
+
+  private checking = false;
+  /** Run the design checks (the same ones Design with AI uses on its own work) and show what they find. */
+  async checkDesign() {
+    if (this.checking) return;
+    if (!this.kernelReady) { toast("The CAD kernel is still starting, try again in a moment"); return; }
+    this.checking = true;
+    toast("Checking the design…", "info", 60000);
+    try {
+      const issues = (await this.kernel.audit(structuredClone(this.store.doc.nodes))).filter((t) => t.trim());
+      if (!issues.length) { toast("No problems found.", "success"); return; }
+      toast(`${issues.length} thing${issues.length === 1 ? "" : "s"} to look at`, "info", 1500);
+      const close: () => void = modal("Design check", h("div", { class: "check-list" },
+        h("p", { class: "muted small" }, "Things that often mean a part won't print or fit as intended. Some may be on purpose."),
+        h("ul", {}, issues.map((t) => h("li", {}, t)))), [button("Close", null, () => close(), { cls: "primary" })]);
+    } catch (e) {
+      toast(`The check stopped: ${(e as Error).message}`, "error");
+    } finally {
+      this.checking = false;
+    }
   }
 
   /** Entry point for Claude-driven design. Not connected yet: say so plainly rather than pretend. */
@@ -1041,7 +1119,8 @@ export class App {
       vp: this.vp,
       kernelIdle: () => !this.building && !this.buildTimer && !this.previewFrame && this.kernel.busy === 0,
       catalogButton: (kind, hole) => this.catalogButtons.get(`${kind}|${hole}`) ?? null,
-      ensureCatalogVisible: (kind, hole) => { if (!CATALOG_MAIN.some(([a, b]) => (a.kind === kind && a.hole === hole) || (b.kind === kind && b.hole === hole))) this.openMore(); },
+      ensureCatalogVisible: (kind, hole) => {
+        if (this.paletteTab !== "shapes") this.setPaletteTab("shapes"); if (!CATALOG_MAIN.some(([a, b]) => (a.kind === kind && a.hole === hole) || (b.kind === kind && b.hole === hole))) this.openMore(); },
       materialButton: (id) => this.root.querySelector<HTMLElement>(`.mat-item[data-material="${id}"]`),
       ensureMaterialsOpen: () => this.openMaterials(),
       applyMaterial: (ids, id) => this.applyMaterial(ids, id),
@@ -1049,13 +1128,16 @@ export class App {
       say,
       progress: (f) => { (bar.firstChild as HTMLElement).style.width = `${Math.round(f * 100)}%`; },
     }, finalDoc, ctl);
+    // However many steps the replay takes, one ⌘Z brings back the design from before it.
+    const batch = this.store.beginBatch();
     try {
       await director.run(intro);
     } catch (e) {
       console.error(e);
       this.store.loadDoc(finalDoc);
     } finally {
-      this.demo = null;
+      this.store.endBatch(batch);
+      if (this.demo === ctl) this.demo = null;
       document.body.classList.remove("replaying");
       controls.replaceChildren(button("Close", null, () => panel.classList.remove("show"), { cls: "ghost small" }));
       if (ctl.stopped) text.textContent = "Stopped. Everything built so far is yours to edit.";
@@ -1114,9 +1196,234 @@ export class App {
       { sep: true },
       ...(tops.length >= 2 ? [{ label: "Group", icon: "group", hint: "⌘G", action: () => this.group() }] : []),
       ...(tops.some((t) => t.kind === "group") ? [{ label: "Ungroup", icon: "ungroup", hint: "⇧⌘G", action: () => this.ungroup() }] : []),
+      ...(tops.length === 1 && tops[0].kind !== "plane" && tops[0].kind !== "curve" ? [
+        { label: "Stress test…", icon: "simulate", hint: "T", action: () => this.openSim("test") },
+        { label: "Generative design…", icon: "sparkle", action: () => this.openSim("design") },
+        { label: "Save to My parts", icon: "save", action: () => this.saveToMyParts(tops[0].id) },
+        { sep: true as const },
+      ] : []),
       { label: "Properties", icon: "panelRight", hint: "\\", action: () => this.setRightHidden(false) },
       { label: "Delete", icon: "trash", hint: "⌫", danger: true, action: () => this.deleteSelected() },
     ]);
+  }
+
+  // =================================================================== My parts (the user's own catalog)
+
+  /** Save a part or feature into My parts, with a thumbnail and its mesh for the drop preview. */
+  saveToMyParts(id: string) {
+    const doc = this.store.doc;
+    const n = findNode(doc.nodes, id);
+    if (!n) return;
+    const top = topLevelOf(doc.nodes, id)!;
+    const isTop = top.id === id;
+    // The shape in the node's own frame: the built solid for a part, the quick preview for a feature.
+    let geo: THREE.BufferGeometry | null = null;
+    if (isTop) {
+      const g = this.vp.entryGeometry(id);
+      if (g) geo = g.index ? g.toNonIndexed() : g.clone();
+    } else {
+      geo = previewGeometry(n);
+      if (geo?.index) geo = geo.toNonIndexed();
+      if (geo && n.mirror) geo.scale(-1, 1, 1); // the built solid is mirrored; the quick preview isn't
+    }
+    if (isTop && !geo) { toast("Wait for the part to finish building, then save it."); return; }
+    // The stored mesh already includes any mirror, so only the rotation is applied on top of it.
+    const rot = localMatrix({ position: [0, 0, 0], rotation: n.rotation });
+    let anchor: Vec3 = [0, 0, 0], anchorRotated: Vec3 = [0, 0, 0];
+    let mesh: Float32Array | undefined;
+    let thumb = "";
+    if (geo) {
+      geo.computeBoundingBox();
+      const b = geo.boundingBox!;
+      anchor = [round3((b.min.x + b.max.x) / 2), round3((b.min.y + b.max.y) / 2), round3(b.min.z)];
+      const rb = b.clone().applyMatrix4(rot);
+      anchorRotated = [round3((rb.min.x + rb.max.x) / 2), round3((rb.min.y + rb.max.y) / 2), round3(rb.min.z)];
+      const pos = geo.getAttribute("position").array as Float32Array;
+      if (pos.length <= 3_000_000) mesh = Float32Array.from(pos);
+      thumb = thumbnail(geo, isTop ? n.color : top.color, rot, n.hole);
+      geo.dispose();
+    }
+    const name = n.name;
+    const part: MyPart = { id: newId(), name, node: libraryNode(n, name), anchor, anchorRotated, mesh, thumb, created: Date.now() };
+    this.paletteTab = "mine";
+    try { localStorage.setItem("forge:tab", "mine"); } catch { /* ignore */ }
+    const temp = () => toast(`Saved “${name}” for now, but this browser won't keep it after you close the tab. Use the back-up button in My parts.`, "error", 7000);
+    this.myParts.add(part).then(
+      () => (this.myParts.persistent ? toast(`Saved “${name}” to My parts. Drag it into any design.`, "success") : temp()),
+      temp,
+    );
+  }
+
+  /** Where a library part goes for a drop: onto a face (its bottom on the face), or on the ground as it was. */
+  private myPartWorld(p: MyPart, node: SceneNode, pl: NonNullable<ReturnType<Viewport["dropMove"]>>): THREE.Matrix4 {
+    const at = new THREE.Vector3().setFromMatrixPosition(pl.world);
+    if (pl.targetId) return pl.world.clone().multiply(new THREE.Matrix4().makeTranslation(-p.anchor[0], -p.anchor[1], -p.anchor[2]));
+    const rot = localMatrix({ position: [0, 0, 0], rotation: node.rotation });
+    return new THREE.Matrix4().makeTranslation(at.x - p.anchorRotated[0], at.y - p.anchorRotated[1], at.z - p.anchorRotated[2]).multiply(rot);
+  }
+
+  private renderMyParts(): HTMLElement {
+    const items = this.myParts.items;
+    const fileIn = h("input", { type: "file", accept: ".json,application/json", style: { display: "none" } });
+    fileIn.addEventListener("change", async () => {
+      const f = fileIn.files?.[0];
+      fileIn.value = "";
+      if (!f) return;
+      try { const n = await this.myParts.importJson(await f.text()); toast(`Added ${n} part${n === 1 ? "" : "s"} to My parts`, "success"); }
+      catch (e) { toast((e as Error).message, "error"); }
+    });
+    const grid = h("div", { class: "cat-grid my-grid" }, items.map((p) => {
+      const more = h("span", { class: "my-more", role: "button", tabindex: "0", title: "Rename or delete", "aria-label": `Options for ${p.name}` }, "⋯");
+      const b = h("button", { class: "cat-btn my-part", title: `${p.name}: drag onto a part or the ground, or click to add` },
+        p.thumb ? h("img", { class: "my-thumb", src: p.thumb, alt: "", draggable: false }) : h("span", { class: "cat-icon", html: shapeIcon(p.node.kind === "group" ? "box" : p.node.kind) }),
+        h("span", { class: "cat-label" }, p.name), more);
+      const openMenu = (x: number, y: number) => menuAt(x, y, [
+        { label: "Rename…", icon: "pen", action: () => this.renameMyPart(p) },
+        { label: "Delete", icon: "trash", danger: true, action: async () => { if (await confirmDialog("Delete from My parts?", `“${p.name}” will be removed from My parts. Designs that use it keep their copy.`, "Delete", true)) void this.myParts.remove(p.id); } },
+      ]);
+      more.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); });
+      more.addEventListener("click", (e) => { e.stopPropagation(); const r = more.getBoundingClientRect(); openMenu(r.left, r.bottom + 4); });
+      more.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); const r = more.getBoundingClientRect(); openMenu(r.left, r.bottom + 4); } });
+      b.addEventListener("contextmenu", (e) => { e.preventDefault(); openMenu(e.clientX, e.clientY); });
+      this.bindMyPartDrag(b, p);
+      return b;
+    }));
+    const wrap = h("div", { class: "my-parts" },
+      items.length ? grid : null,
+      h("div", { class: "my-drop" + (items.length ? "" : " empty") },
+        icon("bookmark"),
+        h("span", {}, items.length ? "Drag a part here to save it" : "Drag a part here from the view or the Design list to save it. Then drag it into any design, like the shapes.")),
+      h("div", { class: "my-foot" },
+        button("Save selected", "plus", () => { const id = this.store.selection[0]; if (id) this.saveToMyParts(id); else toast("Select a part or feature first."); }, { cls: "ghost tiny", title: "Save the selected part or feature" }),
+        h("span", { class: "spacer" }),
+        button(null, "export", () => download(new Blob([this.myParts.exportJson()], { type: "application/json" }), "my-parts.makin-parts.json"), { cls: "ghost tiny", title: "Back up My parts to a file (to share or move to another computer)", disabled: !items.length }),
+        button(null, "import", () => fileIn.click(), { cls: "ghost tiny", title: "Add parts from a My parts file" }),
+        fileIn),
+      this.myParts.persistent ? null : h("p", { class: "my-warn" }, "This browser isn't keeping saved parts. Use the back-up button to keep them."),
+      this.renderMaterials(),
+    );
+    return wrap;
+  }
+
+  private renameMyPart(p: MyPart) {
+    const input = h("input", { class: "modal-input", value: p.name, spellcheck: false, "aria-label": "Name" });
+    const done = () => { const v = input.value.trim(); if (v) void this.myParts.rename(p.id, v.slice(0, 80)); close(); };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") done(); });
+    const close = modal("Rename part", input, [button("Cancel", null, () => close(), { cls: "ghost" }), button("Rename", null, done, { cls: "primary" })]);
+    setTimeout(() => { input.focus(); input.select(); }, 30);
+  }
+
+  /** Library parts drag like catalog shapes: onto a part to add to it, onto the ground as a new part. Click adds it in view. */
+  private bindMyPartDrag(btn: HTMLButtonElement, p: MyPart) {
+    const ghostGeo = (() => {
+      let g: THREE.BufferGeometry | null = null;
+      return () => {
+        if (!g && p.mesh) { g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(p.mesh, 3)); g.computeVertexNormals(); }
+        return g;
+      };
+    })();
+    const addInView = () => {
+      const node = placeableNode(p, uniqueName(this.store.doc.nodes, p.name));
+      const at = this.vp.dropPoint();
+      node.position = [round3(at[0] - p.anchorRotated[0]), round3(at[1] - p.anchorRotated[1]), round3(at[2] - p.anchorRotated[2])];
+      this.store.commit((d) => d.nodes.push(node));
+      this.store.select([node.id]);
+    };
+    btn.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); addInView(); } });
+    btn.addEventListener("pointerdown", (down) => {
+      if (down.button !== 0) return;
+      down.preventDefault();
+      const node = placeableNode(p, uniqueName(this.store.doc.nodes, p.name));
+      let dragging = false;
+      let placement: ReturnType<Viewport["dropMove"]> = null;
+      const chip = h("div", { class: "drag-chip" + (node.hole ? " hole" : "") }, h("span", {}, p.name));
+      const canvas = this.vp.renderer.domElement;
+      const overCanvas = (ev: PointerEvent) => document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".viewport-host") === canvas.parentElement;
+      const ghost = (pl: NonNullable<ReturnType<Viewport["dropMove"]>>) => {
+        const g = ghostGeo();
+        return g ? { geometry: g, world: this.myPartWorld(p, node, pl) } : null;
+      };
+      const move = (ev: PointerEvent) => {
+        if (!dragging) {
+          if (Math.hypot(ev.clientX - down.clientX, ev.clientY - down.clientY) < 5) return;
+          dragging = true;
+          document.body.append(chip);
+          document.body.classList.add("catalog-dragging");
+          this.vp.beginDrop();
+        }
+        chip.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 12}px)`;
+        if (overCanvas(ev)) {
+          placement = this.vp.dropMove(ev, node, ghost);
+          chip.classList.toggle("on-part", !!placement?.targetId);
+        } else {
+          placement = null;
+          this.vp.endDrop();
+          this.vp.beginDrop();
+        }
+      };
+      const end = (ev: PointerEvent, cancelled: boolean) => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", cancel);
+        chip.remove();
+        document.body.classList.remove("catalog-dragging");
+        if (!dragging) { if (!cancelled) addInView(); return; }
+        this.vp.endDrop();
+        if (cancelled || !placement || !overCanvas(ev)) return;
+        this.dropFeature(node, { ...placement, world: this.myPartWorld(p, node, placement) });
+      };
+      const up = (ev: PointerEvent) => end(ev, false);
+      const cancel = (ev: PointerEvent) => end(ev, true);
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", cancel);
+    });
+  }
+
+  private sim: SimPanel | null = null;
+
+  /** Open the simulation panel (stress test or generative design) for the selected part. */
+  openSim(mode: SimMode) {
+    if (this.sim?.isOpen) { this.sim.setMode(mode); return; }
+    this.pattern?.close();
+    this.sim = new SimPanel({
+      vp: this.vp,
+      host: this.vp.renderer.domElement.parentElement!,
+      selectedPart: () => {
+        const id = this.store.selection[0];
+        const top = id ? topLevelOf(this.store.doc.nodes, id) : undefined;
+        return top && this.vp.isSolidPart(top.id) ? { id: top.id, name: top.name, material: top.material } : null;
+      },
+      partInfo: (id) => {
+        const n = this.store.doc.nodes.find((x) => x.id === id);
+        return n ? { name: n.name, material: n.material } : null;
+      },
+      partKey: (id) => {
+        const n = this.store.doc.nodes.find((x) => x.id === id);
+        return n ? geometryKey(n) + JSON.stringify([n.position, n.rotation, n.visible]) : "";
+      },
+      addGenerated: (name, tris, fromId, hideOriginal) => {
+        const b = meshBounds(tris);
+        const base: Vec3 = [round3((b.min[0] + b.max[0]) / 2), round3((b.min[1] + b.max[1]) / 2), round3(b.min[2])];
+        const local = new Float32Array(tris.length);
+        for (let i = 0; i < tris.length; i += 3) {
+          local[i] = tris[i] - base[0]; local[i + 1] = tris[i + 1] - base[1]; local[i + 2] = tris[i + 2] - base[2];
+        }
+        const from = this.store.doc.nodes.find((n) => n.id === fromId);
+        const node = makeNode("mesh", {
+          name: uniqueName(this.store.doc.nodes, name),
+          data: encodeMesh(local),
+          color: from?.color ?? DEFAULT_GREY,
+          material: from?.material ?? "aluminium",
+          position: base,
+        });
+        this.store.commit((d) => {
+          d.nodes.push(node);
+          if (hideOriginal) { const f = d.nodes.find((n) => n.id === fromId); if (f) f.visible = false; }
+        });
+        this.store.select([node.id]);
+      },
+    }, mode);
   }
 
   private pattern: PatternPanel | null = null;
@@ -1175,6 +1482,8 @@ export class App {
           h("li", {}, h("b", {}, "Push and pull"), " the white handles to resize. Click a part, then click again to pick a feature inside it."),
           h("li", {}, h("b", {}, "Move"), " by dragging the selected part or feature, or press the ", h("b", {}, "Move"), " button above it for arrows."),
           h("li", {}, h("b", {}, "Round edges"), " with fillets or chamfers on any shape or part."),
+          h("li", {}, h("b", {}, "Save your own parts"), " by dragging them onto the shapes panel. They appear under ", h("b", {}, "My parts"), ", ready to drag into any design."),
+          h("li", {}, h("b", {}, "Simulate"), " a part: click the faces it's held by and loaded on, then run a stress test, or let generative design find a lighter shape."),
           h("li", {}, h("b", {}, "Export"), " STEP for other CAD programs, or STL / 3MF for your slicer."),
         ),
       ),
@@ -1201,7 +1510,7 @@ export class App {
     const rows: [string, string][] = [
       ["W / E", "Move / rotate arrows"], ["S", "Sketch"], ["H", "Toggle hole"], ["⌘G / ⇧⌘G", "Group / ungroup"],
       ["⌘D", "Duplicate"], ["⌫", "Delete"], ["Arrows", "Nudge (⇧ ×10)"], ["PgUp / PgDn", "Nudge up / down"],
-      ["F", "Zoom to fit"], ["0 1 3 7", "Iso / front / right / top"], ["⌘E", "Export"], ["?", "This help"],
+      ["F", "Zoom to fit"], ["0 1 3 7", "Iso / front / right / top"], ["T", "Simulate"], ["⌘E", "Export"], ["?", "This help"],
     ];
     return h("div", { class: "kv" }, rows.flatMap(([k, v]) => [h("span", { class: "kbd" }, k), h("span", {}, v)]));
   }
@@ -1479,6 +1788,12 @@ export class App {
   private openMaterials: () => void = () => {};
 
   private bindMaterialDrag(btn: HTMLButtonElement, id: MaterialId, thumbOf: () => string) {
+    btn.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      const ids = this.store.selectedTop.map((n) => n.id);
+      if (ids.length) this.applyMaterial(ids, id); else toast("Select a part first, or drag the material onto one.");
+    });
     btn.addEventListener("pointerdown", (down) => {
       if (down.button !== 0) return;
       down.preventDefault();
@@ -1627,7 +1942,15 @@ export class App {
           n.linkId = id;
           c.linkId = id;
         } else {
+          // A plain copy is independent all the way down: its features get their own link ids too,
+          // so editing a hole in the copy never changes the original.
           c.linkId = undefined;
+          const fresh = new Map<string, string>();
+          const relink = (x: SceneNode) => {
+            if (x.linkId) { if (!fresh.has(x.linkId)) fresh.set(x.linkId, newId()); x.linkId = fresh.get(x.linkId); }
+            x.children?.forEach(relink);
+          };
+          c.children?.forEach(relink);
         }
         where.list.splice(where.index + 1, 0, c);
         made.push(c.id);
@@ -1834,8 +2157,8 @@ export class App {
       const ext = f.name.split(".").pop()!.toLowerCase();
       try {
         if (ext === "json") {
-          const doc = JSON.parse(await f.text()) as Doc;
-          if (!doc || !Array.isArray(doc.nodes)) throw new Error("Not a Makin' Stuff project file");
+          const doc = sanitizeDoc(JSON.parse(await f.text()));
+          if (!doc) throw new Error("Not a Makin' Stuff project file");
           this.store.loadDoc(doc);
           setTimeout(() => this.vp.focus(), 800);
           toast(`Opened ${doc.name}`, "success");
@@ -2005,7 +2328,8 @@ export class App {
       else if (mod && k === "a") { e.preventDefault(); this.store.select(this.store.doc.nodes.map((n) => n.id)); }
       else if (mod) return;
       else if (k === "delete" || k === "backspace") { e.preventDefault(); this.deleteSelected(); }
-      else if (k === "escape") this.store.select([]);
+      else if (k === "escape") { if (this.sim?.isOpen) this.sim.close(); else this.store.select([]); }
+      else if (k === "t") this.openSim("test");
       else if (k === "w" || k === "m") this.vp.toggleGizmo("translate");
       else if (k === "e" || k === "r") this.vp.toggleGizmo("rotate");
       else if (e.key === "?") this.showHelp();
@@ -2030,8 +2354,23 @@ export class App {
   private bindDrop() {
     let depth = 0;
     const host = this.root;
-    window.addEventListener("dragenter", (e) => { e.preventDefault(); depth++; host.classList.add("dragging"); });
-    window.addEventListener("dragleave", () => { depth = Math.max(0, depth - 1); if (!depth) host.classList.remove("dragging"); });
+    const isFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+    window.addEventListener("dragenter", (e) => { e.preventDefault(); if (!isFiles(e)) return; depth++; host.classList.add("dragging"); });
+    window.addEventListener("dragleave", (e) => { if (!isFiles(e)) return; depth = Math.max(0, depth - 1); if (!depth) host.classList.remove("dragging"); });
+    // Design-list rows dragged onto the shapes panel are saved to My parts.
+    const pal = this.els.palette;
+    const isPart = (e: DragEvent) => !!e.dataTransfer?.types.includes("application/x-makin-part");
+    pal.addEventListener("dragover", (e) => { if (!isPart(e)) return; e.preventDefault(); e.dataTransfer!.dropEffect = "copy"; this.els.palette.classList.add("drop-here"); });
+    pal.addEventListener("dragleave", (e) => { if (!pal.contains(e.relatedTarget as Node)) this.els.palette.classList.remove("drop-here"); });
+    pal.addEventListener("drop", (e) => {
+      if (!isPart(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.els.palette.classList.remove("drop-here");
+      const id = e.dataTransfer!.getData("application/x-makin-part");
+      if (id) this.saveToMyParts(id);
+    });
+    window.addEventListener("dragend", () => this.els.palette.classList.remove("drop-here"));
     window.addEventListener("dragover", (e) => e.preventDefault());
     window.addEventListener("drop", (e) => {
       e.preventDefault();

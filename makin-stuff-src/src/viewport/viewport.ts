@@ -60,6 +60,9 @@ export interface ViewportEvents {
   onHover: (info: string) => void;
   onFeaturePreview: (id: string, params: Record<string, number>, position: Vec3) => void;
   onFeatureCommit: () => void;
+  /** While a part is dragged out of the view: true if it's over somewhere that takes it (the catalog). On drop the move is cancelled. */
+  onSlideOutside?: (id: string, ev: PointerEvent, drop: boolean) => boolean;
+  onTransformCancel?: () => void;
 }
 
 export type GizmoMode = "translate" | "rotate";
@@ -335,6 +338,17 @@ export class Viewport {
     loop();
   }
 
+  /** Parts hidden while simulation results are drawn in their place. */
+  private simHidden = new Set<string>();
+  setSimHidden(ids: string[]) {
+    this.simHidden = new Set(ids);
+    if (this.doc) for (const n of this.doc.nodes) {
+      const e = this.entries.get(n.id);
+      if (e) e.root.visible = n.visible && !this.simHidden.has(n.id);
+    }
+    this.invalidate();
+  }
+
   invalidate() {
     this.needsRender = true;
   }
@@ -447,7 +461,7 @@ export class Viewport {
         this.entries.set(n.id, e);
       }
       const selected = selection.includes(n.id) || this.dropTarget === n.id;
-      e.root.visible = n.visible;
+      e.root.visible = n.visible && !this.simHidden.has(n.id);
       e.root.position.set(...n.position);
       e.root.rotation.set(n.rotation[0] * DEG, n.rotation[1] * DEG, n.rotation[2] * DEG, "XYZ");
       const isHole = n.hole;
@@ -627,7 +641,7 @@ export class Viewport {
   /** World-space triangle soup for an object (used for mesh export of imported meshes). */
   worldTriangles(id: string): Float32Array | null {
     const e = this.entries.get(id);
-    if (!e) return null;
+    if (!e || !e.mesh.geometry.getAttribute("position")) return null;
     const g = e.mesh.geometry.index ? e.mesh.geometry.toNonIndexed() : e.mesh.geometry.clone();
     e.root.updateMatrixWorld(true);
     g.applyMatrix4(e.root.matrixWorld);
@@ -885,6 +899,7 @@ export class Viewport {
       this.beginSnap(this.entries.has(sl.id) ? [sl.id] : []);
       this.renderer.domElement.style.cursor = "grabbing";
     }
+    if (this.events.onSlideOutside?.(sl.id, ev, false)) return; // over the catalog: leave the part where it is
     this.raycaster.setFromCamera(this.ndc(ev), this.camera);
     const p = new THREE.Vector3();
     if (!this.raycaster.ray.intersectPlane(sl.plane, p)) return;
@@ -914,6 +929,7 @@ export class Viewport {
     this.renderer.domElement.style.cursor = "";
     if (sl.moved) {
       this.endSnap();
+      if (this.events.onSlideOutside?.(sl.id, ev, true)) { this.events.onTransformCancel?.(); return; }
       this.events.onTransformCommit();
       return;
     }
@@ -1132,7 +1148,7 @@ export class Viewport {
   }
 
   /** Work out where `node` would land under the cursor, and show a ghost there. */
-  dropMove(ev: PointerEvent, node: SceneNode): DropPlacement | null {
+  dropMove(ev: PointerEvent, node: SceneNode, ghost?: (p: DropPlacement) => { geometry: THREE.BufferGeometry; world: THREE.Matrix4 } | null): DropPlacement | null {
     const solidIds = new Set(this.doc?.nodes.filter((n) => !n.hole && n.kind !== "mesh").map((n) => n.id));
     const hit = this.hitTest(ev, (id) => solidIds.has(id));
     let placement: DropPlacement | null = null;
@@ -1175,7 +1191,9 @@ export class Viewport {
       this.dropTarget = placement?.targetId ?? null;
       if (this.doc) this.sync(this.doc, this.selection);
     }
-    this.features.showDropGhost(placement ? { ...node, params: { ...node.params, ...placement.params } } : null, placement?.world);
+    const custom = placement && ghost ? ghost(placement) : null;
+    if (custom) this.features.showDropGhost(node, custom.world, custom.geometry);
+    else this.features.showDropGhost(placement ? { ...node, params: { ...node.params, ...placement.params } } : null, placement?.world);
     return placement;
   }
 

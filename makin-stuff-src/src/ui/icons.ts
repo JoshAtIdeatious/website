@@ -66,6 +66,8 @@ export const icons: Record<string, string> = {
   link: svg(`<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>`),
   unlink: svg(`<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/><path d="M4 4l16 16" stroke-width="2"/>`),
   mirror: svg(`<path d="M12 3v18" stroke-dasharray="2 2.2"/><path d="M9 7 4 17h5zM15 7l5 10h-5z"/>`),
+  simulate: svg(`<path d="M3 16.5h18"/><path d="M5 16.5V9l7-3 7 3v7.5"/><path d="M12 6v4"/><path d="m9.5 8 2.5 2.5L14.5 8"/><path d="M4 20h3M10.5 20h3M17 20h3"/>`),
+  bookmark: svg(`<path d="M6.5 3.5h11a1 1 0 0 1 1 1V21l-6.5-4.5L5.5 21V4.5a1 1 0 0 1 1-1z"/>`),
   pattern: svg(`<circle cx="12" cy="12" r="7.5" stroke-dasharray="1.5 3"/><circle cx="12" cy="4.5" r="1.8" fill="currentColor"/><circle cx="19.5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="19.5" r="1.8" fill="currentColor"/><circle cx="4.5" cy="12" r="1.8" fill="currentColor"/>`),
   circular: svg(`<circle cx="12" cy="12" r="7" stroke-dasharray="1.5 3"/><circle cx="12" cy="5" r="1.7" fill="currentColor"/><circle cx="18.1" cy="15.5" r="1.7" fill="currentColor"/><circle cx="5.9" cy="15.5" r="1.7" fill="currentColor"/>`),
   linear: svg(`<circle cx="4.5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19.5" cy="12" r="2" fill="currentColor"/><path d="M4.5 17h15M16.5 15l3 2-3 2"/>`),

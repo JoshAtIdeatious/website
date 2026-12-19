@@ -1,5 +1,5 @@
 import type { Doc, SceneNode } from "./model.ts";
-import { cloneDoc, findNode } from "./model.ts";
+import { cloneDoc, findNode, sanitizeDoc } from "./model.ts";
 import { syncLinks } from "./links.ts";
 
 type Listener = (reason: ChangeReason) => void;
@@ -17,11 +17,18 @@ export class Store {
   private listeners = new Set<Listener>();
   private previewBase: Doc | null = null;
   private saveTimer = 0;
+  private batch: { base: Doc[]; before: Doc; token: object } | null = null;
+  private saveFailed = false;
+  /** Called once when autosave stops working (storage full), so the user can be told. */
+  onSaveError: (msg: string) => void = () => {};
   dirty = false;
   /** True when there was no saved design: a brand-new user. */
   firstRun = false;
 
   constructor() {
+    // Save straight away when the tab is closed or hidden, rather than losing the last few edits.
+    addEventListener("pagehide", () => { if (this.dirty) this.autosave(); });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && this.dirty) this.autosave(); });
     const saved = loadAutosave();
     this.firstRun = !saved;
     this.doc = saved ?? { version: 1, name: "Untitled design", nodes: [] };
@@ -62,7 +69,7 @@ export class Store {
     mutator(this.doc);
     syncLinks(this.doc, snap);
     this.undoStack.push(before);
-    if (this.undoStack.length > 200) this.undoStack.shift();
+    if (this.undoStack.length > 200 && !this.batch) this.undoStack.shift();
     this.redoStack = [];
     this.afterChange();
   }
@@ -89,7 +96,24 @@ export class Store {
   get canUndo() { return this.undoStack.length > 0; }
   get canRedo() { return this.redoStack.length > 0; }
 
+  /** Start a run of many commits (a build replay) that should undo as one step. */
+  beginBatch(): object {
+    const token = {};
+    this.batch = { base: this.undoStack.slice(), before: cloneDoc(this.doc), token };
+    return token;
+  }
+
+  /** Collapse everything since beginBatch() into a single undo step back to the design before it. */
+  endBatch(token: object) {
+    if (!this.batch || this.batch.token !== token) return; // a newer batch took over
+    this.undoStack = [...this.batch.base, this.batch.before].slice(-200);
+    this.redoStack = [];
+    this.batch = null;
+    this.emit("doc");
+  }
+
   undo() {
+    this.cancelPreview();
     const prev = this.undoStack.pop();
     if (!prev) return;
     this.redoStack.push(this.doc);
@@ -98,6 +122,7 @@ export class Store {
   }
 
   redo() {
+    this.cancelPreview();
     const next = this.redoStack.pop();
     if (!next) return;
     this.undoStack.push(this.doc);
@@ -132,10 +157,16 @@ export class Store {
   }
 
   autosave() {
+    clearTimeout(this.saveTimer);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.doc));
+      this.saveFailed = false;
     } catch {
-      // Storage full (large imports) or unavailable: the project file is the source of truth.
+      // Storage full (large imports) or unavailable: tell the user once, so they save a project file instead.
+      if (!this.saveFailed) {
+        this.saveFailed = true;
+        this.onSaveError("This design is too big for the browser to keep automatically. Save it as a project file (⌘S) so nothing is lost.");
+      }
     }
   }
 }
@@ -144,8 +175,7 @@ function loadAutosave(): Doc | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const d = JSON.parse(raw) as Doc;
-    return d && Array.isArray(d.nodes) ? d : null;
+    return sanitizeDoc(JSON.parse(raw));
   } catch {
     return null;
   }

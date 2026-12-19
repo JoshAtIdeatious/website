@@ -54,14 +54,55 @@ export function button(label: string | null, iconName: string | null, onClick: (
   );
 }
 
-/** Evaluates simple arithmetic typed into number fields, e.g. "40/2 + 3". */
+/**
+ * Evaluates simple arithmetic typed into number fields, e.g. "40/2 + 3" or "-(10 - 4) * 1.5".
+ * A tiny parser rather than Function(): the page's security policy forbids eval, which used to make
+ * every typed value bounce back to the old one.
+ */
 export function evalNumber(text: string): number | null {
-  const t = text.trim().replace(/,/g, ".");
-  if (!t) return null;
-  if (!/^[\d\s+\-*/().]+$/.test(t)) return null;
+  const t = text.trim().replace(/,/g, ".").replace(/\s+/g, "");
+  if (!t || !/^[\d+\-*/().]+$/.test(t)) return null;
+  let i = 0;
+  const peek = () => t[i];
+  const num = (): number => {
+    if (peek() === "(") {
+      i++;
+      const v = expr();
+      if (peek() !== ")") throw new Error("missing )");
+      i++;
+      return v;
+    }
+    if (peek() === "-") { i++; return -num(); }
+    if (peek() === "+") { i++; return num(); }
+    const m = /^\d*\.?\d+(?:\.\d*)?|^\d+\./.exec(t.slice(i));
+    if (!m) throw new Error("number expected");
+    i += m[0].length;
+    const v = Number(m[0]);
+    if (Number.isNaN(v)) throw new Error("bad number");
+    return v;
+  };
+  const term = (): number => {
+    let v = num();
+    while (peek() === "*" || peek() === "/") {
+      const op = t[i++];
+      const r = num();
+      v = op === "*" ? v * r : v / r;
+    }
+    return v;
+  };
+  const expr = (): number => {
+    let v = term();
+    while (peek() === "+" || peek() === "-") {
+      const op = t[i++];
+      const r = term();
+      v = op === "+" ? v + r : v - r;
+    }
+    return v;
+  };
   try {
-    const v = Function(`"use strict"; return (${t});`)();
-    return typeof v === "number" && Number.isFinite(v) ? v : null;
+    const v = expr();
+    if (i !== t.length) return null;
+    return Number.isFinite(v) ? v : null;
   } catch {
     return null;
   }
@@ -162,7 +203,7 @@ let toastTimer = 0;
 export function toast(message: string, kind: "info" | "error" | "success" = "info", ms = 3200) {
   let el = document.querySelector<HTMLDivElement>(".toast");
   if (!el) {
-    el = h("div", { class: "toast" });
+    el = h("div", { class: "toast", role: "status", "aria-live": "polite" });
     document.body.appendChild(el);
   }
   el.className = `toast show ${kind}`;
@@ -172,7 +213,8 @@ export function toast(message: string, kind: "info" | "error" | "success" = "inf
 }
 
 export function modal(title: string, body: HTMLElement, actions: HTMLElement[], onClose?: () => void) {
-  const close = () => { back.remove(); document.removeEventListener("keydown", onKey, true); onClose?.(); };
+  const before = document.activeElement as HTMLElement | null;
+  const close = () => { back.remove(); document.removeEventListener("keydown", onKey, true); before?.focus?.(); onClose?.(); };
   const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
   document.addEventListener("keydown", onKey, true);
   const back = h(
@@ -180,7 +222,7 @@ export function modal(title: string, body: HTMLElement, actions: HTMLElement[], 
     { class: "modal-back", onpointerdown: (e: PointerEvent) => { if (e.target === back) close(); } },
     h(
       "div",
-      { class: "modal", role: "dialog", "aria-label": title },
+      { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": title },
       h("div", { class: "modal-head" }, h("h2", {}, title), button(null, "x", close, { title: "Close", cls: "ghost" })),
       h("div", { class: "modal-body" }, body),
       actions.length ? h("div", { class: "modal-foot" }, actions) : null,

@@ -704,10 +704,20 @@ export class FeatureTool {
   }
 
   /** Ghost shown while dragging a new shape in from the catalog. */
-  showDropGhost(node: SceneNode | null, world?: THREE.Matrix4) {
+  private dropGhostSource: THREE.BufferGeometry | null = null;
+  showDropGhost(node: SceneNode | null, world?: THREE.Matrix4, geometry?: THREE.BufferGeometry) {
+    // A saved part's mesh can be big: build its ghost once per drag and only move it after that.
+    if (geometry && world && node && geometry === this.dropGhostSource && this.dropGhost.children.length) {
+      const o = this.dropGhost.children[0] as THREE.Object3D;
+      o.matrix.copy(world);
+      o.matrixWorldNeedsUpdate = true;
+      this.ctx.invalidate();
+      return;
+    }
+    this.dropGhostSource = geometry && node && world ? geometry : null;
     clear(this.dropGhost);
     if (node && world) {
-      const g = previewGeometry(node);
+      const g = geometry ? geometry.clone() : previewGeometry(node);
       if (g) this.dropGhost.add(ghostMesh(g, world, node.hole, 1, true));
     }
     this.ctx.invalidate();

@@ -70,7 +70,7 @@ export class AiPanel {
 
   private renderSetup() {
     const input = h("input", { type: "password", class: "ai-key-input", placeholder: "sk-ant-…", autocomplete: "off", spellcheck: false, "aria-label": "Claude API key" }) as HTMLInputElement;
-    const remember = h("input", { type: "checkbox", checked: true }) as HTMLInputElement;
+    const remember = h("input", { type: "checkbox", checked: false }) as HTMLInputElement;
     const status = h("div", { class: "ai-key-status" });
     const ws = h("input", { type: "text", class: "ai-key-input", placeholder: "wrkspc_…", autocomplete: "off", spellcheck: false, "aria-label": "Workspace ID" }) as HTMLInputElement;
     const wsField = h("label", { class: "ai-field", hidden: true },
@@ -118,7 +118,7 @@ export class AiPanel {
       h("ul", { class: "ai-secure" },
         h("li", {}, icon("lock"), h("span", {}, "Your key stays in this browser only. It's never saved in your designs or sent to this website.")),
         h("li", {}, icon("lock"), h("span", {}, "It's sent only to Anthropic (api.anthropic.com), over an encrypted connection, when Claude is working.")),
-        h("li", {}, icon("lock"), h("span", {}, "Untick “Remember” to forget it when you close the tab, or remove it any time from the key menu.")),
+        h("li", {}, icon("lock"), h("span", {}, "It’s forgotten when you close the tab unless you tick “Remember”. Remove it any time from the key menu.")),
         h("li", {}, icon("info"), h("span", {}, "Tip: set a monthly spend limit for the key in the Anthropic Console.")),
       ),
     );
