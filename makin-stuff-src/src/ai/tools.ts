@@ -15,6 +15,14 @@ export interface ToolHost {
   /** Geometry checks on the design (see kernel/audit.ts). */
   audit(): Promise<string[]>;
   focus(ids?: string[]): void;
+  /** Run a stress test on a part and show it in the Simulate panel (not available outside the app). */
+  stressTest?(spec: StressSpec): Promise<{ ok: boolean; text: string }>;
+}
+
+export interface StressFace { side?: string; near?: [number, number, number] }
+export interface StressSpec {
+  partId: string; material?: string; strength?: number; aimFor?: number; detail?: "draft" | "normal" | "fine";
+  held: StressFace[]; loads: (StressFace & { newtons: number; direction?: string })[];
 }
 
 const SHAPES: ShapeKind[] = ["box", "cylinder", "tube", "sphere", "cone", "torus", "prism", "wedge", "slot", "profile", "loft", "pipe"];
@@ -77,6 +85,11 @@ HOLES AND GROUPS
 
 MATERIALS: ${MATS.join(", ")} (cast = the default textured grey). Woods, stones, leathers, fabrics and rusted steel are photo-scanned and look real in their natural colour, so leave "color" out for them. Colour is a hex string like "#d0102a" (mainly for plastics, paint and dyed fabrics).
 
+STRESS TESTS
+- When the user asks whether a part is strong enough, or asks you to test or simulate it, build it, get check_design clean, then call run_stress_test. Name the faces it is held by and loaded on by side ("bottom", "top", "left", "right", "front", "back") or by a point on the face ("near"). Convert weights to newtons (kg × 9.8).
+- Use realistic loads for what the part does, and say what you assumed. If the safety factor is below what is needed, strengthen the part (thicker sections, ribs, fillets at inside corners, a stronger material) and test again; at most three rounds.
+- Report the result plainly: the safety factor, what was held and loaded, the force, and every warning the test returned. Never call a part "safe": it is an estimate for those forces only, and anything safety-critical needs an engineer.
+
 WORKING STYLE
 - Use get_design to see what's already there (ids, sizes, positions). Edit existing parts with update_part rather than rebuilding them, unless the user wants a fresh start.
 - The user is watching, so start building quickly: at most one short sentence of plan, then tool calls. Build part by part in small steps: one add_shapes call per logical part or feature group, with no more than about 8 shapes each.
@@ -97,6 +110,35 @@ const shapeProps = {
   path: { type: "array", description: "pipe only: points the centre line passes through", items: vec3 },
   material: { type: "string", enum: MATS },
   color: { type: "string" },
+};
+
+const stressFace = {
+  side: { type: "string", enum: ["top", "bottom", "left", "right", "front", "back"], description: "The flat outer face on that side of the part (left/right = −X/+X, front/back = −Y/+Y, bottom/top = −Z/+Z)" },
+  near: { ...vec3, description: "Instead of side: a point [x, y, z] in mm on the face you mean (e.g. the centre of a hole's wall)" },
+};
+
+/** Stress test (FEA) on a finished part. Shared with simple mode. */
+export const STRESS_TOOL: Tool = {
+  name: "run_stress_test",
+  description: "Run a stress test (finite-element analysis) on one top-level part and show the result to the user in the Simulate panel: stress colours on the part, the safety factor, how far it moves, and whether it springs back, stays bent or is likely to fail. Say which faces the part is held by and which faces are loaded, with each force in newtons (1 kg of weight is about 9.8 N). Only for a part that already passes check_design. The answer is an estimate for those forces only: report its warnings to the user.",
+  input_schema: {
+    type: "object",
+    properties: {
+      part_id: { type: "string", description: "A top-level part (group or shape)" },
+      material: { type: "string", enum: ["al6061", "steel", "stainless", "brass", "copper", "titanium", "pla", "petg", "abs", "nylon", "resin", "carbon", "softwood", "hardwood", "plywood", "glass", "concrete", "stone", "rubber"], description: "What it is made of (default: taken from the part's look)" },
+      aim_for: { type: "number", description: "Safety factor to aim for (default 2; 3 or more if loads are uncertain, sudden or repeated)" },
+      held: { type: "array", minItems: 1, description: "The faces the part is fixed by", items: { type: "object", properties: stressFace } },
+      loads: {
+        type: "array", minItems: 1,
+        items: {
+          type: "object",
+          properties: { ...stressFace, newtons: { type: "number" }, direction: { type: "string", enum: ["push", "pull", "down", "up", "+x", "-x", "+y", "-y"], description: "push = into the face (default), pull = away from it, or a fixed direction" } },
+          required: ["newtons"],
+        },
+      },
+    },
+    required: ["part_id", "held", "loads"],
+  },
 };
 
 export const TOOLS: Tool[] = [
@@ -178,6 +220,7 @@ export const TOOLS: Tool[] = [
     description: "Wait for the CAD kernel to finish building, then check the design like an engineer: build errors, parts that float or almost touch (near-miss gaps), holes that cut nothing, parts swallowed by a hole in their group, uneven walls around pockets, left/right parts that aren't mirror images, uneven patterns and duplicates. Also returns overall and per-part sizes.",
     input_schema: { type: "object", properties: {} },
   },
+  STRESS_TOOL,
 ];
 // JSON Schema: drop the placeholder that removed `kind` from update_part.
 delete (TOOLS[3].input_schema as any).properties.kind;
@@ -402,6 +445,19 @@ export async function runTool(host: ToolHost, name: string, input: any): Promise
         note: problems.length ? "Fix each problem unless it is truly intended (e.g. a deliberate clearance gap between moving parts), then check again." : undefined,
       }) };
     }
+  }
+  if (name === "run_stress_test") {
+    if (!host.stressTest) return { content: "Stress tests aren't available here.", is_error: true };
+    if (typeof input.part_id !== "string" || !Array.isArray(input.held) || !Array.isArray(input.loads)) return { content: 'run_stress_test needs "part_id", "held" (a list of faces) and "loads" (a list of faces with newtons).', is_error: true };
+    await host.settle();
+    const err = host.errorFor(input.part_id);
+    if (err) return { content: `That part doesn't build yet (${err}). Fix it and call check_design first.`, is_error: true };
+    const out = await host.stressTest({
+      partId: input.part_id, material: typeof input.material === "string" ? input.material : undefined,
+      aimFor: num(input.aim_for) ? input.aim_for : undefined,
+      held: input.held, loads: input.loads,
+    });
+    return { content: out.text, ...(out.ok ? {} : { is_error: true }) };
   }
   return { content: `Unknown tool ${name}.`, is_error: true };
 }

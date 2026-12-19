@@ -196,6 +196,11 @@ export class App {
       focus: (ids) => this.vp.focus(ids, true),
       audit: () => this.kernel.audit(structuredClone(this.store.doc.nodes)),
       busy: (on) => this.root.classList.toggle("ai-running", on),
+      // The AI runs a stress test through the Simulate panel itself, so the user sees the result there
+      stressTest: async (spec) => {
+        if (!this.sim?.isOpen) this.openSim("test");
+        return this.sim!.runScripted(spec);
+      },
     });
     host.append(toolbar, topRight, hint, loading, this.demoPanel, h("div", { class: "drop-zone" }, h("div", {}, icon("import"), h("span", {}, "Drop STEP, STL, 3MF, OBJ or a project file"))));
     host.append(this.ai.launcher, this.ai.el);

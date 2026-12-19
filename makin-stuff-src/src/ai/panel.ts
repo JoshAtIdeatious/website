@@ -393,7 +393,7 @@ export class AiPanel {
             // Smaller models get every call checked first, with a plain message saying what to fix
             const wrong = simple ? checkSimpleCall(call.name, call.input) : null;
             if (wrong) { step.classList.add("is-error"); steps++; showLive(); return { content: `ERROR: ${wrong}`, is_error: true }; }
-            if (call.name !== "check_design" && call.name !== "get_design") changed = true; else if (call.name === "check_design") changed = false;
+            if (call.name !== "check_design" && call.name !== "get_design" && call.name !== "run_stress_test") changed = true; else if (call.name === "check_design") changed = false;
             const r = await runTool(this.host, call.name, call.input).catch((e) => ({ content: String(e?.message ?? e), is_error: true, added: undefined }));
             if (r.is_error) step.classList.add("is-error");
             if ((r as any).added?.length && performance.now() - this.lastFocus > 1200) { this.lastFocus = performance.now(); this.host.focus(); }
@@ -453,12 +453,14 @@ const TOOL_WORDS: Record<string, string> = {
   delete_parts: "Tidying up",
   set_design_name: "Naming the design",
   check_design: "Checking the build",
+  run_stress_test: "Running a stress test",
 };
 
 function stepLabel(name: string, input: any): string {
   const n = (s: any) => (typeof s === "string" && s ? s : "");
   switch (name) {
     case "get_design": return "Looking at the design";
+    case "run_stress_test": return "Ran a stress test";
     case "check_design": return "Checking the build";
     case "set_design_name": return `Named it “${n(input?.name)}”`;
     case "add_group": return `New part: ${n(input?.name) || "group"}`;

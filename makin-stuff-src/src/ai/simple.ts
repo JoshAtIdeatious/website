@@ -3,7 +3,7 @@
 // The playbook is fixed text shipped with the app, so using it costs nothing.
 
 import type { Tool } from "./claude.ts";
-import { TOOLS } from "./tools.ts";
+import { STRESS_TOOL, TOOLS } from "./tools.ts";
 
 /** The shapes simple mode allows, with the size parameters each one must have. */
 export const SIMPLE_KINDS: Record<string, string[]> = {
@@ -85,6 +85,11 @@ add_shapes {"parent_id": "g1", "shapes": [{"kind": "box", "name": "Pocket", "hol
 check_design {}
 (The pocket is 29 tall from z = 2, so it ends at z = 31: 1 mm above the top.)
 
+STRESS TESTS. Only when the user asks if a part is strong enough, or asks to test or simulate it.
+After check_design passes, call run_stress_test with the group's id, the faces it is held by and the faces that are loaded. Name a face by its side: "top", "bottom", "left" (-X), "right" (+X), "front" (-Y), "back" (+Y). Force is in newtons: kilograms x 9.8.
+run_stress_test {"part_id": "g1", "material": "pla", "held": [{"side": "back"}], "loads": [{"side": "top", "newtons": 49, "direction": "down"}]}
+Then tell the user the safety factor and every warning it returned. Never say a part is safe: it is an estimate for that force only.
+
 If a tool answers with an ERROR, read it, correct the call and send it again. Do not repeat the same call unchanged.`;
 
 const vec3 = { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 };
@@ -111,6 +116,7 @@ export const TOOLS_SIMPLE: Tool[] = [
   { name: "copy_part", description: "Copy a shape or group to new positions.", input_schema: { type: "object", properties: { id: { type: "string" }, copies: { type: "array", minItems: 1, items: { type: "object", properties: { position: vec3, rotation: vec3, name: { type: "string" } }, required: ["position"] } } }, required: ["id", "copies"] } },
   { name: "delete_parts", description: pick("delete_parts").description, input_schema: pick("delete_parts").input_schema },
   { name: "get_design", description: "List everything in the design with ids, sizes and positions.", input_schema: { type: "object", properties: {} } },
+  STRESS_TOOL,
   { name: "check_design", description: "Build the design and list any problems (parts not touching, holes that cut nothing, build errors). Call it when you think you are done.", input_schema: { type: "object", properties: {} } },
 ];
 
@@ -158,6 +164,13 @@ export function checkSimpleCall(name: string, input: any): string | null {
     if (typeof input.id !== "string" || !input.id) return 'copy_part needs "id".';
     if (!Array.isArray(input.copies) || !input.copies.length) return 'copy_part needs "copies": a list like [{"position": [10, 0, 0]}].';
     if (input.copies.some((c: any) => !isVec(c?.position))) return 'Every copy needs "position": three numbers.';
+    return null;
+  }
+  if (name === "run_stress_test") {
+    if (typeof input.part_id !== "string" || !input.part_id) return 'run_stress_test needs "part_id": the id of the group to test.';
+    const face = (f: any) => f && typeof f === "object" && (typeof f.side === "string" || isVec(f.near));
+    if (!Array.isArray(input.held) || !input.held.length || !input.held.every(face)) return 'run_stress_test needs "held": a list of faces like [{"side": "bottom"}].';
+    if (!Array.isArray(input.loads) || !input.loads.length || !input.loads.every((l: any) => face(l) && isNum(l.newtons) && l.newtons > 0)) return 'run_stress_test needs "loads": a list like [{"side": "top", "newtons": 49, "direction": "down"}], each with newtons above 0.';
     return null;
   }
   if (name === "delete_parts") return Array.isArray(input.ids) && input.ids.every((x: unknown) => typeof x === "string") ? null : 'delete_parts needs "ids": a list of ids.';

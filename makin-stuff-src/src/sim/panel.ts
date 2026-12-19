@@ -436,6 +436,7 @@ export class SimPanel {
     const w = this.newWorker();
     w.onmessage = (ev: MessageEvent<SimResponse>) => this.onMessage(ev.data, !!on);
     w.onerror = (e) => {
+      this.scripted?.({ ok: false, text: `The simulation stopped: ${e.message || "out of memory"}. Try draft detail.` }); this.scripted = null;
       this.finish();
       if (keepDesign) this.showSurface(keepDesign.surface, false);
       toast(`The simulation stopped: ${e.message || "out of memory"}. Try Draft detail.`, "error", 6000);
@@ -448,6 +449,7 @@ export class SimPanel {
   /** Stop a run. In generative design the latest preview shape is kept as the result. */
   stop(keepPreview = true) {
     if (!this.running) return;
+    this.scripted?.({ ok: false, text: "The test was stopped." }); this.scripted = null;
     this.worker?.terminate();
     this.worker = null;
     const preview = this.lastPreview;
@@ -466,6 +468,97 @@ export class SimPanel {
     this.worker = null;
   }
 
+  /** Set while a scripted test (run by the AI) waits for its result. */
+  private scripted: ((r: { ok: boolean; text: string }) => void) | null = null;
+
+  /**
+   * Set up and run a stress test without clicking: the part, the faces it's held by and loaded on (each named by
+   * the side of the part it's on, or a point near it), and the forces. The panel shows the result as usual.
+   * Resolves with a plain-text summary of the result (or of what went wrong).
+   */
+  async runScripted(spec: {
+    partId: string; material?: string; strength?: number; aimFor?: number; detail?: Detail;
+    held: FaceSpec[]; loads: (FaceSpec & { newtons: number; direction?: string })[];
+  }): Promise<{ ok: boolean; text: string }> {
+    if (this.running) return { ok: false, text: "A test is already running." };
+    const info = this.app.partInfo(spec.partId);
+    if (!info || !this.app.vp.isSolidPart(spec.partId)) return { ok: false, text: `No solid top-level part with id ${spec.partId}. Stress tests run on a whole top-level part (a group or a shape), not on a feature inside one.` };
+    this.mode = "test";
+    this.setPart(spec.partId, info.material);
+    if (spec.material) {
+      const m = ENG_MATERIALS.find((x) => x.id === spec.material);
+      if (!m) return { ok: false, text: `Unknown material "${spec.material}". Use one of: ${ENG_MATERIALS.map((x) => x.id).join(", ")}.` };
+      this.mat = m; this.strength = null;
+    }
+    if (spec.strength && spec.strength > 0) this.strength = spec.strength;
+    if (spec.aimFor && spec.aimFor >= 1) this.needSf = spec.aimFor;
+    if (spec.detail) this.detail = spec.detail;
+    const tris = this.app.vp.worldTriangles(spec.partId);
+    if (!tris?.length) return { ok: false, text: "The part hasn't finished building. Call check_design first, then try again." };
+    this.partTris = tris;
+    this.measure();
+    this.faceIndex = new FaceIndex(tris);
+    this.faceIndexOf = "";
+    const b = meshBounds(tris);
+    const add = (kind: "support" | "load", f: FaceSpec): Face | string => {
+      const found = pickFace(this.faceIndex!, b, f);
+      if (typeof found === "string") return found;
+      const all = [...this.supports, ...this.loads];
+      if (all.some((x) => sameIds(x.ids, found.ids))) return `The face ${describeSpec(f)} is already ${this.supports.some((x) => sameIds(x.ids, found.ids)) ? "held" : "loaded"}. A face can't be both held and loaded, or used twice.`;
+      const marker = new FaceMarker(found.tris, kind, this.partSize(), false, this.layer, found.orient, found.normal);
+      this.overlay.add(marker.group);
+      return { tris: found.tris, ids: found.ids, marker };
+    };
+    for (const f of spec.held) {
+      const r = add("support", f);
+      if (typeof r === "string") { this.clearFaces(); this.render(); return { ok: false, text: r }; }
+      this.supports.push(r);
+    }
+    for (const l of spec.loads) {
+      const r = add("load", l);
+      if (typeof r === "string") { this.clearFaces(); this.render(); return { ok: false, text: r }; }
+      const dir = DIR_WORDS[(l.direction ?? "push").toLowerCase()];
+      if (!dir) { this.disposeFace(r); this.clearFaces(); this.render(); return { ok: false, text: `Unknown direction "${l.direction}". Use one of: ${Object.keys(DIR_WORDS).join(", ")}.` }; }
+      if (!(l.newtons > 0)) { this.disposeFace(r); this.clearFaces(); this.render(); return { ok: false, text: "Each load needs newtons: a force above 0 (1 kg of weight is about 9.8 N)." }; }
+      const lf: LoadFace = { ...r, newtons: l.newtons, dir };
+      this.loads.push(lf);
+      this.updateArrow(lf);
+    }
+    this.refreshLabels();
+    const why = this.ready();
+    if (why) { this.render(); return { ok: false, text: why }; }
+    const done = new Promise<{ ok: boolean; text: string }>((res) => { this.scripted = res; });
+    this.advOpen = false;
+    this.run();
+    return done;
+  }
+
+  /** The result in words, for the AI to read back to the user. */
+  private resultText(): string {
+    const r = this.result!;
+    const part = this.partId ? this.app.partInfo(this.partId) : null;
+    const w = { ...r.workings, material: { ...r.workings.material, yield: this.strengthNow() } };
+    const built = buildWorkings(w, {
+      partName: part?.name ?? "Part", materialLabel: this.mat.label, strengthName: this.mat.strengthName, strengthEdited: this.strength !== null,
+      caution: this.mat.caution, requiredSf: this.needSf, curve: { kind: this.mat.curve, ultimate: this.mat.ultimate, breakStrain: this.mat.breakStrain }, detail: this.detail,
+    });
+    const a = built.assessment;
+    return JSON.stringify({
+      material: this.mat.label,
+      result: a.stateLabel || undefined,
+      verdict: a.headline,
+      safety_factor: Number.isFinite(a.sf) ? Math.round(a.sf * 100) / 100 : null,
+      safety_factor_aimed_for: this.needSf,
+      stress_used_MPa: Math.round(a.stress * 100) / 100,
+      strength_MPa: a.strength,
+      moves_at_most_mm: Number(r.maxDisp.toPrecision(3)),
+      mass_g: Math.round(r.mass * 1e5) / 100,
+      stress_next_to_held_faces: a.nearHeld ?? undefined,
+      warnings: [...r.warnings, ...(this.mat.caution ? [this.mat.caution] : [])],
+      note: "The stress colours and these numbers are now showing in the Simulate panel. This covers only the forces given, applied steadily; it is an estimate. Tell the user the safety factor, what it means for their target, and every warning.",
+    });
+  }
+
   private onMessage(m: SimResponse, testingDesign: boolean) {
     if (m.type === "progress") {
       this.progress = { stage: m.stage, frac: m.frac };
@@ -478,11 +571,13 @@ export class SimPanel {
       if (this.design && testingDesign) this.showSurface(this.design.surface, false);
       toast(m.message, "error", 6000);
       this.render();
+      this.scripted?.({ ok: false, text: m.message }); this.scripted = null;
       return;
     }
     if (m.type === "static") {
       this.result = m;
       this.showStress(testingDesign);
+      this.scripted?.({ ok: true, text: this.resultText() }); this.scripted = null;
     } else if (m.type === "optimised") {
       this.design = { surface: m.surface, massBefore: m.massBefore, massAfter: m.massAfter, warnings: m.warnings, partial: false };
       this.showSurface(m.surface, false);
@@ -822,6 +917,55 @@ function curveChart(a: Assessment): HTMLElement | null {
 
 function stat(label: string, value: string, cls: string, title?: string) {
   return h("div", { class: "sim-stat " + cls, title }, h("span", { class: "sim-stat-value" }, value), h("span", { class: "sim-stat-label" }, label));
+}
+
+/** A face named without clicking: the outer face on one side of the part, or the face nearest a point (mm, world). */
+export interface FaceSpec { side?: string; near?: [number, number, number] }
+
+const SIDES: Record<string, [number, number, number]> = {
+  top: [0, 0, 1], bottom: [0, 0, -1], right: [1, 0, 0], left: [-1, 0, 0], back: [0, 1, 0], front: [0, -1, 0],
+  "+z": [0, 0, 1], "-z": [0, 0, -1], "+x": [1, 0, 0], "-x": [-1, 0, 0], "+y": [0, 1, 0], "-y": [0, -1, 0],
+};
+const DIR_WORDS: Record<string, Dir> = {
+  push: "push", pull: "pull", down: "-z", up: "+z", "-z": "-z", "+z": "+z", "+x": "+x", "-x": "-x", "+y": "+y", "-y": "-y",
+  right: "+x", left: "-x", back: "+y", front: "-y",
+};
+
+const describeSpec = (f: FaceSpec) => (f.side ? `on the ${f.side}` : f.near ? `near [${f.near.join(", ")}]` : "(not given)");
+
+/** Find the face a spec names. Returns a message for the AI if it can't. */
+function pickFace(fi: FaceIndex, b: { min: number[]; max: number[] }, f: FaceSpec): { ids: Int32Array; tris: Float32Array; orient: 1 | -1; normal: THREE.Vector3 } | string {
+  const t = fi.tris;
+  const normalOf = (i: number) => {
+    const o = i * 9;
+    return new THREE.Vector3(t[o + 3] - t[o], t[o + 4] - t[o + 1], t[o + 5] - t[o + 2]).cross(new THREE.Vector3(t[o + 6] - t[o], t[o + 7] - t[o + 1], t[o + 8] - t[o + 2]));
+  };
+  let seed = -1, orient: 1 | -1 = 1;
+  let normal = new THREE.Vector3(0, 0, 1);
+  if (typeof f.side === "string") {
+    const d = SIDES[f.side.toLowerCase()];
+    if (!d) return `Unknown side "${f.side}". Use one of: top, bottom, left, right, front, back (left/right are −X/+X, front/back are −Y/+Y), or give "near": [x, y, z].`;
+    const axis = d.findIndex((v) => v !== 0), sign = d[axis];
+    const extreme = sign > 0 ? b.max[axis] : b.min[axis];
+    const span = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);
+    // The largest flat triangle lying on that side of the part's bounding box
+    let best = 0;
+    for (let i = 0; i < fi.count; i++) {
+      const o = i * 9;
+      if (Math.abs(t[o + axis] - extreme) > span * 1e-3 || Math.abs(t[o + 3 + axis] - extreme) > span * 1e-3 || Math.abs(t[o + 6 + axis] - extreme) > span * 1e-3) continue;
+      const area = normalOf(i).length();
+      if (area > best) { best = area; seed = i; }
+    }
+    if (seed < 0) return `The part has no flat face on its ${f.side} side (it is rounded or pointed there). Name the face with "near": [x, y, z] instead, a point on the face you mean.`;
+    normal = new THREE.Vector3(d[0], d[1], d[2]);
+    orient = normalOf(seed).dot(normal) >= 0 ? 1 : -1;
+  } else if (Array.isArray(f.near) && f.near.length === 3 && f.near.every((v) => typeof v === "number" && Number.isFinite(v))) {
+    seed = nearestTriangle(t, f.near);
+    if (seed < 0) return "Couldn't find a face near that point.";
+    normal = normalOf(seed).normalize();
+  } else return 'Name each face with "side" (top, bottom, left, right, front or back) or "near": [x, y, z].';
+  const { ids, tris } = fi.patch(seed, 25);
+  return { ids, tris, orient, normal };
 }
 
 const DIR_SHORT: Record<Dir, string> = { push: "push", pull: "pull", "-z": "down", "+z": "up", "+x": "+X", "-x": "−X", "+y": "+Y", "-y": "−Y" };

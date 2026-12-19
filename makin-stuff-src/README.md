@@ -71,6 +71,22 @@ Known weak spots (the panel warns about each): walls under about 4 cubes thick r
 1–2 cubes); a part held by a hole, or a force put on a hole, can read 2–3 times too low beside the hole, because
 a real pin presses on one side only; and stress right at a held face is not judged.
 
+## Design with AI
+
+The AI panel builds in the open design with the app's own tools (`src/ai/tools.ts`), and can run a stress test on
+what it built (`run_stress_test`), which shows in the Simulate panel.
+
+- **Claude** (the user's own API key): the full brief and every tool.
+- **Free or local model** (`src/ai/openai.ts`, any OpenAI-style service: Ollama or LM Studio on the user's own
+  computer, or OpenRouter / Groq free tiers): "simple mode" (`src/ai/simple.ts`). That is a short step-by-step
+  playbook with worked examples, basic shapes only, every tool call checked with a message saying what to fix,
+  and an automatic design check when the model stops.
+
+`node --experimental-strip-types scripts/test-ai.ts` checks that path (including that the playbook's own examples
+build cleanly). `scripts/bench-ai.ts` scores a model on ten requests, easy to hard; see the top of that file.
+First result: the Mac's built-in on-device model (macOS 27, through a text-only bridge) built 1 of 10, so it is
+not usable for this.
+
 ## My parts
 
 Drag a part from the view, or a row from the Design list, onto the shapes panel to save it under **My parts**.
