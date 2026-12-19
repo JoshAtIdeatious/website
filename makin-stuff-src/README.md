@@ -32,13 +32,44 @@ For development with live reload: `npm run dev`, then open http://localhost:5190
 
 ## Simulate (stress test and generative design)
 
-Select a part and press **Simulate** (or T). Click the faces it's held by, then the faces that carry load
-and give each a force in newtons. **Stress test** shows stress colours, the safety factor (strength ÷ peak
-stress) and how far it moves. **Generative design** treats the part as the space to fill and finds the
+Select a part and press **Simulate** (or T). Click the faces it's held by (as many as you like), press **Next: loaded faces**, then click the faces that carry load
+and give each a force in newtons. **Stress test** shows stress colours, the safety factor and how far it moves. **Generative design** treats the part as the space to fill and finds the
 stiffest shape using the share of material you choose; add the result as a mesh part (STL / 3MF).
 
 It's a voxel solver (8-node cubes, multigrid-preconditioned conjugate gradients, SIMP with a sensitivity
-filter), so treat results as good estimates for comparing designs. `npm test` checks it against beam theory.
+filter). `npm test` checks it against textbook answers; `node --experimental-strip-types scripts/bench-sim.ts`
+prints the accuracy table below.
+
+### How the stress test gets its numbers
+
+- **Grid.** The part is filled with equal cubes. A cube cut by the surface is softened by the share of it
+  inside the part (`voxelizeFill`), so the grid has the part's real volume and stiffness.
+- **Loads.** A force is spread as an even pressure over the picked face, shared between grid points by the
+  exact area of face in each cube (`faceShares`). Held faces are fixed rigidly.
+- **Stress.** Averaged at grid points from the cubes around them (`nodalStress`). Ductile materials are judged
+  by von Mises stress; glass, concrete and stone by their largest pulling stress.
+- **Safety factor** = strength ÷ the highest stress more than 3 cubes from a held face (`assess`). The edge of a
+  rigid hold gives a spike that never settles, so it's left out and reported separately. The user sets the
+  safety factor to aim for; the test can't know what the part is for.
+- **Status.** "No permanent deformation expected", "Permanent deformation" (metals between yield and ultimate)
+  or "Failure likely", with the result marked on the material's typical stress–strain curve (`curve.ts`).
+- **Advanced details** in the panel shows the workings in a Simple and a Detailed form (`workings.ts`), with a
+  second, coarser solve to show how much the answer depends on the grid.
+
+Measured against closed-form answers (stress used for the safety factor, at about 25k / 100k / 250k cubes):
+
+| Case | Draft | Normal | Fine |
+| --- | --- | --- | --- |
+| Bar in tension | +3% | +4% | +10% |
+| Cantilever, end load | −2% | −2% | −1% |
+| Cantilever turned 30° (stepped sides) | −5% | −9% | −8% |
+| Plate with a hole (Kt ≈ 2.5) | −6% | +12% | +5% |
+
+Deflection is within 2% on all of these. Minus means the safety factor shown is too high.
+
+Known weak spots (the panel warns about each): walls under about 4 cubes thick read low (up to −30% at
+1–2 cubes); a part held by a hole, or a force put on a hole, can read 2–3 times too low beside the hole, because
+a real pin presses on one side only; and stress right at a held face is not judged.
 
 ## My parts
 

@@ -2,6 +2,7 @@
 // 1. A steel cantilever against beam theory. 2. Generative design gives a closed shape. 3. Typed-number parser.
 import { staticAnalysis, optimise, nodeCount, principalStresses, vonMisesOf } from "../src/sim/fe.ts";
 import { staticJob } from "../src/sim/job.ts";
+import { curvePoints } from "../src/sim/curve.ts";
 import { assess, buildWorkings, fmtNum, fmtSf, workingsText } from "../src/sim/workings.ts";
 import { voxelizeTarget, usedNodes, facePatch, nearestTriangle, nodesNearFace, densitySurface } from "../src/sim/voxel.ts";
 import { evalNumber } from "../src/ui/dom.ts";
@@ -71,7 +72,15 @@ function setup(tris: Float32Array, target: number, fixAt: [number, number, numbe
     check(Math.abs(p.vonMises - vonMisesOf(p.tensor)) < 1e-9 && Math.abs(p.value - p.vonMises) < 1e-9, `stress state reproduces its von Mises value ${p.value.toFixed(2)} MPa`);
     check(Math.abs(p.principal[0] + p.principal[1] + p.principal[2] - (p.tensor[0] + p.tensor[1] + p.tensor[2])) < 1e-6, "principal stresses sum to the trace");
   }
-  const built = buildWorkings(w, { partName: "Beam", materialLabel: "Mild steel", strengthName: "yield strength", strengthEdited: false, requiredSf: 2, detail: "Normal" });
+  const steelCurve = { kind: "metal" as const, ultimate: 400, breakStrain: 0.2 };
+  const built = buildWorkings(w, { partName: "Beam", materialLabel: "Mild steel", strengthName: "yield strength", strengthEdited: false, requiredSf: 2, detail: "Normal", curve: steelCurve });
+  check(built.assessment.state === "elastic" && workingsText(built.simple).includes("No permanent deformation expected"), "58.8 MPa in steel (yield 250): no permanent deformation expected");
+  // The same result judged against weaker strengths: between yield and ultimate, then past ultimate
+  const weak = (y: number) => assess({ ...w, material: { ...w.material, yield: y } }, 2, { kind: "metal", ultimate: y * 1.6, breakStrain: 0.2 });
+  check(weak(50).state === "permanent" && weak(50).verdict === "bad" && weak(30).state === "failure", "above yield: permanent deformation; above ultimate: failure likely");
+  check(assess({ ...w, material: { ...w.material, yield: 50 } }, 2, { kind: "brittle" }).state === "failure" && assess(w, 2, { kind: "none" }).stateLabel === "", "brittle material past its strength: failure likely; rubber: no label");
+  const cp = curvePoints({ kind: "metal", E: 200000, strength: 250, ultimate: 400, breakStrain: 0.2 })!;
+  check(Math.abs(cp.solid[1][0] - 0.00125) < 1e-12 && cp.solid[1][1] === 250 && Math.abs(cp.solid.at(-1)![1] - 400) < 1e-9 && cp.solid.at(-1)![0] === 0.2 && cp.solid.every((q, i) => i === 0 || q[1] >= cp.solid[i - 1][1]), "steel curve: yield at 0.125% strain, rises to 400 MPa at 20%");
   const a = built.assessment;
   check(Math.abs(a.sf - 250 / a.stress) < 1e-12, `safety factor ${fmtSf(a.sf)} = 250 ÷ ${fmtNum(a.stress)}`);
   const line = `${fmtNum(250)} MPa ÷ ${fmtNum(a.stress)} MPa = ${fmtSf(a.sf)}`;

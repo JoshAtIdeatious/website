@@ -17,11 +17,12 @@ const ARROW = (() => {
   const head = new THREE.ConeGeometry(0.17, 0.34, 16).translate(0, 0.83, 0);
   return mergeGeometries([shaft, head])!;
 })();
-/** Unit clamp symbol along +Y: a pyramid whose tip touches the face, with a little plate on top. */
+/** Unit pin along +Y (a drawing pin): its point touches the face at 0, its round head sits at the top. Reads as "pinned in place". */
 const CLAMP = (() => {
-  const tip = new THREE.ConeGeometry(0.42, 0.8, 4).rotateX(Math.PI).translate(0, 0.4, 0);
-  const plate = new THREE.CylinderGeometry(0.62, 0.62, 0.1, 4).translate(0, 0.86, 0);
-  return mergeGeometries([tip, plate])!;
+  const needle = new THREE.ConeGeometry(0.09, 0.7, 10).rotateX(Math.PI).translate(0, 0.35, 0);
+  const head = new THREE.CylinderGeometry(0.34, 0.3, 0.2, 20).translate(0, 0.8, 0);
+  const cap = new THREE.SphereGeometry(0.34, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.45, 1).translate(0, 0.9, 0);
+  return mergeGeometries([needle, head, cap])!;
 })();
 
 const glyphMat = (kind: MarkerKind) => new THREE.MeshStandardMaterial({
@@ -79,6 +80,8 @@ export class FaceMarker {
   private glyphs: THREE.InstancedMesh | null = null;
   private label: HTMLElement | null = null;
   private points: { p: THREE.Vector3; n: THREE.Vector3 }[] = [];
+  private area = 0;
+  private room = Infinity; // free space in front of the face, mm (the radius, for the wall of a hole)
 
   /**
    * `orient` is +1 when the triangles wind outwards (the usual case), −1 when they wind inwards (mirrored parts);
@@ -98,8 +101,10 @@ export class FaceMarker {
       area += ar;
     }
     this.centre.divideScalar(area || 1);
-    if (this.normal.length() < area * 0.2) this.normal.copy(fallbackNormal); // curls right round: no one direction
+    const curled = this.normal.length() < area * 0.2; // curls right round (a hole's wall, a whole cylinder): no one direction
+    if (curled) this.normal.copy(fallbackNormal);
     this.normal.normalize();
+    this.area = area;
 
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(tris.slice(), 3));
@@ -117,8 +122,20 @@ export class FaceMarker {
     this.outline.raycast = () => {};
     this.group.add(this.tint, this.outline);
     if (!hover) {
-      this.points = spreadPoints(tris, kind === "support" ? 10 : 9);
+      this.points = spreadPoints(tris, kind === "support" ? 8 : 9);
       if (orient < 0) for (const p of this.points) p.n.negate();
+      // On the wall of a hole the symbols point at each other: leave them only the hole's radius to fit in
+      if (curled && this.points.length) {
+        let inward = 0, r = Infinity;
+        const axis = this.axisOf(tris, orient);
+        for (const { p, n } of this.points) {
+          const d = this.centre.clone().sub(p);
+          const radial = d.sub(d.clone().projectOnVector(axis));
+          if (radial.dot(n) > 0) inward++;
+          r = Math.min(r, radial.length());
+        }
+        if (inward > this.points.length / 2) this.room = r;
+      }
       if (layer) {
         this.label = document.createElement("div");
         this.label.className = "sim-tag " + kind;
@@ -128,8 +145,29 @@ export class FaceMarker {
     }
   }
 
-  /** Symbol size: readable whatever the part's size. */
-  private glyphLen() { return Math.max(0.6, this.size * 0.07); }
+  /** The direction a curled face wraps around: the one its normals are all square to (smallest spread). */
+  private axisOf(tris: Float32Array, orient: number): THREE.Vector3 {
+    // Sum of n·nᵀ weighted by area; the axis is the eigenvector with the smallest eigenvalue. Three candidate
+    // directions from cross products of normals are enough here: take the average of consistent crosses.
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), first = new THREE.Vector3(), axis = new THREE.Vector3();
+    for (let t = 0; t < tris.length; t += 9) {
+      a.fromArray(tris, t); b.fromArray(tris, t + 3); c.fromArray(tris, t + 6);
+      const n = b.clone().sub(a).cross(c.clone().sub(a)).multiplyScalar(orient);
+      if (!first.lengthSq()) { first.copy(n).normalize(); continue; }
+      const x = first.clone().cross(n);
+      if (x.dot(axis) < 0) x.negate();
+      axis.add(x);
+    }
+    return axis.lengthSq() ? axis.normalize() : new THREE.Vector3(0, 0, 1);
+  }
+
+  /** Symbol size: readable on a big face, but never crowding a small one or filling a hole. */
+  private glyphLen() {
+    const base = Math.max(0.6, this.size * 0.07);
+    if (this.kind !== "support") return base;
+    const perSymbol = Math.sqrt(this.area / Math.max(1, this.points.length));
+    return Math.max(this.size * 0.008, Math.min(base, perSymbol * 1.1, this.room * 0.75));
+  }
 
   /** For loads: arrows in the force direction (ending at the face when they push, starting there when they pull). */
   setForce(dir: THREE.Vector3 | null) { this.buildGlyphs(dir); }
@@ -167,13 +205,23 @@ export class FaceMarker {
 
   setLabel(text: string) { if (this.label) this.label.textContent = text; }
 
-  /** While results are shown the tint would hide the stress colours: keep only the outline and symbols. */
-  setTint(on: boolean) { this.tint.visible = on; }
+  /**
+   * While results are shown the tint would hide the stress colours, so loaded faces keep only their outline and
+   * arrows. Held faces stay solid blue: they don't move, and the stress drawn on them is not used anyway.
+   */
+  setTint(on: boolean) {
+    if (this.kind === "support") (this.tint.material as THREE.MeshBasicMaterial).opacity = on ? 0.38 : 0.8;
+    else this.tint.visible = on;
+  }
 
   /** Move the label to where the face is on screen. */
   place(camera: THREE.Camera, w: number, h: number) {
     if (!this.label) return;
-    const v = this.centre.clone().addScaledVector(this.normal, this.glyphLen() * 1.2).project(camera);
+    // A hole's label sits just above the hole on screen, so the hole itself stays in view
+    const at = Number.isFinite(this.room)
+      ? this.centre.clone().addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion), this.room * 2.1)
+      : this.centre.clone().addScaledVector(this.normal, this.glyphLen() * 1.2);
+    const v = at.project(camera);
     if (v.z > 1 || Math.abs(v.x) > 1.2 || Math.abs(v.y) > 1.2) { this.label.style.display = "none"; return; }
     this.label.style.display = "";
     this.label.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -50%)`;

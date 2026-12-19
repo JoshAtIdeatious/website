@@ -25,6 +25,7 @@ export interface LoadWorkings {
   magnitude: number; // N
   area: number; // mm², of the picked face
   nodes: number; // grid points the force is shared between
+  wraps: boolean; // the face curls round (a hole's wall, a pin or a whole cylinder)
 }
 
 export interface StressPoint {
@@ -42,6 +43,7 @@ export interface Workings {
   grid: { h: number; nx: number; ny: number; nz: number; cubes: number; points: number; unknowns: number; partVolume: number; gridVolume: number };
   heldPoints: number;
   heldFaces: number;
+  heldWraps: number; // how many held faces curl round (holes, pins)
   heldLayers: number; // cube layers next to held faces left out of the "away from held faces" peak
   loads: LoadWorkings[];
   solver: { iterations: number; tolerance: number; converged: boolean };
@@ -61,6 +63,18 @@ export interface Workings {
 export interface JobSetup {
   grid: Grid; used: Uint8Array; loads: Loads; warnings: string[]; meshVol: number; voxVol: number;
   heldPoints: number; loadInfo: LoadWorkings[];
+}
+
+/** Does a face curl round on itself (a hole's wall, a pin, a whole cylinder)? Its triangle normals then mostly cancel out. */
+export function wrapsRound(t: Float32Array): boolean {
+  let sx = 0, sy = 0, sz = 0, a = 0;
+  for (let o = 0; o < t.length; o += 9) {
+    const ux = t[o + 3] - t[o], uy = t[o + 4] - t[o + 1], uz = t[o + 5] - t[o + 2];
+    const vx = t[o + 6] - t[o], vy = t[o + 7] - t[o + 1], vz = t[o + 8] - t[o + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    sx += nx; sy += ny; sz += nz; a += Math.hypot(nx, ny, nz);
+  }
+  return a > 0 && Math.hypot(sx, sy, sz) < 0.5 * a;
 }
 
 function triArea(t: Float32Array): number {
@@ -196,7 +210,7 @@ export function setupJob(tris: Float32Array, target: number, supports: Support[]
     for (const [n, v] of shares) if (!fixed[n]) { free += v; count++; }
     if (!(free > 0)) throw new Error("A loaded face is also held, so the load has nowhere to go. Pick a different face to hold or to load.");
     for (const [n, v] of shares) if (!fixed[n]) for (let d = 0; d < 3; d++) force[n * 3 + d] += (l.force[d] * v) / free;
-    loadInfo.push({ force: [l.force[0], l.force[1], l.force[2]], magnitude: Math.hypot(l.force[0], l.force[1], l.force[2]), area: triArea(l.tris), nodes: count });
+    loadInfo.push({ force: [l.force[0], l.force[1], l.force[2]], magnitude: Math.hypot(l.force[0], l.force[1], l.force[2]), area: triArea(l.tris), nodes: count, wraps: wrapsRound(l.tris) });
   }
   const meshVol = meshVolume(tris);
   let voxVol = 0;
@@ -289,7 +303,22 @@ export function staticJob(req: StaticJob, progress: (stage: string, frac: number
 
   progress(`Solving ${cubes.toLocaleString()} cubes…`, 0.2);
   const r = staticAnalysis(grid, mat, loads, (f) => progress("Solving…", 0.2 + f * 0.73));
+  // A solve that is far from settled means the part isn't properly held: its numbers would be nonsense
+  if (!r.converged && r.iterations > 0 && !(r.checks.residual < 1e-3)) {
+    throw new Error("The test couldn't be solved: the part is free to slide or spin on the faces it's held by. Hold a whole face (not just an edge or a thin strip), or more than one face.");
+  }
   if (!r.converged && r.iterations > 0) warnings.push("The solver didn't fully settle; treat the numbers as rough.");
+  if (req.supports.some((x) => wrapsRound(x.tris))) {
+    warnings.push("A hole or round face is held rigidly all the way round. A real bolt or pin only presses on one side and lets the hole stretch, so the real stress beside the hole can be several times higher than shown. Treat the result next to that hole as unknown.");
+  }
+  if (loadInfo.some((l) => l.wraps)) {
+    warnings.push("A force is on a hole or round face. It is spread evenly over the whole face, as if glued on. A real pin or bolt presses on one side only, so the real stress beside the hole can be about twice what is shown.");
+  }
+  // Typical wall thickness of the part (exact for a flat plate): twice its volume over its surface area
+  const across = (2 * meshVol) / triArea(req.tris) / grid.h;
+  if (across < 4) {
+    warnings.push(`This part is thin for the test grid: only about ${across < 1.5 ? "1" : Math.round(across)} cube${across < 1.5 ? "" : "s"} through its thickness. Thin parts come out too stiff, so the real stress and movement are likely higher than shown (by 10% or more; much more with 1 or 2 cubes). Use Fine detail, and allow extra margin.`);
+  }
   if (!(r.maxDisp > 0)) {
     throw new Error(r.iterations === 0 && !r.converged
       ? "The test couldn't be solved. Either the part is free to slide or spin on the faces it's held by (hold a whole face, not just an edge), or the loaded piece isn't joined to the held piece."
@@ -309,7 +338,7 @@ export function staticJob(req: StaticJob, progress: (stage: string, frac: number
   const workings: Workings = {
     material: mat, criterion,
     grid: { h: grid.h, nx: grid.nx, ny: grid.ny, nz: grid.nz, cubes, points: countUsed(used), unknowns: 0, partVolume: meshVol, gridVolume: voxVol },
-    heldPoints, heldFaces: req.supports.length, heldLayers: HELD_LAYERS, loads: loadInfo,
+    heldPoints, heldFaces: req.supports.length, heldWraps: req.supports.filter((x) => wrapsRound(x.tris)).length, heldLayers: HELD_LAYERS, loads: loadInfo,
     solver: { iterations: r.iterations, tolerance: r.tol, converged: r.converged },
     checks: r.checks,
     stress: {

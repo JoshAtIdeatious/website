@@ -201,8 +201,13 @@ export class Viewport {
     controls.dampingFactor = 0.12;
     controls.screenSpacePanning = true;
     controls.zoomToCursor = true;
-    controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
+    // Left or middle drag turns the view (as in most CAD programs); with Shift, Ctrl or ⌘ held, or the right button, it pans
+    controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
     controls.target.set(0, 0, 10);
+    // Turning the view is done here (bindOrbit) so it can carry on right over the top and underneath;
+    // OrbitControls stops dead at straight above and straight below. It still does zoom and pan.
+    controls.enableRotate = false;
+    this.bindOrbit(r.domElement);
     controls.addEventListener("change", () => { this.lastViewMove = performance.now(); this.invalidate(); });
     controls.addEventListener("start", () => this.interactionStart());
     controls.addEventListener("end", () => this.interactionEnd());
@@ -351,6 +356,60 @@ export class Viewport {
       } else this.lastFrame = 0;
     };
     requestAnimationFrame(loop);
+  }
+
+  /**
+   * Drag to turn the view, with no stops: drag far enough up or down and the view carries on over the top or
+   * underneath the part (the camera's "up" flips as it passes a pole, so the turn stays smooth).
+   */
+  private bindOrbit(el: HTMLCanvasElement) {
+    const pointers = new Set<number>();
+    let drag: { id: number; x: number; y: number; theta: number; pitch: number; radius: number; axis: THREE.Vector3; e1: THREE.Vector3; e2: THREE.Vector3; yaw: number } | null = null;
+    const end = () => { if (drag) { drag = null; this.interactionEnd(); } };
+    el.addEventListener("pointerdown", (ev) => {
+      pointers.add(ev.pointerId);
+      if (pointers.size > 1) { end(); return; } // second finger: pinch and pan belong to OrbitControls
+      if (!this.controls.enabled || (ev.button !== 0 && ev.button !== 1) || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+      const up = this.camera.up.clone().normalize();
+      // Normally the world's Z; while sketching, whatever "up" the sketch view uses
+      const axis = Math.abs(up.z) > 0.99 ? new THREE.Vector3(0, 0, 1) : up.clone();
+      const flipped = up.dot(axis) < 0;
+      const e1 = Math.abs(axis.z) > 0.99 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1).cross(axis).normalize();
+      const e2 = axis.clone().cross(e1);
+      const off = this.camera.position.clone().sub(this.controls.target);
+      const radius = off.length();
+      if (!(radius > 0)) return;
+      const polar = Math.acos(Math.min(1, Math.max(-1, off.dot(axis) / radius)));
+      const az = Math.atan2(off.dot(e2), off.dot(e1));
+      drag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, radius, axis, e1, e2, theta: flipped ? az + Math.PI : az, pitch: flipped ? -polar : polar, yaw: flipped ? -1 : 1 };
+      this.camAnim = (this.camAnim ?? 0) + 1; // a view animation in flight stops here
+      this.interactionStart();
+    });
+    el.addEventListener("pointermove", (ev) => {
+      if (!drag || ev.pointerId !== drag.id) return;
+      if (!this.controls.enabled || !ev.buttons) { end(); return; }
+      const k = (2 * Math.PI) / el.clientHeight;
+      drag.theta -= (ev.clientX - drag.x) * k * drag.yaw;
+      drag.pitch -= (ev.clientY - drag.y) * k;
+      drag.x = ev.clientX; drag.y = ev.clientY;
+      // Exactly on a pole the view has no "up": step a hair past it
+      let s = Math.sin(drag.pitch);
+      if (Math.abs(s) < 1e-3) { drag.pitch += 2e-3; s = Math.sin(drag.pitch); }
+      const c = Math.cos(drag.pitch);
+      this.camera.position.copy(this.controls.target)
+        .addScaledVector(drag.e1, drag.radius * s * Math.cos(drag.theta))
+        .addScaledVector(drag.e2, drag.radius * s * Math.sin(drag.theta))
+        .addScaledVector(drag.axis, drag.radius * c);
+      this.camera.up.copy(drag.axis).multiplyScalar(s < 0 ? -1 : 1);
+      this.camera.lookAt(this.controls.target);
+      this.lastViewMove = performance.now();
+      this.invalidate();
+    });
+    // The middle button's own behaviour (auto-scroll) would fight the drag
+    el.addEventListener("mousedown", (ev) => { if (ev.button === 1) ev.preventDefault(); });
+    const up = (ev: PointerEvent) => { pointers.delete(ev.pointerId); if (drag && ev.pointerId === drag.id) end(); };
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
   }
 
   // ---------------------------------------------------------------- rendering speed
@@ -1433,6 +1492,7 @@ export class Viewport {
     const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 5);
     const dist = this.fitDistance(radius);
     const d = new THREE.Vector3(...dirs[name]).normalize();
+    if (this.camera.up.z < -0.99) this.camera.up.set(0, 0, 1); // a named view is always the right way up
     this.animateTo(center, center.clone().add(d.multiplyScalar(dist)), true);
   }
 

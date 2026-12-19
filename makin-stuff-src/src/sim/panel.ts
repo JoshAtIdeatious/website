@@ -11,7 +11,8 @@ import { FaceIndex, meshBounds, nearestTriangle } from "./voxel.ts";
 import { FaceMarker } from "./markers.ts";
 import type { SimRequest, SimResponse } from "./protocol.ts";
 import { buildWorkings, fmtMass, fmtNum, fmtSf, GRID_ROUGH, workingsText } from "./workings.ts";
-import type { Section } from "./workings.ts";
+import type { Assessment, Section } from "./workings.ts";
+import { curvePoints } from "./curve.ts";
 import type { Material } from "./fe.ts";
 
 export type SimMode = "test" | "design";
@@ -675,7 +676,7 @@ export class SimPanel {
       const w = { ...r.workings, material: { ...r.workings.material, yield: this.strengthNow() } };
       const built = buildWorkings(w, {
         partName: part?.name ?? "Part", materialLabel: this.mat.label, strengthName: this.mat.strengthName, strengthEdited: this.strength !== null,
-        caution: this.mat.caution, requiredSf: this.needSf, detail: `${this.detail[0].toUpperCase()}${this.detail.slice(1)}`,
+        caution: this.mat.caution, requiredSf: this.needSf, curve: { kind: this.mat.curve, ultimate: this.mat.ultimate, breakStrain: this.mat.breakStrain }, detail: `${this.detail[0].toUpperCase()}${this.detail.slice(1)}`,
       });
       const a = built.assessment;
       const slider = h("input", { type: "range", min: "0", max: "1", step: "0.01", value: String(this.deform), "aria-label": "Exaggerate the movement" });
@@ -683,17 +684,20 @@ export class SimPanel {
       const rough = a.gridShift !== null && Math.abs(a.gridShift) > GRID_ROUGH;
       return h("div", { class: "sim-results" },
         h("div", { class: "sim-stats" },
-          stat("Safety factor", fmtSf(a.sf), a.verdict, `${this.mat.strengthName} ÷ highest stress = ${fmtNum(a.strength)} ÷ ${fmtNum(a.stress)}. You are aiming for ${fmtSf(this.needSf)}.`),
-          stat("Highest stress", `${fmtNum(a.stress)} MPa`, "", `${this.mat.strengthName} of ${this.mat.label}: ${fmtNum(a.strength)} MPa`),
+          stat("Safety factor", fmtSf(a.sf), a.verdict, `${this.mat.strengthName} ÷ highest stress = ${fmtNum(a.strength)} ÷ ${fmtNum(a.stress)}. Aiming for ${fmtSf(this.needSf)}.`),
+          stat("Stress used", `${fmtNum(a.stress)} MPa`, "", `The highest stress in the part, leaving out the edges of held faces. ${this.mat.strengthName} of ${this.mat.label}: ${fmtNum(a.strength)} MPa`),
           stat("Moves at most", `${fmtNum(r.maxDisp)} mm`, ""),
           stat("Mass", fmtMass(r.mass), "")),
-        h("p", { class: "sim-verdict " + a.verdict }, a.headline),
+        a.stateLabel ? h("p", { class: "sim-state " + (a.state === "elastic" ? "ok" : a.state === "permanent" ? "warn" : "bad") }, a.stateLabel) : null,
+        h("p", { class: "sim-verdict " + (a.state === "permanent" ? "warn" : a.verdict) }, a.headline),
         h("p", { class: "sim-hint" }, "Only for the forces you entered, applied steadily. The test doesn't know what the part is for."),
+        a.nearHeld ? h("p", { class: "sim-warn" }, a.nearHeld) : null,
         rough ? h("p", { class: "sim-warn" }, `The stress changed by ${Math.round(Math.abs(a.gridShift!) * 100)}% when the grid was made finer, so the safety factor is rough. A sharp corner or small feature is probably setting it. Try Fine detail.`) : null,
         this.legend(r.peakStress),
         h("p", { class: "sim-hint" }, "Point at the part to read the stress there."),
         h("label", { class: "sim-row sim-deform" }, h("span", { class: "sim-label" }, "Exaggerate"), slider),
         ...r.warnings.map((x) => h("p", { class: "sim-warn" }, x)),
+        curveChart(a),
         this.renderAdvanced(built.simple, built.detailed),
         h("p", { class: "sim-note" }, `Estimate from ${r.cubes.toLocaleString()} cubes of ${fmtNum(r.cubeSize)} mm. Good for comparing designs and finding weak spots. Have anything safety-critical checked by an engineer.`),
       );
@@ -755,6 +759,65 @@ export class SimPanel {
     }
     return null;
   }
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+function svg(tag: string, attrs: Record<string, string | number>, ...children: (Node | string)[]): SVGElement {
+  const el = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  el.append(...children);
+  return el;
+}
+
+/**
+ * The material's typical stress–strain curve with the test's highest stress marked on it. Strain up to twice the
+ * yield point takes the left 40% of the width (magnified), so the springy part of the curve can be seen.
+ */
+function curveChart(a: Assessment): HTMLElement | null {
+  const c = curvePoints(a.curve);
+  if (!c) return null;
+  const cv = a.curve;
+  const W = 306, H = 168, L = 34, R = 8, T = 10, B = 26;
+  const ey = cv.strength / cv.E;
+  const knee = ey * 2, wide = c.maxStrain > knee * 1.05;
+  const xMax = Math.max(c.maxStrain, a.strain * 1.08, knee);
+  const X = (e: number) => L + (W - L - R) * (!wide ? e / xMax : e <= knee ? 0.4 * (e / knee) : 0.4 + 0.6 * ((e - knee) / (xMax - knee)));
+  const yMax = Math.max(c.maxStress, a.stress) * 1.12;
+  const Y = (s: number) => T + (H - T - B) * (1 - s / yMax);
+  const path = (pts: [number, number][]) => pts.map(([e, s], i) => `${i ? "L" : "M"}${X(e).toFixed(1)} ${Y(s).toFixed(1)}`).join(" ");
+  const band = (from: number, to: number, cls: string) => svg("rect", { x: L, y: Y(to), width: W - L - R, height: Math.max(0, Y(from) - Y(to)), class: cls });
+  const ult = cv.kind === "metal" && cv.ultimate !== undefined ? cv.ultimate : cv.strength;
+  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "sim-curve", role: "img", "aria-label": `Stress–strain curve for the material. The test reaches ${fmtNum(a.stress)} MPa: ${a.stateLabel}.` });
+  g.append(
+    band(0, cv.strength, "zone ok"),
+    ...(ult > cv.strength ? [band(cv.strength, ult, "zone warn")] : []),
+    band(ult, yMax, "zone bad"),
+    svg("line", { x1: L, y1: T, x2: L, y2: H - B, class: "axis" }), svg("line", { x1: L, y1: H - B, x2: W - R, y2: H - B, class: "axis" }),
+    // what the test assumes: a straight (springy) line for ever
+    svg("line", { x1: X(0), y1: Y(0), x2: X(Math.min(xMax, yMax / cv.E)), y2: Y(Math.min(xMax, yMax / cv.E) * cv.E), class: "assumed" }),
+    svg("path", { d: path(c.solid), class: "curve" }),
+    ...(c.dashed.length ? [svg("path", { d: path(c.dashed), class: "curve dashed" })] : []),
+  );
+  const tickY = (v: number, label: string, cls = "") => g.append(svg("line", { x1: L - 3, y1: Y(v), x2: W - R, y2: Y(v), class: "tick " + cls }), svg("text", { x: L - 5, y: Y(v) + 3, "text-anchor": "end", class: cls }, label));
+  tickY(cv.strength, fmtNum(cv.strength));
+  if (ult > cv.strength && Y(cv.strength) - Y(ult) > 9) tickY(ult, fmtNum(ult));
+  g.append(svg("text", { x: L - 5, y: Y(0) + 3, "text-anchor": "end" }, "0"));
+  const pctText = (e: number) => `${fmtNum(e * 100)}%`;
+  g.append(svg("text", { x: X(ey), y: H - B + 11, "text-anchor": "middle" }, pctText(ey)));
+  if (wide) g.append(svg("text", { x: X(xMax), y: H - B + 11, "text-anchor": "end" }, pctText(xMax)), svg("text", { x: X(knee) , y: H - B + 3, "text-anchor": "middle", class: "break" }, "//"));
+  g.append(svg("text", { x: (L + W - R) / 2, y: H - 3, "text-anchor": "middle", class: "label" }, "Stretch (strain)"), svg("text", { x: 9, y: (T + H - B) / 2, "text-anchor": "middle", transform: `rotate(-90 9 ${(T + H - B) / 2})`, class: "label" }, "Stress, MPa"));
+  // zone names, where there is room
+  const zone = (from: number, to: number, text: string) => { if (Y(from) - Y(to) > 11) g.append(svg("text", { x: W - R - 4, y: (Y(from) + Y(to)) / 2 + 3, "text-anchor": "end", class: "zone-name" }, text)); };
+  zone(0, cv.strength, "springs back");
+  if (ult > cv.strength) zone(cv.strength, ult, "stays bent");
+  zone(ult, yMax, cv.kind === "plastic" ? "yields or breaks" : "breaks");
+  // the test's point, on the straight line it assumes
+  const px = X(Math.min(a.strain, xMax)), py = Y(a.stress);
+  g.append(svg("line", { x1: L, y1: py, x2: px, y2: py, class: "reach" }), svg("circle", { cx: px, cy: py, r: 4.5, class: "point " + (a.state === "elastic" ? "ok" : a.state === "permanent" ? "warn" : "bad") }));
+  return h("div", { class: "sim-curve-wrap" },
+    h("div", { class: "sim-curve-head" }, h("strong", {}, "Stress–strain curve"), h("span", {}, `test reaches ${fmtNum(a.stress)} MPa`)),
+    g as unknown as HTMLElement,
+    h("p", { class: "sim-note" }, `Typical curve for the material, not test data. Dashed grey: the springy behaviour the test assumes.${wide ? " The stretch axis is magnified left of the // mark." : ""}`));
 }
 
 function stat(label: string, value: string, cls: string, title?: string) {
