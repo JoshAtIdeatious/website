@@ -1,0 +1,354 @@
+// "Design with AI": a chat panel where Claude builds in the open design using the app's own tools, live.
+import { h, icon, toast } from "../ui/dom.ts";
+import { ApiError, MODEL, checkKey, setWorkspace, streamTurn } from "./claude.ts";
+import type { Block, Message } from "./claude.ts";
+import { forgetKey, getKey, getWorkspace, isRemembered, looksLikeKey, maskKey, setKey } from "./key.ts";
+import { SYSTEM, TOOLS, designSummary, runTool } from "./tools.ts";
+import type { ToolHost } from "./tools.ts";
+
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export class AiPanel {
+  readonly launcher: HTMLButtonElement;
+  readonly el: HTMLElement;
+  private body = h("div", { class: "ai-body" });
+  private foot = h("div", { class: "ai-foot" });
+  private messages: Message[] = [];
+  private lastSummary = "";
+  private running: { abort: AbortController; paused: boolean } | null = null;
+  private input!: HTMLTextAreaElement;
+  private lastFocus = 0;
+
+  constructor(private host: ToolHost & { busy(on: boolean): void }) {
+    // Minimised, this is the "Design with AI" button; while Claude is building it becomes a slim live status bar.
+    this.launcher = h("button", { class: "ai-launch", onclick: () => this.open(), title: "Design with AI" },
+      h("span", { class: "ai-launch-icon" }, icon("sparkle")), h("span", { class: "ai-spinner" }),
+      h("span", { class: "ai-launch-text" }, "Design with AI"), h("span", { class: "ai-launch-time" })) as HTMLButtonElement;
+    this.el = h("div", { class: "ai-panel", role: "dialog", "aria-label": "Design with AI" });
+    setWorkspace(getWorkspace());
+    this.render();
+  }
+
+  /** Switch the minimised button between "Design with AI" and a live status line. */
+  private setLauncher(status: { text: string; time: string } | null) {
+    const b = this.launcher;
+    b.classList.toggle("mini", !!status);
+    (b.querySelector(".ai-launch-text") as HTMLElement).textContent = status ? status.text : "Design with AI";
+    (b.querySelector(".ai-launch-time") as HTMLElement).textContent = status ? status.time : "";
+    b.title = status ? "Show what Claude is doing" : "Design with AI";
+  }
+
+  open() {
+    this.el.classList.add("show");
+    this.launcher.classList.add("hidden");
+    this.render();
+    setTimeout(() => (this.el.querySelector("textarea, input") as HTMLElement | null)?.focus(), 60);
+  }
+
+  close() {
+    this.el.classList.remove("show");
+    this.launcher.classList.remove("hidden");
+  }
+
+  // ---------------------------------------------------------------- layout
+
+  private render() {
+    const key = getKey();
+    const head = h("div", { class: "ai-head" },
+      h("span", { class: "ai-avatar" }, icon("sparkle")),
+      h("div", { class: "ai-title" }, h("strong", {}, "Design with AI"), h("span", { class: "muted small" }, "Claude Opus 5.5")),
+      h("span", { class: "spacer" }),
+      key && this.messages.length ? h("button", { class: "ai-icon-btn", title: "New chat", onclick: () => this.newChat() }, icon("plus")) : null,
+      key ? h("button", { class: "ai-icon-btn", title: "API key", onclick: (e: MouseEvent) => this.keyMenu(e) }, icon("key")) : null,
+      h("button", { class: "ai-icon-btn", title: "Minimise", onclick: () => this.close() }, icon("chevronDown")),
+    );
+    this.el.replaceChildren(head, this.body, this.foot);
+    if (!key) this.renderSetup();
+    else this.renderChat();
+  }
+
+  private renderSetup() {
+    const input = h("input", { type: "password", class: "ai-key-input", placeholder: "sk-ant-…", autocomplete: "off", spellcheck: false, "aria-label": "Claude API key" }) as HTMLInputElement;
+    const remember = h("input", { type: "checkbox", checked: true }) as HTMLInputElement;
+    const status = h("div", { class: "ai-key-status" });
+    const ws = h("input", { type: "text", class: "ai-key-input", placeholder: "wrkspc_…", autocomplete: "off", spellcheck: false, "aria-label": "Workspace ID" }) as HTMLInputElement;
+    const wsField = h("label", { class: "ai-field", hidden: true },
+      h("span", {}, "Workspace ID"), ws,
+      h("small", { class: "muted" }, "Your organisation needs requests tied to a workspace. Find its ID in the Anthropic Console under Settings → Workspaces, or create the key inside a workspace instead and leave this empty."));
+    const bad = (m: string) => { status.textContent = m; status.className = "ai-key-status is-error"; };
+    const connect = h("button", { class: "btn primary", type: "submit" }, h("span", {}, "Connect")) as HTMLButtonElement;
+    const form = h("form", {
+      class: "ai-setup",
+      onsubmit: async (e: Event) => {
+        e.preventDefault();
+        const k = input.value.trim();
+        if (!looksLikeKey(k)) { bad("That doesn't look like a Claude API key. They start with “sk-ant-”."); return; }
+        const wid = ws.value.trim();
+        setWorkspace(wid || null);
+        connect.disabled = true;
+        status.textContent = "Checking the key…";
+        status.className = "ai-key-status";
+        try {
+          await checkKey(k);
+          setKey(k, remember.checked, wid || undefined);
+          input.value = "";
+          toast("Connected. Your key stays in this browser.", "success");
+          this.render();
+          setTimeout(() => this.input?.focus(), 50);
+        } catch (err) {
+          if (err instanceof ApiError && err.kind === "workspace_required") {
+            wsField.hidden = false;
+            bad(wid ? "That workspace ID wasn't accepted for this key. Check it in the Console." : "This key isn't tied to a workspace. Add your workspace ID above, then Connect again.");
+            ws.focus();
+          } else bad(err instanceof ApiError ? err.message : "Couldn't reach Anthropic. Check your connection and try again.");
+        } finally {
+          connect.disabled = false;
+        }
+      },
+    },
+      h("p", {}, "Paste your Claude API key and Claude will design things for you, right here in the CAD view. Usage is billed to your own Anthropic account."),
+      h("label", { class: "ai-field" }, h("span", {}, "Claude API key"), input),
+      wsField,
+      h("label", { class: "ai-check" }, remember, h("span", {}, "Remember on this device")),
+      status,
+      h("div", { class: "ai-actions" },
+        h("a", { href: "https://console.anthropic.com/settings/keys", target: "_blank", rel: "noopener noreferrer", class: "ai-link" }, "Get a key"),
+        connect),
+      h("ul", { class: "ai-secure" },
+        h("li", {}, icon("lock"), h("span", {}, "Your key stays in this browser only. It's never saved in your designs or sent to this website.")),
+        h("li", {}, icon("lock"), h("span", {}, "It's sent only to Anthropic (api.anthropic.com), over an encrypted connection, when Claude is working.")),
+        h("li", {}, icon("lock"), h("span", {}, "Untick “Remember” to forget it when you close the tab, or remove it any time from the key menu.")),
+        h("li", {}, icon("info"), h("span", {}, "Tip: set a monthly spend limit for the key in the Anthropic Console.")),
+      ),
+    );
+    this.body.replaceChildren(form);
+    this.foot.replaceChildren();
+  }
+
+  private renderChat() {
+    if (!this.body.querySelector(".ai-log")) {
+      const log = h("div", { class: "ai-log" });
+      if (!this.messages.length) {
+        log.append(h("div", { class: "ai-welcome" },
+          h("p", {}, "Describe what you'd like to make. Claude builds it here with real shapes, holes and sketches, and you can edit or undo every step.")));
+      }
+      this.body.replaceChildren(log);
+    }
+    this.input = h("textarea", { rows: 1, placeholder: "What would you like to design?", spellcheck: true, "aria-label": "Message Claude" }) as HTMLTextAreaElement;
+    const grow = () => { this.input.style.height = "auto"; this.input.style.height = Math.min(160, this.input.scrollHeight) + "px"; };
+    this.input.addEventListener("input", grow);
+    this.input.addEventListener("keydown", (e) => {
+      e.stopPropagation(); // keep typing away from the editor's shortcuts
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.send(); }
+      if (e.key === "Escape") this.input.blur();
+    });
+    const running = !!this.running;
+    this.foot.replaceChildren(h("form", { class: "ai-compose", onsubmit: (e: Event) => { e.preventDefault(); this.send(); } },
+      this.input,
+      running
+        ? h("div", { class: "ai-run-btns" },
+          h("button", { type: "button", class: "ai-icon-btn", title: this.running!.paused ? "Resume" : "Pause", onclick: () => this.togglePause() }, icon(this.running!.paused ? "play" : "pause")),
+          h("button", { type: "button", class: "ai-stop", title: "Stop", onclick: () => this.stop() }, icon("stop")))
+        : h("button", { type: "submit", class: "ai-send", title: "Send (Enter)" }, icon("send")),
+    ));
+    this.input.disabled = running;
+    if (running) this.input.placeholder = this.running!.paused ? "Paused" : "Claude is designing…";
+  }
+
+  private keyMenu(e: MouseEvent) {
+    const k = getKey();
+    const menu = h("div", { class: "ai-menu" },
+      h("div", { class: "ai-menu-info" }, h("strong", {}, maskKey(k ?? "")), h("span", { class: "muted small" }, isRemembered() ? "Remembered on this device" : "Forgotten when this tab closes")),
+      h("button", {
+        class: "ai-menu-item danger",
+        onclick: () => { this.stop(); forgetKey(); menu.remove(); toast("API key removed from this browser", "info"); this.render(); },
+      }, icon("trash"), h("span", {}, "Remove key from this browser")),
+    );
+    const btn = e.currentTarget as HTMLElement;
+    const r = btn.getBoundingClientRect(), pr = this.el.getBoundingClientRect();
+    menu.style.top = `${r.bottom - pr.top + 6}px`;
+    menu.style.right = `${pr.right - r.right}px`;
+    this.el.querySelector(".ai-menu")?.remove();
+    this.el.append(menu);
+    const off = (ev: PointerEvent) => { if (!menu.contains(ev.target as Node)) { menu.remove(); window.removeEventListener("pointerdown", off, true); } };
+    setTimeout(() => window.addEventListener("pointerdown", off, true));
+  }
+
+  private newChat() {
+    this.stop();
+    this.messages = [];
+    this.lastSummary = "";
+    this.body.replaceChildren();
+    this.render();
+  }
+
+  // ---------------------------------------------------------------- conversation
+
+  private log(): HTMLElement {
+    return this.body.querySelector(".ai-log") as HTMLElement;
+  }
+
+  private scroll() {
+    const log = this.log();
+    if (log) log.scrollTop = log.scrollHeight;
+  }
+
+  private bubble(cls: string, text = ""): HTMLElement {
+    this.log().querySelector(".ai-welcome")?.remove();
+    const b = h("div", { class: `ai-msg ${cls}` }, text);
+    this.log().append(b);
+    this.scroll();
+    return b;
+  }
+
+  private togglePause() {
+    if (!this.running) return;
+    this.running.paused = !this.running.paused;
+    this.renderChat();
+  }
+
+  private stop() {
+    if (!this.running) return;
+    this.running.abort.abort();
+    this.running.paused = false;
+  }
+
+  private async send() {
+    const text = this.input?.value.trim();
+    const key = getKey();
+    if (!text || this.running || !key) return;
+    this.input.value = "";
+    this.bubble("user", text);
+
+    // Tell Claude what's in the design now if it changed since it last looked.
+    const summary = designSummary(this.host);
+    const blocks: Block[] = [];
+    if (summary !== this.lastSummary) blocks.push({ type: "text", text: `<current_design>\n${summary}\n</current_design>` });
+    blocks.push({ type: "text", text });
+    const last = this.messages[this.messages.length - 1];
+    if (last?.role === "user" && Array.isArray(last.content)) last.content.push(...blocks); // after a stop mid-task
+    else this.messages.push({ role: "user", content: blocks });
+
+    const ctl = { abort: new AbortController(), paused: false };
+    this.running = ctl;
+    this.host.busy(true);
+    this.renderChat();
+    let reply: HTMLElement | null = null;
+    // One live progress line that always sits at the bottom of the log: what Claude is doing, for how long.
+    const t0 = performance.now();
+    let steps = 0;
+    let label = "Connecting to Claude";
+    let detail = "";
+    const live = h("div", { class: "ai-live" },
+      h("span", { class: "ai-spinner" }), h("span", { class: "ai-live-label" }), h("span", { class: "ai-live-time" }));
+    const paint = () => {
+      const secs = Math.round((performance.now() - t0) / 1000);
+      const text = (steps ? `Step ${steps + 1} · ` : "") + label + (detail ? ` ${detail}` : "") + (ctl.paused ? " (paused)" : "");
+      const time = secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, "0")}s`;
+      (live.children[1] as HTMLElement).textContent = text;
+      (live.children[2] as HTMLElement).textContent = time;
+      this.setLauncher({ text, time });
+    };
+    const showLive = () => { this.log().append(live); paint(); this.scroll(); };
+    const tick = window.setInterval(paint, 1000);
+    showLive();
+    let lastPaint = 0;
+    try {
+      for (let turn = 0; turn < 60; turn++) {
+        label = steps ? "Thinking about the next step" : "Thinking";
+        detail = "";
+        paint();
+        const { content, results, stop } = await streamTurn(key, SYSTEM, TOOLS, this.messages, {
+          onText: (d) => {
+            if (!reply) { reply = this.bubble("assistant"); showLive(); }
+            reply.textContent += d;
+            this.scroll();
+          },
+          onProgress: (p) => {
+            if (p.phase === "thinking") { label = steps ? "Thinking about the next step" : "Planning the design"; detail = ""; }
+            else if (p.phase === "writing") { label = "Writing"; detail = ""; }
+            else if (p.phase === "tool") {
+              label = TOOL_WORDS[p.tool ?? ""] ?? "Working";
+              const names = p.names ?? [];
+              detail = names.length ? `: ${names.slice(-2).join(", ")}${names.length > 2 ? ` (+${names.length - 2})` : ""}` : "";
+            }
+            const now = performance.now();
+            if (now - lastPaint > 120) { lastPaint = now; paint(); }
+          },
+          onTool: async (call) => {
+            while (ctl.paused && !ctl.abort.signal.aborted) { paint(); await sleep(100); }
+            if (ctl.abort.signal.aborted) return { content: "Stopped by the user.", is_error: true };
+            reply = null;
+            label = call.name === "check_design" ? "Waiting for the CAD kernel to finish" : stepLabel(call.name, call.input); detail = ""; paint();
+            const step = this.bubble("step", stepLabel(call.name, call.input));
+            const r = await runTool(this.host, call.name, call.input).catch((e) => ({ content: String(e?.message ?? e), is_error: true, added: undefined }));
+            if (r.is_error) step.classList.add("is-error");
+            if ((r as any).added?.length && performance.now() - this.lastFocus > 1200) { this.lastFocus = performance.now(); this.host.focus(); }
+            steps++;
+            label = "Thinking about the next step"; detail = "";
+            showLive();
+            return r;
+          },
+        }, ctl.abort.signal);
+        this.messages.push({ role: "assistant", content });
+        if (stop === "tool_use" && results.length) { this.messages.push({ role: "user", content: results }); continue; }
+        if (stop === "max_tokens") this.bubble("status", "Claude hit its output limit. Say “continue” to carry on.");
+        break;
+      }
+      this.lastSummary = designSummary(this.host);
+    } catch (err) {
+      if (ctl.abort.signal.aborted) this.bubble("status", "Stopped. Everything built so far stays in your design (⌘Z to undo).");
+      else {
+        const msg = err instanceof ApiError ? err.message : "Couldn't reach Anthropic. Check your connection and try again.";
+        this.bubble("error", msg);
+        if (err instanceof ApiError && err.status === 401) { forgetKey(); setTimeout(() => this.render(), 2500); }
+      }
+      // A turn cut short never reached the history; make sure the next message follows a valid turn order.
+      this.lastSummary = "";
+    } finally {
+      window.clearInterval(tick);
+      live.remove();
+      this.setLauncher(null);
+      this.running = null;
+      this.host.busy(false);
+      if (getKey()) this.renderChat();
+      this.host.focus();
+      this.scroll();
+    }
+  }
+}
+
+const TOOL_WORDS: Record<string, string> = {
+  get_design: "Reading your design",
+  add_group: "Setting up a part",
+  add_shapes: "Preparing shapes",
+  update_part: "Preparing changes",
+  copy_part: "Preparing copies",
+  delete_parts: "Tidying up",
+  set_design_name: "Naming the design",
+  check_design: "Checking the build",
+};
+
+function stepLabel(name: string, input: any): string {
+  const n = (s: any) => (typeof s === "string" && s ? s : "");
+  switch (name) {
+    case "get_design": return "Looking at the design";
+    case "check_design": return "Checking the build";
+    case "set_design_name": return `Named it “${n(input?.name)}”`;
+    case "add_group": return `New part: ${n(input?.name) || "group"}`;
+    case "add_shapes": {
+      const s: any[] = Array.isArray(input?.shapes) ? input.shapes : [];
+      const holes = s.filter((x) => x?.hole).length;
+      const names = s.map((x) => n(x?.name) || x?.kind).filter(Boolean);
+      const what = names.length <= 2 ? names.join(" and ") : `${names.slice(0, 2).join(", ")} +${names.length - 2} more`;
+      return `${holes === s.length ? "Cut" : "Added"} ${what}`;
+    }
+    case "update_part": return `Adjusted ${n(input?.name) || "a part"}`;
+    case "copy_part": return `Copied ×${Array.isArray(input?.copies) ? input.copies.length : 1}`;
+    case "delete_parts": return `Removed ${Array.isArray(input?.ids) ? input.ids.length : 1} part(s)`;
+  }
+  return name;
+}
+
+export { MODEL };
