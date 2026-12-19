@@ -37,7 +37,7 @@ export function fmtNum(v: number): string {
 export function fmtSf(sf: number): string {
   // Two decimals near and below 1, so 0.96 is never shown as a reassuring "1.0"
   if (sf > 9999) return ">9,999";
-  return !Number.isFinite(sf) ? "–" : sf >= 100 ? Math.round(sf).toLocaleString("en-US") : sf < 1.095 ? sf.toFixed(2) : sf.toFixed(1);
+  return !Number.isFinite(sf) ? "–" : sf >= 100 ? Math.round(sf).toLocaleString("en-US") : sf < 9.995 ? sf.toFixed(2) : sf.toFixed(1);
 }
 
 export function fmtMass(kg: number): string {
@@ -45,7 +45,7 @@ export function fmtMass(kg: number): string {
   return kg >= 1 ? `${fmtNum(kg)} kg` : `${fmtNum(kg * 1000)} g`;
 }
 
-const pct = (v: number) => `${v >= 0 ? "+" : "−"}${Math.abs(v) < 10 ? Math.abs(v).toFixed(1) : Math.round(Math.abs(v))}%`;
+const pct = (v: number) => Math.abs(v) < 0.05 ? "0%" : `${v >= 0 ? "+" : "−"}${Math.abs(v) < 10 ? Math.abs(v).toFixed(1) : Math.round(Math.abs(v))}%`;
 const vec = (v: ArrayLike<number>) => `(${fmtNum(v[0])}, ${fmtNum(v[1])}, ${fmtNum(v[2])})`;
 
 export type Verdict = "ok" | "warn" | "bad";
@@ -95,13 +95,24 @@ export function assess(w: Workings, requiredSf: number, curveOf: Omit<CurveInfo,
   const gridShift = coarse !== null && coarse !== undefined && coarse > 0 ? point.value / coarse - 1 : null;
   const need = Math.max(1, requiredSf);
   const state = stateOf(point.value, curve);
-  const verdict: Verdict = sf < 1 ? "bad" : sf < need ? "warn" : "ok";
-  const headline = !Number.isFinite(sf) ? "No stress to judge."
+  // Brittle materials are judged on pulling stress only. If the part is mostly being squashed, that says little.
+  const crushOnly = w.criterion === "maxPrincipal" && w.stress.maxCrush > Math.max(point.value, 1e-9) * 2;
+  const roughGrid = gridShift !== null && Math.abs(gridShift) > GRID_ROUGH;
+  let verdict: Verdict = sf < 1 ? "bad" : sf < need ? "warn" : "ok";
+  let headline = !Number.isFinite(sf) ? "No stress to judge."
     : state === "permanent" ? `Stress is above the yield strength (${fmtNum(strength)} MPa) but below the ultimate strength (${fmtNum(curve.ultimate!)} MPa): the part is likely to stay bent.`
     : state === "failure" && curve.kind === "metal" ? `Stress is above the ultimate strength (${fmtNum(curve.ultimate!)} MPa) under this load.`
     : sf < 1 ? "Stress is above the material's strength under this load."
     : sf < need ? `Below the safety factor set (${fmtSf(need)}).`
     : `Meets the safety factor set (${fmtSf(need)}) under this load.`;
+  if (verdict === "ok" && !Number.isFinite(sf)) verdict = "warn";
+  if (verdict === "ok" && crushOnly) {
+    verdict = "warn";
+    headline = `Not judged: the part is mostly being squashed (up to ${fmtNum(w.stress.maxCrush)} MPa) and crushing is not checked for this material. Only the pulling stress (${fmtNum(point.value)} MPa) was compared with its strength.`;
+  } else if (verdict === "ok" && roughGrid) {
+    verdict = "warn";
+    headline = `Meets the safety factor set (${fmtSf(need)}), but the stress has not settled between grids, so this is rough.`;
+  }
   return {
     stress: point.value, basis: useAway ? "away" : "typical", point, strength, sf,
     sfTypical: div(strength, typical.value), sfHotSpot: away ? div(strength, away.value) : null, sfAnywhere: div(strength, w.stress.max.value),
@@ -120,6 +131,7 @@ export const LIMITS: string[] = [
   "Stress at the edges of held faces is left out of the safety factor, because the rigid hold exaggerates it. The real stress there can still be the highest in the part.",
   "A force is spread evenly over the whole face you pick, in one direction, as if glued on. It is not a pressure, and not a pin or bolt pressing on one side of a hole.",
   "Walls thinner than about 4 cubes of the grid come out too stiff, so their real stress is higher than shown.",
+  "The part is assumed solid all the way through. A 3D print with infill is much weaker and lighter than shown.",
   "Brittle materials (glass, stone, concrete) are checked for pulling stress only, not crushing. Temperature is ignored.",
   "Held faces are fixed perfectly rigidly over their whole area, in every direction (a face resting on a support cannot lift off). Real bolts, glue and clamps give a little and can be the weak point themselves. If the part is really only pinned, resting or bolted at a few points, stresses elsewhere can be much higher than shown.",
   "The part is built from small cubes. Stress right at sharp inside corners, small holes, thin walls and curved or sloped surfaces is only roughly captured.",
@@ -218,7 +230,7 @@ export function buildWorkings(w: Workings, ctx: WorkingsContext): { simple: Sect
     {
       title: "What came out",
       lines: [
-        ["Stress used", `${fmtNum(a.stress)} MPa (${basisText})`],
+        [w.criterion === "maxPrincipal" ? "Pulling stress used" : "Stress used", `${fmtNum(a.stress)} MPa (${basisText})`],
         ["Safety factor", `${fmtNum(a.strength)} ÷ ${fmtNum(a.stress)} = ${fmtSf(a.sf)}`],
         ["Moves at most", `${fmtNum(w.maxDisp)} mm`],
         ["Mass", fmtMass(w.mass)],
@@ -300,6 +312,7 @@ export function buildWorkings(w: Workings, ctx: WorkingsContext): { simple: Sect
       lines: [
         ["Level that " + (PEAK_SHARE * 100).toFixed(1) + "% of grid points stay under", `${fmtNum(w.stress.typicalPeak.value)} MPa (${w.stress.pointsAboveTypical.toLocaleString("en-US")} grid points are above it)`],
         ["Highest point away from held faces", w.stress.maxAwayFromHeld ? `${fmtNum(w.stress.maxAwayFromHeld.value)} MPa (leaves out points within ${w.heldLayers} cubes of a held face)` : "none: every point is next to a held face"],
+        ...(w.criterion === "maxPrincipal" ? [["Largest squashing stress away from held faces", `${fmtNum(w.stress.maxCrush)} MPa (not compared with anything: crushing is not checked)`] as Line] : []),
         ["Highest point anywhere", `${fmtNum(w.stress.max.value)} MPa`],
         `The safety factor uses ${basisText}. It takes the higher of the first two figures above. Points right next to a held face are left out because a perfectly rigid hold creates stress spikes at its edges that grow without limit as the grid gets finer; the real stress there depends on how the part is actually fixed.`,
         "Stress state at the point that sets the safety factor:",

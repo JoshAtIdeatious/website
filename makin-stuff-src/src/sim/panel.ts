@@ -685,7 +685,7 @@ export class SimPanel {
       return h("div", { class: "sim-results" },
         h("div", { class: "sim-stats" },
           stat("Safety factor", fmtSf(a.sf), a.verdict, `${this.mat.strengthName} ÷ highest stress = ${fmtNum(a.strength)} ÷ ${fmtNum(a.stress)}. Aiming for ${fmtSf(this.needSf)}.`),
-          stat("Stress used", `${fmtNum(a.stress)} MPa`, "", `The highest stress in the part, leaving out the edges of held faces. ${this.mat.strengthName} of ${this.mat.label}: ${fmtNum(a.strength)} MPa`),
+          stat(r.workings.criterion === "maxPrincipal" ? "Pulling stress used" : "Stress used", `${fmtNum(a.stress)} MPa`, "", `The highest stress in the part, leaving out the edges of held faces. ${this.mat.strengthName} of ${this.mat.label}: ${fmtNum(a.strength)} MPa`),
           stat("Moves at most", `${fmtNum(r.maxDisp)} mm`, ""),
           stat("Mass", fmtMass(r.mass), "")),
         a.stateLabel ? h("p", { class: "sim-state " + (a.state === "elastic" ? "ok" : a.state === "permanent" ? "warn" : "bad") }, a.stateLabel) : null,

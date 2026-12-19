@@ -53,6 +53,7 @@ export interface Workings {
     max: StressPoint; // the single highest cube anywhere
     maxAwayFromHeld: StressPoint | null; // the highest cube not next to a held face (null if every cube is next to one)
     pointsAboveTypical: number;
+    maxCrush: number; // MPa: the largest squashing (most negative principal) stress away from held faces, as a positive number
   };
   maxDisp: number; // mm
   mass: number; // kg
@@ -307,6 +308,17 @@ export function staticJob(req: StaticJob, progress: (stage: string, frac: number
   if (!r.converged && r.iterations > 0 && !(r.checks.residual < 1e-3)) {
     throw new Error("The test couldn't be solved: the part is free to slide or spin on the faces it's held by. Hold a whole face (not just an edge or a thin strip), or more than one face.");
   }
+  // The held faces must push back with the whole load, and nothing can move further than the part is big. If
+  // not, a loaded piece isn't joined to a held one (or the part can swing freely) and the numbers mean nothing.
+  {
+    const c = r.checks, f = Math.hypot(...c.applied);
+    const out = Math.hypot(c.applied[0] + c.reaction[0], c.applied[1] + c.reaction[1], c.applied[2] + c.reaction[2]);
+    const bb = meshBounds(req.tris);
+    const span = Math.hypot(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]);
+    if ((f > 0 && out > 0.01 * f) || r.maxDisp > span) {
+      throw new Error("The test couldn't be solved: a loaded piece isn't joined to a held piece, or the part is free to slide or spin. Check the part is one solid piece and hold a whole face.");
+    }
+  }
   if (!r.converged && r.iterations > 0) warnings.push("The solver didn't fully settle; treat the numbers as rough.");
   if (req.supports.some((x) => wrapsRound(x.tris))) {
     warnings.push("A hole or round face is held rigidly all the way round. A real bolt or pin only presses on one side and lets the hole stretch, so the real stress beside the hole can be several times higher than shown. Treat the result next to that hole as unknown.");
@@ -335,6 +347,16 @@ export function staticJob(req: StaticJob, progress: (stage: string, frac: number
   const stress = sampleNodal(grid, used, r.stress, 1, mesh.positions);
   const mass = (meshVol * mat.density) / 1e9; // mm³ × kg/m³ → kg
 
+  // Largest squashing stress away from held faces (brittle materials are judged on pulling only, so this is shown beside it)
+  let maxCrush = 0;
+  {
+    const near = nearHeld(r, loads.fixed, HELD_LAYERS);
+    for (let n = 0; n < used.length; n++) {
+      if (!used[n] || near[n] || r.weight[n] < MIN_STRESS_WEIGHT) continue;
+      const p3 = principalStresses(r.tensor.subarray(n * 6, n * 6 + 6))[2];
+      if (-p3 > maxCrush) maxCrush = -p3;
+    }
+  }
   const workings: Workings = {
     material: mat, criterion,
     grid: { h: grid.h, nx: grid.nx, ny: grid.ny, nz: grid.nz, cubes, points: countUsed(used), unknowns: 0, partVolume: meshVol, gridVolume: voxVol },
@@ -345,7 +367,7 @@ export function staticJob(req: StaticJob, progress: (stage: string, frac: number
       typicalPeak: stressPoint(grid, r, criterion, pk.typicalAt),
       max: stressPoint(grid, r, criterion, pk.maxAt),
       maxAwayFromHeld: pk.awayAt >= 0 ? stressPoint(grid, r, criterion, pk.awayAt) : null,
-      pointsAboveTypical: pk.above,
+      pointsAboveTypical: pk.above, maxCrush,
     },
     maxDisp: r.maxDisp, mass, gridCheck,
   };

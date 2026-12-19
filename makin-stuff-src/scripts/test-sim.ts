@@ -82,7 +82,7 @@ function setup(tris: Float32Array, target: number, fixAt: [number, number, numbe
   const cp = curvePoints({ kind: "metal", E: 200000, strength: 250, ultimate: 400, breakStrain: 0.2 })!;
   check(Math.abs(cp.solid[1][0] - 0.00125) < 1e-12 && cp.solid[1][1] === 250 && Math.abs(cp.solid.at(-1)![1] - 400) < 1e-9 && cp.solid.at(-1)![0] === 0.2 && cp.solid.every((q, i) => i === 0 || q[1] >= cp.solid[i - 1][1]), "steel curve: yield at 0.125% strain, rises to 400 MPa at 20%");
   const a = built.assessment;
-  check(Math.abs(a.sf - 250 / a.stress) < 1e-12, `safety factor ${fmtSf(a.sf)} = 250 ÷ ${fmtNum(a.stress)}`);
+  check(Math.abs(a.sf - 250 / a.stress) < 1e-12 && fmtSf(1.96) === "1.96" && fmtSf(0.996) === "1.00" && fmtSf(12.34) === "12.3", `safety factor ${fmtSf(a.sf)} = 250 ÷ ${fmtNum(a.stress)}`);
   const line = `${fmtNum(250)} MPa ÷ ${fmtNum(a.stress)} MPa = ${fmtSf(a.sf)}`;
   check(workingsText(built.simple).includes(line) && workingsText(built.detailed).includes(line), "simple and detailed workings show the same safety-factor sum");
   check(assess(w, 2).verdict === (a.sf >= 2 ? "ok" : a.sf >= 1 ? "warn" : "bad") && assess(w, 50).verdict !== "ok", "verdict follows the safety factor asked for");
@@ -101,6 +101,25 @@ function setup(tris: Float32Array, target: number, fixAt: [number, number, numbe
   for (const l of w.loads) fsum += l.magnitude;
   check(Math.abs(Math.hypot(...w.checks.applied) - fsum) < 1e-6, "force put on the grid equals the force asked for");
   check(Math.abs(w.checks.reaction[0] + 1000) < 0.1, `bar reaction ${w.checks.reaction[0].toFixed(2)} N balances 1000 N`);
+}
+
+// A loaded piece that isn't joined to the held piece must be refused, never given a result
+{
+  const a1 = box(20, 10, 10), b1 = Float32Array.from(box(20, 10, 10), (v, i) => (i % 3 === 0 ? v + 40 : v));
+  const both = new Float32Array(a1.length + b1.length); both.set(a1); both.set(b1, a1.length);
+  let refused = false;
+  try { staticJob({ tris: both, target: 4000, material: { E: 69000, nu: 0.33, yield: 276, density: 2700 }, supports: [{ tris: facePatch(a1, nearestTriangle(a1, [0, 5, 5])) }], loads: [{ tris: facePatch(b1, nearestTriangle(b1, [60, 5, 5])), force: [1000, 0, 0] }] }); }
+  catch { refused = true; }
+  check(refused, "a load on a piece that isn't joined to the held piece is refused");
+}
+
+// Glass squashed end-on: pulling stress is tiny, so it must not be given a pass
+{
+  const t2 = box(10, 10, 40);
+  const glass = { E: 70000, nu: 0.22, yield: 40, density: 2500, criterion: "maxPrincipal" as const };
+  const job = staticJob({ tris: t2, target: 8000, material: glass, supports: [{ tris: facePatch(t2, nearestTriangle(t2, [5, 5, 0])) }], loads: [{ tris: facePatch(t2, nearestTriangle(t2, [5, 5, 40])), force: [0, 0, -1000] }] });
+  const a2 = assess(job.workings, 3, { kind: "brittle" });
+  check(Math.abs(job.workings.stress.maxCrush - 10) < 1.5 && a2.verdict !== "ok" && a2.headline.startsWith("Not judged"), `squashed glass column (crush ${job.workings.stress.maxCrush.toFixed(1)} MPa): not judged, no pass`);
 }
 
 // Principal stresses: known cases
