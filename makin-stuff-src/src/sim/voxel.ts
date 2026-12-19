@@ -34,6 +34,10 @@ export function meshBounds(tris: Float32Array): Bounds {
  * cast along Z, and cubes whose centres lie between an odd number of crossings are solid.
  */
 export function voxelize(tris: Float32Array, h: number, pad = 0): Grid {
+  return voxelizeWhole(tris, h, pad);
+}
+
+function voxelizeWhole(tris: Float32Array, h: number, pad = 0): Grid {
   const b = meshBounds(tris);
   const origin: [number, number, number] = [b.min[0] - pad * h, b.min[1] - pad * h, b.min[2] - pad * h];
   const nx = Math.max(1, Math.ceil((b.max[0] - origin[0]) / h - 1e-6) + pad);
@@ -78,8 +82,75 @@ export function voxelize(tris: Float32Array, h: number, pad = 0): Grid {
   return { nx, ny, nz, h, origin, solid };
 }
 
-/** Choose a cube size giving roughly `target` solid cubes, then voxelise. */
-export function voxelizeTarget(tris: Float32Array, target: number): Grid {
+/** Cubes less full than this are left out of a part-filled grid (very soft cubes slow the solver for no gain). */
+export const MIN_FILL = 0.05;
+
+/**
+ * Like `voxelize`, but each cube also knows how much of it lies inside the part (`fill`, 0 to 1), so cubes cut
+ * by the surface count for their real share instead of all or nothing. `sub` × `sub` rays are cast down each
+ * column of cubes; along the rays the share is exact.
+ */
+export function voxelizeFill(tris: Float32Array, h: number, sub = 8): Grid {
+  const b = meshBounds(tris);
+  const origin: [number, number, number] = [b.min[0], b.min[1], b.min[2]];
+  const nx = Math.max(1, Math.ceil((b.max[0] - origin[0]) / h - 1e-6));
+  const ny = Math.max(1, Math.ceil((b.max[1] - origin[1]) / h - 1e-6));
+  const nz = Math.max(1, Math.ceil((b.max[2] - origin[2]) / h - 1e-6));
+  const sx = nx * sub, sy = ny * sub, hs = h / sub;
+  const cols: number[][] = Array.from({ length: sx * sy }, () => []);
+  // Ray positions are nudged off the exact centres so rays don't run along mesh edges.
+  const ox = origin[0] + hs * 0.5013, oy = origin[1] + hs * 0.4987;
+  for (let t = 0; t < tris.length; t += 9) {
+    const ax = tris[t], ay = tris[t + 1], az = tris[t + 2];
+    const bx = tris[t + 3], by = tris[t + 4], bz = tris[t + 5];
+    const cx = tris[t + 6], cy = tris[t + 7], cz = tris[t + 8];
+    const det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+    if (Math.abs(det) < 1e-14) continue; // edge-on to the rays
+    const i0 = Math.max(0, Math.ceil((Math.min(ax, bx, cx) - ox) / hs));
+    const i1 = Math.min(sx - 1, Math.floor((Math.max(ax, bx, cx) - ox) / hs));
+    const j0 = Math.max(0, Math.ceil((Math.min(ay, by, cy) - oy) / hs));
+    const j1 = Math.min(sy - 1, Math.floor((Math.max(ay, by, cy) - oy) / hs));
+    for (let j = j0; j <= j1; j++) {
+      const py = oy + j * hs;
+      for (let i = i0; i <= i1; i++) {
+        const px = ox + i * hs;
+        const l1 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / det;
+        const l2 = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / det;
+        const l3 = 1 - l1 - l2;
+        if (l1 < 0 || l2 < 0 || l3 < 0) continue;
+        cols[i + sx * j].push(l1 * az + l2 * bz + l3 * cz);
+      }
+    }
+  }
+  const fill = new Float32Array(nx * ny * nz);
+  const share = 1 / (sub * sub * h);
+  for (let j = 0; j < sy; j++) for (let i = 0; i < sx; i++) {
+    const zs = cols[i + sx * j];
+    if (zs.length < 2) continue;
+    zs.sort((a, b) => a - b);
+    const ci = Math.floor(i / sub), cj = Math.floor(j / sub);
+    for (let p = 0; p + 1 < zs.length; p += 2) {
+      const z0 = zs[p] - origin[2], z1 = zs[p + 1] - origin[2];
+      const k0 = Math.max(0, Math.floor(z0 / h)), k1 = Math.min(nz - 1, Math.floor(z1 / h));
+      for (let k = k0; k <= k1; k++) {
+        const len = Math.min(z1, (k + 1) * h) - Math.max(z0, k * h);
+        if (len > 0) fill[ci + nx * (cj + ny * k)] += len * share;
+      }
+    }
+  }
+  const solid = new Uint8Array(nx * ny * nz);
+  for (let e = 0; e < fill.length; e++) {
+    if (fill[e] >= MIN_FILL) { solid[e] = 1; if (fill[e] > 1) fill[e] = 1; } else fill[e] = 0;
+  }
+  return { nx, ny, nz, h, origin, solid, fill };
+}
+
+/**
+ * Choose a cube size giving roughly `target` solid cubes, then voxelise. With `partFilled`, cubes cut by the
+ * surface carry their real share of material (used by stress tests, where it makes stiffness much more accurate).
+ */
+export function voxelizeTarget(tris: Float32Array, target: number, partFilled = false): Grid {
+  const voxelize = partFilled ? (t: Float32Array, hh: number) => voxelizeFill(t, hh) : voxelizeWhole;
   const vol = meshVolume(tris);
   const b = meshBounds(tris);
   const size = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);

@@ -11,6 +11,8 @@ export interface Grid {
   h: number; // cube size, mm
   origin: [number, number, number]; // world position of the grid's min corner
   solid: Uint8Array; // per element: 1 = material, 0 = empty (index i + nx*(j + ny*k))
+  /** Per element: the share of the cube inside the part (cubes cut by the surface are softer by that share). Absent = all 1. */
+  fill?: Float32Array;
 }
 
 export interface Material {
@@ -18,6 +20,7 @@ export interface Material {
   nu: number; // Poisson's ratio
   yield: number; // yield (or failure) strength, MPa
   density: number; // kg/m³
+  criterion?: Criterion; // how stress is judged against the strength (von Mises unless set)
 }
 
 export interface Loads {
@@ -352,41 +355,86 @@ function dot(a: Float64Array, b: Float64Array): number {
   return s;
 }
 
-/**
- * Von Mises stress (MPa) at the centre of each solid element.
- * `stiff[n]` is the element's modulus as a fraction of E (1 for plain analysis).
- */
-export function vonMises(en: { nodes: Int32Array }, u: Float64Array, E: number, nu: number, h: number, stiff?: Float64Array): Float32Array {
+/** How a material is judged: ductile metals and plastics by von Mises stress, brittle ones by their largest pulling stress. */
+export type Criterion = "vonMises" | "maxPrincipal";
+
+/** Von Mises stress of a stress state [xx, yy, zz, yz, xz, xy]. */
+export function vonMisesOf(s: ArrayLike<number>): number {
+  return Math.sqrt(0.5 * ((s[0] - s[1]) ** 2 + (s[1] - s[2]) ** 2 + (s[2] - s[0]) ** 2) + 3 * (s[3] * s[3] + s[4] * s[4] + s[5] * s[5]));
+}
+
+/** Principal stresses of [xx, yy, zz, yz, xz, xy], largest first (closed form for a symmetric 3 × 3 matrix). */
+export function principalStresses(s: ArrayLike<number>): [number, number, number] {
+  const m = (s[0] + s[1] + s[2]) / 3;
+  const a = s[0] - m, b = s[1] - m, c = s[2] - m;
+  const p2 = (a * a + b * b + c * c + 2 * (s[3] * s[3] + s[4] * s[4] + s[5] * s[5])) / 6;
+  const p = Math.sqrt(p2);
+  if (!(p > 1e-300)) return [m, m, m];
+  // det of the deviator / p³, halved
+  const det = a * (b * c - s[3] * s[3]) - s[5] * (s[5] * c - s[3] * s[4]) + s[4] * (s[5] * s[3] - b * s[4]);
+  const r = Math.min(1, Math.max(-1, det / (2 * p * p2)));
+  const phi = Math.acos(r) / 3;
+  const e1 = m + 2 * p * Math.cos(phi);
+  const e3 = m + 2 * p * Math.cos(phi + (2 * Math.PI) / 3);
+  return [e1, 3 * m - e1 - e3, e3];
+}
+
+/** The number a stress state is judged by: von Mises, or the largest pulling (tensile) principal stress. */
+export function governing(s: ArrayLike<number>, criterion: Criterion): number {
+  return criterion === "maxPrincipal" ? Math.max(0, principalStresses(s)[0]) : vonMisesOf(s);
+}
+
+/** Stress [xx, yy, zz, yz, xz, xy] (MPa) at the 8 corners of solid element `n`: 48 numbers. */
+export function cornerStresses(en: { nodes: Int32Array }, u: Float64Array, E: number, nu: number, h: number, n: number, out = new Float64Array(48)): Float64Array {
   const D = elasticity(nu);
-  const nEl = en.nodes.length / 8;
-  const out = new Float32Array(nEl);
-  const eps = new Float64Array(6);
   const ue = new Float64Array(24);
-  for (let n = 0; n < nEl; n++) {
-    for (let a = 0; a < 8; a++) {
-      const b = en.nodes[n * 8 + a] * 3;
-      ue[3 * a] = u[b]; ue[3 * a + 1] = u[b + 1]; ue[3 * a + 2] = u[b + 2];
+  const eps = new Float64Array(6);
+  for (let a = 0; a < 8; a++) {
+    const b = en.nodes[n * 8 + a] * 3;
+    ue[3 * a] = u[b]; ue[3 * a + 1] = u[b + 1]; ue[3 * a + 2] = u[b + 2];
+  }
+  for (let q = 0; q < 8; q++) {
+    const B = CORNER_B[q];
+    for (let r = 0; r < 6; r++) {
+      let t = 0;
+      const row = B[r];
+      for (let c = 0; c < 24; c++) t += row[c] * ue[c];
+      eps[r] = t / h; // strain scales with 1/h
     }
-    // Largest of the eight corner stresses: the cube's surface value, not its smaller centre value
-    let best = 0;
-    for (const B of CORNER_B) {
-      for (let r = 0; r < 6; r++) {
-        let s = 0;
-        const row = B[r];
-        for (let c = 0; c < 24; c++) s += row[c] * ue[c];
-        eps[r] = s / h; // strain scales with 1/h
-      }
-      const k = E * (stiff ? stiff[n] : 1);
-      const sx = k * (D[0][0] * eps[0] + D[0][1] * eps[1] + D[0][2] * eps[2]);
-      const sy = k * (D[1][0] * eps[0] + D[1][1] * eps[1] + D[1][2] * eps[2]);
-      const sz = k * (D[2][0] * eps[0] + D[2][1] * eps[1] + D[2][2] * eps[2]);
-      const tyz = k * D[3][3] * eps[3], txz = k * D[4][4] * eps[4], txy = k * D[5][5] * eps[5];
-      const vm = Math.sqrt(0.5 * ((sx - sy) ** 2 + (sy - sz) ** 2 + (sz - sx) ** 2) + 3 * (tyz * tyz + txz * txz + txy * txy));
-      if (vm > best) best = vm;
-    }
-    out[n] = best;
+    const o = q * 6;
+    out[o] = E * (D[0][0] * eps[0] + D[0][1] * eps[1] + D[0][2] * eps[2]);
+    out[o + 1] = E * (D[1][0] * eps[0] + D[1][1] * eps[1] + D[1][2] * eps[2]);
+    out[o + 2] = E * (D[2][0] * eps[0] + D[2][1] * eps[1] + D[2][2] * eps[2]);
+    out[o + 3] = E * D[3][3] * eps[3];
+    out[o + 4] = E * D[4][4] * eps[4];
+    out[o + 5] = E * D[5][5] * eps[5];
   }
   return out;
+}
+
+/**
+ * Stress [xx, yy, zz, yz, xz, xy] (MPa) at every grid point: the average of what the cubes meeting there say,
+ * each weighted by how full it is. Averaging is the usual way to read stress from this kind of element; it
+ * evens out the jumps from cube to cube. 6 numbers per grid point (zeros where no cube touches).
+ */
+export function nodalStress(g: Grid, en: { nodes: Int32Array; elems: Int32Array }, u: Float64Array, E: number, nu: number): { tensor: Float32Array; weight: Float32Array } {
+  const N = nodeCount(g);
+  const sum = new Float64Array(N * 6);
+  const wsum = new Float32Array(N);
+  const nEl = en.nodes.length / 8;
+  const cs = new Float64Array(48);
+  for (let n = 0; n < nEl; n++) {
+    cornerStresses(en, u, E, nu, g.h, n, cs);
+    const w = g.fill ? g.fill[en.elems[n]] : 1;
+    for (let q = 0; q < 8; q++) {
+      const node = en.nodes[n * 8 + q];
+      wsum[node] += w;
+      for (let c = 0; c < 6; c++) sum[node * 6 + c] += w * cs[q * 6 + c];
+    }
+  }
+  const out = new Float32Array(N * 6);
+  for (let node = 0; node < N; node++) if (wsum[node] > 0) for (let c = 0; c < 6; c++) out[node * 6 + c] = sum[node * 6 + c] / wsum[node];
+  return { tensor: out, weight: wsum };
 }
 
 /** The value below which `frac` of the entries lie (e.g. 0.995 for a peak that ignores a few spikes). */
@@ -396,36 +444,71 @@ export function percentile(values: ArrayLike<number>, frac: number): number {
   return arr[Math.min(arr.length - 1, Math.max(0, Math.floor(frac * (arr.length - 1))))];
 }
 
+/**
+ * Grid points with less material than this around them (in cubes) are not searched for the peak stress: they sit
+ * on slivers of cut cubes, mostly outside the real surface, where the stress is an extrapolation.
+ */
+export const MIN_STRESS_WEIGHT = 0.5;
+
+/** Independent checks on a solve, worked out from the answer itself rather than taken from the solver. */
+export interface SolveChecks {
+  applied: [number, number, number]; // sum of the forces put on the part, N
+  reaction: [number, number, number]; // sum of the forces the held nodes push back with, N (should be −applied)
+  residual: number; // |f − K·u| over the free points ÷ |f| (0 = exact)
+  work: number; // ½ u·f, N·mm
+  strainEnergy: number; // ½ u·K·u, N·mm (should equal the work)
+}
+
 export interface StaticResult {
   u: Float64Array;
-  stress: Float32Array; // per solid element, MPa
+  stress: Float32Array; // per grid point, MPa: the governing stress for the material's criterion (0 where no cube touches)
+  tensor: Float32Array; // per grid point × 6: xx yy zz yz xz xy, MPa
+  weight: Float32Array; // per grid point: how many cubes' worth of material meet there (8 inside the part, less at its surface)
   elems: Int32Array; // grid index of each solid element
+  nodes: Int32Array; // 8 per solid element
   maxDisp: number; // mm
-  peakStress: number; // MPa (99.5th percentile, so one spiky corner cube doesn't dominate)
-  maxStress: number; // MPa
+  maxStress: number; // MPa, the largest at any grid point
   compliance: number; // N·mm (work done by the loads; lower = stiffer)
   converged: boolean;
   iterations: number;
+  tol: number;
+  checks: SolveChecks;
 }
 
 export function staticAnalysis(g: Grid, mat: Material, loads: Loads, onProgress?: (frac: number) => void): StaticResult {
   const Ke = unitStiffness(mat.nu);
   const en = elementNodes(g);
   const scale = new Float64Array(en.elems.length).fill(mat.E * g.h);
+  if (g.fill) for (let n = 0; n < scale.length; n++) scale[n] *= g.fill[en.elems[n]];
+  const tol = 1e-6;
   const sol = solve(g, Ke, en, scale, loads, {
-    tol: 1e-6, maxIter: 600,
+    tol, maxIter: 600,
     onProgress: onProgress && ((_it, res) => onProgress(Math.min(0.95, Math.max(0, Math.log10(res) / -6)))),
   });
-  const stress = vonMises(en, sol.u, mat.E, mat.nu, g.h);
+  const { tensor, weight } = nodalStress(g, en, sol.u, mat.E, mat.nu);
+  const stress = new Float32Array(tensor.length / 6);
+  for (let n = 0; n < stress.length; n++) stress[n] = governing(tensor.subarray(n * 6, n * 6 + 6), mat.criterion ?? "vonMises");
   let maxDisp = 0;
   for (let i = 0; i < sol.u.length; i += 3) maxDisp = Math.max(maxDisp, Math.hypot(sol.u[i], sol.u[i + 1], sol.u[i + 2]));
   let maxStress = 0;
-  for (const s of stress) maxStress = Math.max(maxStress, s);
+  for (let n = 0; n < stress.length; n++) if (weight[n] >= MIN_STRESS_WEIGHT) maxStress = Math.max(maxStress, stress[n]);
+  // K·u everywhere (no masking): at free points it should equal the applied force, at held points it is the reaction
+  const Ku = new Float64Array(sol.u.length);
+  elementMatvec(en.nodes, scale, Ke, sol.u, Ku);
+  const applied: [number, number, number] = [0, 0, 0], reaction: [number, number, number] = [0, 0, 0];
+  let r2 = 0, f2 = 0;
+  for (let n = 0; n < loads.fixed.length; n++) for (let d = 0; d < 3; d++) {
+    const i = n * 3 + d;
+    if (loads.fixed[n]) { reaction[d] += Ku[i]; continue; }
+    applied[d] += loads.force[i];
+    r2 += (loads.force[i] - Ku[i]) ** 2;
+    f2 += loads.force[i] ** 2;
+  }
   return {
-    u: sol.u, stress, elems: en.elems, maxDisp, maxStress,
-    peakStress: percentile(stress, 0.995),
+    u: sol.u, stress, tensor, weight, elems: en.elems, nodes: en.nodes, maxDisp, maxStress,
     compliance: dot(sol.u, loads.force),
-    converged: sol.converged, iterations: sol.iterations,
+    converged: sol.converged, iterations: sol.iterations, tol,
+    checks: { applied, reaction, residual: Math.sqrt(r2) / (Math.sqrt(f2) || 1), work: 0.5 * dot(sol.u, loads.force), strainEnergy: 0.5 * dot(sol.u, Ku) },
   };
 }
 

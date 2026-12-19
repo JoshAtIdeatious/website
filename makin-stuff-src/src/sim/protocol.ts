@@ -1,5 +1,6 @@
 import type { Material } from "./fe.ts";
 import type { SurfaceMesh } from "./surface.ts";
+import type { Workings } from "./job.ts";
 
 /** A face the part is held by: the picked face's triangles, in world space. */
 export interface Support { tris: Float32Array }
@@ -18,6 +19,8 @@ export type SimResponse =
     /** The part's own surface, finely divided, with the results read onto every vertex. */
     positions: Float32Array; normals: Float32Array; index: Uint32Array; disp: Float32Array; stress: Float32Array;
     peakStress: number; maxStress: number; maxDisp: number; mass: number; cubes: number; cubeSize: number; warnings: string[];
+    /** Every number behind the result, for the Advanced details section. */
+    workings: Workings;
   }
   | {
     type: "optimised"; surface: Float32Array; keptShare: number; massBefore: number; massAfter: number;

@@ -1,6 +1,8 @@
 // Checks for the simulation code (no browser needed): node --experimental-strip-types scripts/test-sim.ts
 // 1. A steel cantilever against beam theory. 2. Generative design gives a closed shape. 3. Typed-number parser.
-import { staticAnalysis, optimise, nodeCount } from "../src/sim/fe.ts";
+import { staticAnalysis, optimise, nodeCount, principalStresses, vonMisesOf } from "../src/sim/fe.ts";
+import { staticJob } from "../src/sim/job.ts";
+import { assess, buildWorkings, fmtNum, fmtSf, workingsText } from "../src/sim/workings.ts";
 import { voxelizeTarget, usedNodes, facePatch, nearestTriangle, nodesNearFace, densitySurface } from "../src/sim/voxel.ts";
 import { evalNumber } from "../src/ui/dom.ts";
 import { refineMesh, sampleNodal, weldSoup, upsampleDensity } from "../src/sim/surface.ts";
@@ -31,7 +33,10 @@ function setup(tris: Float32Array, target: number, fixAt: [number, number, numbe
   const r = staticAnalysis(g, { E: 200000, nu: 0.3, yield: 250, density: 7850 }, loads);
   check(r.converged, `cantilever solve converged (${r.iterations} iterations)`);
   check(Math.abs(r.maxDisp - 0.2) / 0.2 < 0.15, `cantilever deflection ${r.maxDisp.toFixed(3)} mm ≈ 0.200 mm`);
-  check(Math.abs(r.peakStress - 60) / 60 < 0.2, `cantilever peak stress ${r.peakStress.toFixed(1)} MPa ≈ 60 MPa`);
+  const c = r.checks;
+  check(c.residual < 1e-5, `cantilever leftover force ${c.residual.toExponential(1)} (independent of the solver)`);
+  check(Math.abs(c.applied[2] + 100) < 1e-6 && Math.abs(c.reaction[2] - 100) < 0.01 && Math.abs(c.reaction[0]) < 0.01 && Math.abs(c.reaction[1]) < 0.01, `cantilever reactions balance the load (${c.reaction.map((v) => v.toFixed(3)).join(", ")} N)`);
+  check(Math.abs(c.strainEnergy - c.work) / c.work < 1e-4, `cantilever stored energy ${c.strainEnergy.toFixed(3)} = work done ${c.work.toFixed(3)} N·mm`);
   // Results read onto the real surface: finely divided, still closed, tip moves the same as the cubes say
   const m = refineMesh(weldSoup(t), g.h * 0.75);
   const edges = new Map<string, number>();
@@ -46,6 +51,56 @@ function setup(tris: Float32Array, target: number, fixAt: [number, number, numbe
   let tip = 0;
   for (let v = 0; v < d.length; v += 3) tip = Math.max(tip, Math.abs(d[v + 2]));
   check(Math.abs(tip - r.maxDisp) / r.maxDisp < 0.05, `surface tip movement ${tip.toFixed(3)} mm matches the solve`);
+}
+
+// The whole stress-test job on the same cantilever, and the workings it reports
+{
+  const t = box(100, 10, 10);
+  const mat = { E: 200000, nu: 0.3, yield: 250, density: 7850 };
+  const job = staticJob({ tris: t, target: 20000, material: mat, supports: [{ tris: facePatch(t, nearestTriangle(t, [0, 5, 5])) }], loads: [{ tris: facePatch(t, nearestTriangle(t, [100, 5, 5])), force: [0, 0, -100] }] });
+  const w = job.workings;
+  const away = w.stress.maxAwayFromHeld!;
+  console.log(`     cantilever job: 99.5% level ${w.stress.typicalPeak.value.toFixed(1)}, away from held ${away.value.toFixed(1)}, anywhere ${w.stress.max.value.toFixed(1)} MPa (theory 60 at the root); grid check ${w.gridCheck?.typicalPeak.toFixed(1)} / ${w.gridCheck?.maxAwayFromHeld?.toFixed(1)}`);
+  check(Math.abs(w.maxDisp - 0.2016) / 0.2016 < 0.03, `job deflection ${w.maxDisp.toFixed(4)} mm within 3% of 0.2016 mm (beam theory with shear)`);
+  check(Math.abs(assess(w, 2).stress - 60) / 60 < 0.06, `stress used for the safety factor ${assess(w, 2).stress.toFixed(1)} MPa within 6% of 60 MPa`);
+  check(Math.abs(w.grid.gridVolume / w.grid.partVolume - 1) < 0.01, "grid volume within 1% of the part's");
+  check(Math.abs(w.loads[0].area - 100) < 1e-6 && Math.abs(w.loads[0].magnitude - 100) < 1e-9, "load face area 100 mm² and force 100 N reported");
+  check(Math.abs(w.mass - 0.0785) < 1e-6, `mass ${w.mass.toFixed(4)} kg = 10 000 mm³ × 7850 kg/m³`);
+  check(!!w.gridCheck && w.gridCheck.cubes < w.grid.cubes / 2, "a coarser grid was solved for comparison");
+  for (const p of [w.stress.typicalPeak, away, w.stress.max]) {
+    check(Math.abs(p.vonMises - vonMisesOf(p.tensor)) < 1e-9 && Math.abs(p.value - p.vonMises) < 1e-9, `stress state reproduces its von Mises value ${p.value.toFixed(2)} MPa`);
+    check(Math.abs(p.principal[0] + p.principal[1] + p.principal[2] - (p.tensor[0] + p.tensor[1] + p.tensor[2])) < 1e-6, "principal stresses sum to the trace");
+  }
+  const built = buildWorkings(w, { partName: "Beam", materialLabel: "Mild steel", strengthName: "yield strength", strengthEdited: false, requiredSf: 2, detail: "Normal" });
+  const a = built.assessment;
+  check(Math.abs(a.sf - 250 / a.stress) < 1e-12, `safety factor ${fmtSf(a.sf)} = 250 ÷ ${fmtNum(a.stress)}`);
+  const line = `${fmtNum(250)} MPa ÷ ${fmtNum(a.stress)} MPa = ${fmtSf(a.sf)}`;
+  check(workingsText(built.simple).includes(line) && workingsText(built.detailed).includes(line), "simple and detailed workings show the same safety-factor sum");
+  check(assess(w, 2).verdict === (a.sf >= 2 ? "ok" : a.sf >= 1 ? "warn" : "bad") && assess(w, 50).verdict !== "ok", "verdict follows the safety factor asked for");
+}
+
+// A bar pulled along its length: stress = F/A = 1000 N / 100 mm² = 10 MPa, stretch = FL/EA = 0.005 mm
+{
+  const t = box(100, 10, 10);
+  const mat = { E: 200000, nu: 0.3, yield: 250, density: 7850 };
+  const job = staticJob({ tris: t, target: 10000, material: mat, supports: [{ tris: facePatch(t, nearestTriangle(t, [0, 5, 5])) }], loads: [{ tris: facePatch(t, nearestTriangle(t, [100, 5, 5])), force: [1000, 0, 0] }] });
+  const w = job.workings;
+  console.log(`     bar job: 99.5% level ${w.stress.typicalPeak.value.toFixed(2)}, away from held ${w.stress.maxAwayFromHeld!.value.toFixed(2)}, anywhere ${w.stress.max.value.toFixed(2)} MPa (theory 10)`);
+  check(Math.abs(w.maxDisp - 0.005) / 0.005 < 0.03, `bar stretch ${w.maxDisp.toFixed(5)} mm within 3% of 0.00500 mm`);
+  check(Math.abs(assess(w, 2).stress - 10) / 10 < 0.08, `bar stress used for the safety factor ${assess(w, 2).stress.toFixed(2)} MPa within 8% of 10 MPa`);
+  let fsum = 0;
+  for (const l of w.loads) fsum += l.magnitude;
+  check(Math.abs(Math.hypot(...w.checks.applied) - fsum) < 1e-6, "force put on the grid equals the force asked for");
+  check(Math.abs(w.checks.reaction[0] + 1000) < 0.1, `bar reaction ${w.checks.reaction[0].toFixed(2)} N balances 1000 N`);
+}
+
+// Principal stresses: known cases
+{
+  const p1 = principalStresses([50, -20, 10, 0, 0, 0]);
+  check(Math.abs(p1[0] - 50) < 1e-9 && Math.abs(p1[1] - 10) < 1e-9 && Math.abs(p1[2] + 20) < 1e-9, "principal stresses of a diagonal state");
+  const p2 = principalStresses([0, 0, 0, 0, 0, 30]); // pure shear: ±30
+  check(Math.abs(p2[0] - 30) < 1e-9 && Math.abs(p2[1]) < 1e-9 && Math.abs(p2[2] + 30) < 1e-9, "principal stresses of pure shear are ±τ");
+  check(Math.abs(vonMisesOf([0, 0, 0, 0, 0, 30]) - 30 * Math.sqrt(3)) < 1e-9 && Math.abs(vonMisesOf([80, 0, 0, 0, 0, 0]) - 80) < 1e-9 && vonMisesOf([40, 40, 40, 0, 0, 0]) < 1e-9, "von Mises: pure shear √3·τ, one-way pull σ, equal squeeze 0");
 }
 
 // Generative design on a 60 × 20 × 40 block: closed, outward-facing result using about the asked share

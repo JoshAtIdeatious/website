@@ -10,6 +10,9 @@ import type { EngMaterial } from "./materials.ts";
 import { FaceIndex, meshBounds, nearestTriangle } from "./voxel.ts";
 import { FaceMarker } from "./markers.ts";
 import type { SimRequest, SimResponse } from "./protocol.ts";
+import { buildWorkings, fmtMass, fmtNum, fmtSf, GRID_ROUGH, workingsText } from "./workings.ts";
+import type { Section } from "./workings.ts";
+import type { Material } from "./fe.ts";
 
 export type SimMode = "test" | "design";
 
@@ -75,6 +78,10 @@ export class SimPanel {
   private partKey = "";
   private size = 50; // the part's diagonal, mm (fixed while results hide the part)
   private mat: EngMaterial = ENG_MATERIALS[0];
+  private strength: number | null = null; // the user's own strength for the material, MPa (null = handbook value)
+  private needSf = 2; // the safety factor the user is aiming for
+  private advOpen = false;
+  private advTab: "simple" | "detailed" = "simple";
   private supports: Face[] = [];
   private loads: LoadFace[] = [];
   private picking: "support" | "load" | null = null;
@@ -170,7 +177,7 @@ export class SimPanel {
     this.partTris = id ? this.app.vp.worldTriangles(id) : null;
     this.partKey = id ? this.app.partKey(id) : "";
     this.measure();
-    if (material) this.mat = engFor(material);
+    if (material) { this.mat = engFor(material); this.strength = null; }
     this.picking = id ? "support" : null;
   }
 
@@ -262,8 +269,7 @@ export class SimPanel {
       this.updateArrow(lf);
     }
     this.refreshLabels();
-    // After the first held face, move straight on to picking where it's loaded
-    if (kind === "support" && this.supports.length === 1 && !this.loads.length) this.picking = "load";
+    // Picking stays on held faces until the user moves on, so several can be picked in a row
     this.render();
     return true;
   }
@@ -351,8 +357,8 @@ export class SimPanel {
     const mix = (arr: Float32Array, w: number, i: number) => arr[a * w + i] * bary.x + arr[b * w + i] * bary.y + arr[c * w + i] * bary.z;
     const stress = mix(r.stress, 1, 0);
     const move = Math.hypot(mix(r.disp, 3, 0), mix(r.disp, 3, 1), mix(r.disp, 3, 2));
-    const sf = stress > 0 ? this.mat.yield / stress : Infinity;
-    this.probe.textContent = `${fmtNum(stress)} MPa · moves ${fmtNum(move)} mm${Number.isFinite(sf) && sf < 100 ? ` · safety ${sf.toFixed(1)}` : ""}`;
+    const sf = stress > 0 ? this.strengthNow() / stress : Infinity;
+    this.probe.textContent = `${fmtNum(stress)} MPa · moves ${fmtNum(move)} mm${Number.isFinite(sf) && sf < 100 ? ` · safety ${fmtSf(sf)} here` : ""}`;
     this.probe.style.display = "block";
     this.probe.style.transform = `translate(${ev.clientX - rect.left + 14}px, ${ev.clientY - rect.top + 14}px)`;
   }
@@ -367,6 +373,16 @@ export class SimPanel {
       case "+z": v.set(0, 0, 1); break; case "-z": v.set(0, 0, -1); break;
     }
     return v.normalize().multiplyScalar(l.newtons);
+  }
+
+  private strengthNow(): number {
+    return this.strength ?? this.mat.yield;
+  }
+
+  /** The material as the solver needs it, with the user's own strength if they set one. */
+  private solverMaterial(): Material {
+    const { E, nu, density, criterion } = this.mat;
+    return { E, nu, density, criterion, yield: this.strengthNow() };
   }
 
   private measure() {
@@ -407,8 +423,8 @@ export class SimPanel {
     if (!tris) { toast("The part is still being built. Try again in a moment."); return; }
     const testing = this.mode === "test" || !!on;
     const req: SimRequest = testing
-      ? { type: "static", tris, target: TARGET.test[this.detail], material: this.mat, supports: this.supports.map((s) => ({ tris: s.tris })), loads: this.loads.map((l) => ({ tris: l.tris, force: this.forceVector(l).toArray() as [number, number, number] })), display: on ? undefined : this.app.vp.worldMesh(this.partId!) ?? undefined }
-      : { type: "optimise", tris, target: TARGET.design[this.detail], material: this.mat, supports: this.supports.map((s) => ({ tris: s.tris })), loads: this.loads.map((l) => ({ tris: l.tris, force: this.forceVector(l).toArray() as [number, number, number] })), keep: this.keep, iterations: this.detail === "fine" ? 50 : 40 };
+      ? { type: "static", tris, target: TARGET.test[this.detail], material: this.solverMaterial(), supports: this.supports.map((s) => ({ tris: s.tris })), loads: this.loads.map((l) => ({ tris: l.tris, force: this.forceVector(l).toArray() as [number, number, number] })), display: on ? undefined : this.app.vp.worldMesh(this.partId!) ?? undefined }
+      : { type: "optimise", tris, target: TARGET.design[this.detail], material: this.solverMaterial(), supports: this.supports.map((s) => ({ tris: s.tris })), loads: this.loads.map((l) => ({ tris: l.tris, force: this.forceVector(l).toArray() as [number, number, number] })), keep: this.keep, iterations: this.detail === "fine" ? 50 : 40 };
     const keepDesign = on ? this.design : null;
     this.clearResults();
     this.design = keepDesign;
@@ -582,7 +598,7 @@ export class SimPanel {
 
     const matSelect = h("select", { class: "sim-select", disabled: this.running, "aria-label": "Material" },
       ENG_MATERIALS.map((m) => h("option", { value: m.id, selected: m.id === this.mat.id }, m.label)));
-    matSelect.addEventListener("change", () => { this.mat = engById(matSelect.value); this.clearResults(); this.render(); });
+    matSelect.addEventListener("change", () => { this.mat = engById(matSelect.value); this.strength = null; this.clearResults(); this.render(); });
 
     const loadRows = this.loads.map((l, i) => {
       const dir = h("select", { class: "sim-select small", disabled: this.running, "aria-label": `Direction of load ${i + 1}` },
@@ -596,11 +612,18 @@ export class SimPanel {
 
     const body: (Node | null | false)[] = [
       step(1, "Part", part
-        ? h("div", { class: "sim-row" }, h("span", { class: "sim-part" }, part.name), button("Change", null, () => { this.setPart(null); this.render(); }, { cls: "ghost tiny", disabled: this.running }))
+        ? h("div", { class: "sim-row" }, h("span", { class: "sim-part" }, part.name), button("Change", null, () => { this.setPart(null); this.render(); }, { cls: "ghost small", disabled: this.running }))
         : h("p", { class: "sim-hint" }, "Click the part in the view.")),
       step(2, "Material", h("div", { class: "sim-row" }, matSelect),
-        h("p", { class: "sim-hint" }, `Stiffness ${fmtNum(this.mat.E / 1000)} GPa · strength ${fmtNum(this.mat.yield)} MPa`)),
-      step(3, "Held here", h("div", { class: "sim-faces" }, this.supports.map((f, i) => faceChip(f, i, "support")), pickBtn("support", this.supports.length ? "Add face" : "Pick faces"))),
+        h("div", { class: "sim-pair" },
+          numField("Strength", this.strengthNow(), () => {}, (v) => { this.strength = v > 0 && Math.abs(v - this.mat.yield) > 1e-9 ? v : null; this.render(); }, { unit: "MPa", min: 0.01, step: 5, title: `The ${this.mat.strengthName} the safety factor is measured against. Typical value for ${this.mat.label}: ${fmtNum(this.mat.yield)} MPa. Change it if you know your material's.` }),
+          numField("Aim for", this.needSf, () => {}, (v) => { this.needSf = v; this.render(); }, { min: 1, max: 100, step: 0.5, title: "The safety factor you want this part to have. The test can't know what the part is for, so you choose: around 1.5 to 2 for well-understood steady loads, 3 or more where loads are uncertain, sudden or repeated, more again where a failure could hurt someone." })),
+        h("p", { class: "sim-hint" }, `Stiffness ${fmtNum(this.mat.E / 1000)} GPa · ${this.mat.strengthName} ${fmtNum(this.strengthNow())} MPa${this.strength === null ? " (typical)" : " (yours)"} · aim for safety factor ${fmtSf(this.needSf)}`),
+        this.mat.caution ? h("p", { class: "sim-warn" }, this.mat.caution) : null),
+      step(3, "Held here", h("div", { class: "sim-faces" }, this.supports.map((f, i) => faceChip(f, i, "support")), pickBtn("support", this.supports.length ? "Add face" : "Pick faces")),
+        this.picking === "support" && !this.running ? h("div", { class: "sim-row" },
+          h("p", { class: "sim-hint sim-grow" }, this.supports.length ? "Click more faces to hold, or click one again to remove it." : "Click every face the part is held by."),
+          this.supports.length ? button(this.loads.length ? "Done" : "Next: loaded faces", null, () => { this.picking = this.loads.length ? null : "load"; this.clearHover(); this.render(); }, { cls: "primary small" }) : null) : null),
       step(4, "Loaded here", h("div", { class: "sim-loads" }, loadRows, pickBtn("load", this.loads.length ? "Add face" : "Pick faces")),
         this.loads.length ? h("p", { class: "sim-hint" }, "1 kg of weight ≈ 9.8 N. The force is spread over the face.") : null),
       design ? step(5, "Keep", h("div", { class: "sim-row" },
@@ -647,35 +670,61 @@ export class SimPanel {
   private renderStress(): HTMLElement | null {
     if (this.result) {
       const r = this.result;
-      const sf = r.peakStress > 0 ? this.mat.yield / r.peakStress : Infinity;
-      const sfClass = sf >= 2 ? "ok" : sf >= 1 ? "warn" : "bad";
-      const sfText = !Number.isFinite(sf) ? "–" : sf >= 100 ? ">100" : sf.toFixed(1);
+      const part = this.partId ? this.app.partInfo(this.partId) : null;
+      // The stresses don't depend on the strength or the target, so changing those re-reads the same result
+      const w = { ...r.workings, material: { ...r.workings.material, yield: this.strengthNow() } };
+      const built = buildWorkings(w, {
+        partName: part?.name ?? "Part", materialLabel: this.mat.label, strengthName: this.mat.strengthName, strengthEdited: this.strength !== null,
+        caution: this.mat.caution, requiredSf: this.needSf, detail: `${this.detail[0].toUpperCase()}${this.detail.slice(1)}`,
+      });
+      const a = built.assessment;
       const slider = h("input", { type: "range", min: "0", max: "1", step: "0.01", value: String(this.deform), "aria-label": "Exaggerate the movement" });
       slider.addEventListener("input", () => { this.deform = Number(slider.value); this.applyDeform(); });
-      const verdict = sf >= 2 ? "Comfortably strong enough." : sf >= 1 ? "Holds, but with little margin." : "Likely to bend permanently or break.";
+      const rough = a.gridShift !== null && Math.abs(a.gridShift) > GRID_ROUGH;
       return h("div", { class: "sim-results" },
         h("div", { class: "sim-stats" },
-          stat("Safety factor", sfText, sfClass, "Strength ÷ peak stress. 2 or more is a sensible margin."),
-          stat("Peak stress", `${fmtNum(r.peakStress)} MPa`, "", `Strength of ${this.mat.label}: ${fmtNum(this.mat.yield)} MPa`),
+          stat("Safety factor", fmtSf(a.sf), a.verdict, `${this.mat.strengthName} ÷ highest stress = ${fmtNum(a.strength)} ÷ ${fmtNum(a.stress)}. You are aiming for ${fmtSf(this.needSf)}.`),
+          stat("Highest stress", `${fmtNum(a.stress)} MPa`, "", `${this.mat.strengthName} of ${this.mat.label}: ${fmtNum(a.strength)} MPa`),
           stat("Moves at most", `${fmtNum(r.maxDisp)} mm`, ""),
           stat("Mass", fmtMass(r.mass), "")),
-        h("p", { class: "sim-verdict " + sfClass }, verdict),
+        h("p", { class: "sim-verdict " + a.verdict }, a.headline),
+        h("p", { class: "sim-hint" }, "Only for the forces you entered, applied steadily. The test doesn't know what the part is for."),
+        rough ? h("p", { class: "sim-warn" }, `The stress changed by ${Math.round(Math.abs(a.gridShift!) * 100)}% when the grid was made finer, so the safety factor is rough. A sharp corner or small feature is probably setting it. Try Fine detail.`) : null,
         this.legend(r.peakStress),
         h("p", { class: "sim-hint" }, "Point at the part to read the stress there."),
         h("label", { class: "sim-row sim-deform" }, h("span", { class: "sim-label" }, "Exaggerate"), slider),
-        ...r.warnings.map((w) => h("p", { class: "sim-warn" }, w)),
-        h("p", { class: "sim-note" }, `Estimate from ${r.cubes.toLocaleString()} cubes of ${fmtNum(r.cubeSize)} mm. Good for comparing designs and finding weak spots; check critical parts with a full FEA package.`),
+        ...r.warnings.map((x) => h("p", { class: "sim-warn" }, x)),
+        this.renderAdvanced(built.simple, built.detailed),
+        h("p", { class: "sim-note" }, `Estimate from ${r.cubes.toLocaleString()} cubes of ${fmtNum(r.cubeSize)} mm. Good for comparing designs and finding weak spots. Have anything safety-critical checked by an engineer.`),
       );
     }
     return null;
   }
 
+  /** "Advanced details": how the answer was reached, in a short form and in full, and a button to copy it out. */
+  private renderAdvanced(simple: Section[], detailed: Section[]): HTMLElement {
+    const sections = this.advTab === "simple" ? simple : detailed;
+    const box = h("details", { class: "sim-adv", open: this.advOpen },
+      h("summary", {}, "Advanced details"),
+      h("div", { class: "sim-row" },
+        segmented([{ value: "simple", label: "Simple" }, { value: "detailed", label: "Detailed" }], this.advTab, (v) => { this.advTab = v; this.render(); }),
+        button("Copy", null, () => {
+          const text = `Makin' Stuff stress test workings\n\n${workingsText(sections)}`;
+          navigator.clipboard.writeText(text).then(() => toast("Workings copied.", "success"), () => toast("Couldn't copy. Select the text instead.", "error"));
+        }, { cls: "ghost small", title: "Copy these workings as text" })),
+      h("div", { class: "sim-adv-body" }, sections.map((sec) => h("section", {},
+        h("h4", {}, sec.title),
+        sec.lines.map((l) => typeof l === "string" ? h("p", {}, l) : h("div", { class: "sim-kv" }, h("span", {}, l[0]), h("span", {}, l[1])))))));
+    box.addEventListener("toggle", () => { this.advOpen = box.open; });
+    return box;
+  }
+
   /** Colour scale with values, and where the material starts to yield if that's on the scale. */
   private legend(peak: number): HTMLElement {
     const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => h("span", { class: "sim-tick", style: { left: `${t * 100}%` } }, fmtNum(peak * t)));
-    const y = this.mat.yield / (peak || 1);
+    const y = this.strengthNow() / (peak || 1);
     const yieldMark = y <= 1
-      ? h("span", { class: "sim-yield", style: { left: `${y * 100}%` }, title: `${this.mat.label} starts to yield at ${fmtNum(this.mat.yield)} MPa` }, "yield")
+      ? h("span", { class: "sim-yield", style: { left: `${y * 100}%` }, title: `${this.mat.strengthName} of ${this.mat.label}: ${fmtNum(this.strengthNow())} MPa` }, "strength")
       : null;
     return h("div", { class: "sim-legend" },
       h("div", { class: "sim-ramp-wrap" }, h("div", { class: "sim-ramp" }), yieldMark, h("div", { class: "sim-ticks" }, ticks)),
@@ -711,22 +760,6 @@ export class SimPanel {
 function stat(label: string, value: string, cls: string, title?: string) {
   return h("div", { class: "sim-stat " + cls, title }, h("span", { class: "sim-stat-value" }, value), h("span", { class: "sim-stat-label" }, label));
 }
-
-function fmtNum(v: number): string {
-  if (!Number.isFinite(v)) return "–";
-  const a = Math.abs(v);
-  if (a >= 100) return Math.round(v).toLocaleString();
-  if (a >= 10) return v.toFixed(1);
-  if (a >= 1) return v.toFixed(2);
-  if (a >= 0.01) return v.toFixed(3);
-  return v.toExponential(1);
-}
-
-function fmtMass(kg: number): string {
-  if (!(kg > 0)) return "–";
-  return kg >= 1 ? `${fmtNum(kg)} kg` : `${fmtNum(kg * 1000)} g`;
-}
-
 
 const DIR_SHORT: Record<Dir, string> = { push: "push", pull: "pull", "-z": "down", "+z": "up", "+x": "+X", "-x": "−X", "+y": "+Y", "-y": "−Y" };
 
