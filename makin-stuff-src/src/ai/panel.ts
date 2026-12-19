@@ -5,6 +5,10 @@ import type { Block, Message } from "./claude.ts";
 import { forgetKey, getKey, getWorkspace, isRemembered, looksLikeKey, maskKey, setKey } from "./key.ts";
 import { SYSTEM, TOOLS, designSummary, runTool } from "./tools.ts";
 import type { ToolHost } from "./tools.ts";
+import { PRESETS, active, chooseClaude, forgetOther, setOther } from "./provider.ts";
+import type { Active } from "./provider.ts";
+import { listModels, streamTurnOpenAi } from "./openai.ts";
+import { SYSTEM_SIMPLE, TOOLS_SIMPLE, checkSimpleCall } from "./simple.ts";
 
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -19,6 +23,7 @@ export class AiPanel {
   private running: { abort: AbortController; paused: boolean } | null = null;
   private input!: HTMLTextAreaElement;
   private lastFocus = 0;
+  private setupTab: "claude" | "other" = "claude";
 
   constructor(private host: ToolHost & { busy(on: boolean): void }) {
     // Minimised, this is the "Design with AI" button; while Claude is building it becomes a slim live status bar.
@@ -54,13 +59,14 @@ export class AiPanel {
   // ---------------------------------------------------------------- layout
 
   private render() {
-    const key = getKey();
+    const who = active();
+    const key = who;
     const head = h("div", { class: "ai-head" },
       h("span", { class: "ai-avatar" }, icon("sparkle")),
-      h("div", { class: "ai-title" }, h("strong", {}, "Design with AI"), h("span", { class: "muted small" }, "Claude Opus 5.5")),
+      h("div", { class: "ai-title" }, h("strong", {}, "Design with AI"), h("span", { class: "muted small" }, who?.kind === "other" ? who.cfg.model : "Claude Opus 5.5")),
       h("span", { class: "spacer" }),
       key && this.messages.length ? h("button", { class: "ai-icon-btn", title: "New chat", onclick: () => this.newChat() }, icon("plus")) : null,
-      key ? h("button", { class: "ai-icon-btn", title: "API key", onclick: (e: MouseEvent) => this.keyMenu(e) }, icon("key")) : null,
+      key ? h("button", { class: "ai-icon-btn", title: "Model and key", onclick: (e: MouseEvent) => this.keyMenu(e) }, icon("key")) : null,
       h("button", { class: "ai-icon-btn", title: "Minimise", onclick: () => this.close() }, icon("chevronDown")),
     );
     this.el.replaceChildren(head, this.body, this.foot);
@@ -69,6 +75,10 @@ export class AiPanel {
   }
 
   private renderSetup() {
+    const tabs = h("div", { class: "segmented ai-tabs" },
+      ...([["claude", "Claude"], ["other", "Free or local model"]] as const).map(([v, label]) =>
+        h("button", { type: "button", class: this.setupTab === v ? "active" : "", onclick: () => { this.setupTab = v; this.renderSetup(); } }, label)));
+    if (this.setupTab === "other") { this.body.replaceChildren(tabs, this.otherSetup()); this.foot.replaceChildren(); return; }
     const input = h("input", { type: "password", class: "ai-key-input", placeholder: "sk-ant-…", autocomplete: "off", spellcheck: false, "aria-label": "Claude API key" }) as HTMLInputElement;
     const remember = h("input", { type: "checkbox", checked: false }) as HTMLInputElement;
     const status = h("div", { class: "ai-key-status" });
@@ -122,8 +132,89 @@ export class AiPanel {
         h("li", {}, icon("info"), h("span", {}, "Tip: set a monthly spend limit for the key in the Anthropic Console.")),
       ),
     );
-    this.body.replaceChildren(form);
+    this.body.replaceChildren(tabs, form);
     this.foot.replaceChildren();
+  }
+
+  /** Connect a model that isn't Claude: one on this computer, or a hosted service with a free tier. */
+  private otherSetup(): HTMLElement {
+    let preset = PRESETS[0];
+    const sel = h("select", { class: "ai-key-input", "aria-label": "Where the model runs" }, PRESETS.map((p) => h("option", { value: p.id }, p.label))) as HTMLSelectElement;
+    const model = h("input", { type: "text", class: "ai-key-input", placeholder: "model name", autocomplete: "off", spellcheck: false, "aria-label": "Model name", list: "ai-models" }) as HTMLInputElement;
+    const models = h("datalist", { id: "ai-models" });
+    const keyIn = h("input", { type: "password", class: "ai-key-input", placeholder: "key", autocomplete: "off", spellcheck: false, "aria-label": "Key" }) as HTMLInputElement;
+    const keyField = h("label", { class: "ai-field" }, h("span", {}, "Key"), keyIn);
+    const remember = h("input", { type: "checkbox", checked: false }) as HTMLInputElement;
+    const rememberRow = h("label", { class: "ai-check" }, remember, h("span", {}, "Remember on this device"));
+    const help = h("p", { class: "muted small" });
+    const origin = h("code", {}, location.origin);
+    const local = h("div", { class: "ai-local-help" });
+    const status = h("div", { class: "ai-key-status" });
+    const say = (m: string, bad = false) => { status.textContent = m; status.className = "ai-key-status" + (bad ? " is-error" : ""); };
+    const cfg = () => ({ baseUrl: preset.baseUrl, key: keyIn.value.trim() || undefined });
+    const find = h("button", { class: "btn ghost small", type: "button", onclick: async () => {
+      say("Looking for models…");
+      try {
+        const list = await listModels(cfg());
+        models.replaceChildren(...list.map((m) => h("option", { value: m })));
+        if (!model.value && list.length) model.value = list.find((m) => /:free$/.test(m)) ?? list[0];
+        say(list.length ? `Found ${list.length} model${list.length === 1 ? "" : "s"}. Pick one that supports tools.` : "Connected, but it has no models yet.");
+      } catch (e) {
+        say(e instanceof ApiError && e.status ? e.message : preset.local ? "Couldn't reach it. Check it is running and allows this website (see the steps above)." : "Couldn't reach the service.", true);
+      }
+    } }, h("span", {}, "Find models")) as HTMLButtonElement;
+    const sync = () => {
+      preset = PRESETS.find((p) => p.id === sel.value) ?? PRESETS[0];
+      keyField.style.display = preset.needsKey ? "" : "none";
+      rememberRow.style.display = preset.needsKey ? "" : "none";
+      model.value = preset.model;
+      models.replaceChildren();
+      help.textContent = preset.help;
+      local.replaceChildren(...(preset.id === "ollama" ? [
+        h("p", { class: "muted small" }, "Start Ollama so it accepts this website. In Terminal:"),
+        h("pre", {}, `OLLAMA_ORIGINS=${location.origin} ollama serve`),
+        h("p", { class: "muted small" }, "Chrome, Edge and Firefox can reach a model on this computer. Safari usually can't."),
+      ] : preset.id === "lmstudio" ? [h("p", { class: "muted small" }, "This site's address is ", origin, ".")] : preset.keyUrl ? [
+        h("a", { href: preset.keyUrl, target: "_blank", rel: "noopener noreferrer", class: "ai-link" }, "Get a key"),
+      ] : []));
+      say("");
+    };
+    sel.addEventListener("change", sync);
+    const form = h("form", {
+      class: "ai-setup",
+      onsubmit: async (e: Event) => {
+        e.preventDefault();
+        const m = model.value.trim();
+        if (!m) { say("Type the model's name, or press Find models.", true); return; }
+        if (preset.needsKey && !keyIn.value.trim()) { say("This service needs a key.", true); return; }
+        say("Checking…");
+        try {
+          const list = await listModels(cfg());
+          if (list.length && !list.includes(m)) { say(`That service has no model called “${m}”. Press Find models to see what it has.`, true); return; }
+          setOther({ preset: preset.id, baseUrl: preset.baseUrl, model: m, key: keyIn.value.trim() || undefined }, remember.checked);
+          toast(preset.local ? "Connected. Everything stays on this computer." : "Connected.", "success");
+          this.render();
+          setTimeout(() => this.input?.focus(), 50);
+        } catch (err) {
+          say(err instanceof ApiError && err.status ? err.message : preset.local ? "Couldn't reach it. Check it is running and allows this website (see the steps above)." : "Couldn't reach the service.", true);
+        }
+      },
+    },
+      h("p", {}, "Use a model that costs nothing: one running on your own computer, or a hosted one with a free tier. These are smaller than Claude. They work for simple parts (plates, brackets, boxes, spacers) and struggle with complicated ones."),
+      h("label", { class: "ai-field" }, h("span", {}, "Where it runs"), sel),
+      help, local,
+      keyField,
+      h("label", { class: "ai-field" }, h("span", {}, "Model"), model, models),
+      rememberRow,
+      status,
+      h("div", { class: "ai-actions" }, find, h("button", { class: "btn primary", type: "submit" }, h("span", {}, "Connect"))),
+      h("ul", { class: "ai-secure" },
+        h("li", {}, icon("lock"), h("span", {}, "A model on this computer: your requests and designs never leave it.")),
+        h("li", {}, icon("info"), h("span", {}, "A hosted service: your requests go to that service, and a key stays in this browser only.")),
+      ),
+    );
+    sync();
+    return form;
   }
 
   private renderChat() {
@@ -157,14 +248,22 @@ export class AiPanel {
   }
 
   private keyMenu(e: MouseEvent) {
+    const who = active();
     const k = getKey();
-    const menu = h("div", { class: "ai-menu" },
-      h("div", { class: "ai-menu-info" }, h("strong", {}, maskKey(k ?? "")), h("span", { class: "muted small" }, isRemembered() ? "Remembered on this device" : "Forgotten when this tab closes")),
-      h("button", {
-        class: "ai-menu-item danger",
-        onclick: () => { this.stop(); forgetKey(); menu.remove(); toast("API key removed from this browser", "info"); this.render(); },
-      }, icon("trash"), h("span", {}, "Remove key from this browser")),
-    );
+    const menu = who?.kind === "other"
+      ? h("div", { class: "ai-menu" },
+        h("div", { class: "ai-menu-info" }, h("strong", {}, who.cfg.model), h("span", { class: "muted small" }, PRESETS.find((p) => p.id === who.cfg.preset)?.label ?? who.cfg.baseUrl)),
+        h("button", {
+          class: "ai-menu-item danger",
+          onclick: () => { this.stop(); forgetOther(); if (getKey()) chooseClaude(); menu.remove(); this.newChat(); },
+        }, icon("trash"), h("span", {}, "Disconnect this model")))
+      : h("div", { class: "ai-menu" },
+        h("div", { class: "ai-menu-info" }, h("strong", {}, maskKey(k ?? "")), h("span", { class: "muted small" }, isRemembered() ? "Remembered on this device" : "Forgotten when this tab closes")),
+        h("button", {
+          class: "ai-menu-item danger",
+          onclick: () => { this.stop(); forgetKey(); menu.remove(); toast("API key removed from this browser", "info"); this.render(); },
+        }, icon("trash"), h("span", {}, "Remove key from this browser")),
+      );
     const btn = e.currentTarget as HTMLElement;
     const r = btn.getBoundingClientRect(), pr = this.el.getBoundingClientRect();
     menu.style.top = `${r.bottom - pr.top + 6}px`;
@@ -214,10 +313,18 @@ export class AiPanel {
     this.running.paused = false;
   }
 
+  /** One model turn, with whichever model is connected. Smaller models get the short playbook and fewer tools. */
+  private turn(who: Active, messages: Message[], handlers: Parameters<typeof streamTurn>[4], signal: AbortSignal) {
+    return who.kind === "claude"
+      ? streamTurn(who.key, SYSTEM, TOOLS, messages, handlers, signal)
+      : streamTurnOpenAi(who.cfg, SYSTEM_SIMPLE, TOOLS_SIMPLE, messages, handlers, signal);
+  }
+
   private async send() {
     const text = this.input?.value.trim();
-    const key = getKey();
-    if (!text || this.running || !key) return;
+    const who = active();
+    if (!text || this.running || !who) return;
+    const simple = who.kind === "other";
     this.input.value = "";
     this.bubble("user", text);
 
@@ -238,7 +345,7 @@ export class AiPanel {
     // One live progress line that always sits at the bottom of the log: what Claude is doing, for how long.
     const t0 = performance.now();
     let steps = 0;
-    let label = "Connecting to Claude";
+    let label = simple ? "Connecting to the model" : "Connecting to Claude";
     let detail = "";
     const live = h("div", { class: "ai-live" },
       h("span", { class: "ai-spinner" }), h("span", { class: "ai-live-label" }), h("span", { class: "ai-live-time" }));
@@ -254,12 +361,13 @@ export class AiPanel {
     const tick = window.setInterval(paint, 1000);
     showLive();
     let lastPaint = 0;
+    let changed = false, autoChecks = 0;
     try {
       for (let turn = 0; turn < 60; turn++) {
         label = steps ? "Thinking about the next step" : "Thinking";
         detail = "";
         paint();
-        const { content, results, stop } = await streamTurn(key, SYSTEM, TOOLS, this.messages, {
+        const { content, results, stop } = await this.turn(who, this.messages, {
           onText: (d) => {
             if (!reply) { reply = this.bubble("assistant"); showLive(); }
             reply.textContent += d;
@@ -282,6 +390,10 @@ export class AiPanel {
             reply = null;
             label = call.name === "check_design" ? "Waiting for the CAD kernel to finish" : stepLabel(call.name, call.input); detail = ""; paint();
             const step = this.bubble("step", stepLabel(call.name, call.input));
+            // Smaller models get every call checked first, with a plain message saying what to fix
+            const wrong = simple ? checkSimpleCall(call.name, call.input) : null;
+            if (wrong) { step.classList.add("is-error"); steps++; showLive(); return { content: `ERROR: ${wrong}`, is_error: true }; }
+            if (call.name !== "check_design" && call.name !== "get_design") changed = true; else if (call.name === "check_design") changed = false;
             const r = await runTool(this.host, call.name, call.input).catch((e) => ({ content: String(e?.message ?? e), is_error: true, added: undefined }));
             if (r.is_error) step.classList.add("is-error");
             if ((r as any).added?.length && performance.now() - this.lastFocus > 1200) { this.lastFocus = performance.now(); this.host.focus(); }
@@ -293,16 +405,29 @@ export class AiPanel {
         }, ctl.abort.signal);
         this.messages.push({ role: "assistant", content });
         if (stop === "tool_use" && results.length) { this.messages.push({ role: "user", content: results }); continue; }
-        if (stop === "max_tokens") this.bubble("status", "Claude hit its output limit. Say “continue” to carry on.");
+        if (stop === "max_tokens") this.bubble("status", "The model hit its output limit. Say “continue” to carry on.");
+        // A smaller model often stops without checking its work: run the check for it and hand back the result
+        if (simple && changed && autoChecks < 2 && stop !== "max_tokens") {
+          autoChecks++; changed = false;
+          label = "Checking the build"; detail = ""; paint();
+          const check = await runTool(this.host, "check_design", {}).catch((e) => ({ content: String(e?.message ?? e) }));
+          let ok = false;
+          try { ok = JSON.parse(check.content).ok === true; } catch { /* not JSON */ }
+          if (ok) break;
+          this.bubble("step", "Checked the build: found problems to fix");
+          reply = null;
+          this.messages.push({ role: "user", content: [{ type: "text", text: `Automatic check of what you built:\n${check.content}\nFix each problem with update_part (or delete_parts and add_shapes), then call check_design. If a problem is intended, say so in one sentence and stop.` }] });
+          continue;
+        }
         break;
       }
       this.lastSummary = designSummary(this.host);
     } catch (err) {
       if (ctl.abort.signal.aborted) this.bubble("status", "Stopped. Everything built so far stays in your design (⌘Z to undo).");
       else {
-        const msg = err instanceof ApiError ? err.message : "Couldn't reach Anthropic. Check your connection and try again.";
+        const msg = err instanceof ApiError ? err.message : simple ? "Couldn't reach the model. Check it is still running." : "Couldn't reach Anthropic. Check your connection and try again.";
         this.bubble("error", msg);
-        if (err instanceof ApiError && err.status === 401) { forgetKey(); setTimeout(() => this.render(), 2500); }
+        if (!simple && err instanceof ApiError && err.status === 401) { forgetKey(); setTimeout(() => this.render(), 2500); }
       }
       // A turn cut short never reached the history; make sure the next message follows a valid turn order.
       this.lastSummary = "";
@@ -312,7 +437,7 @@ export class AiPanel {
       this.setLauncher(null);
       this.running = null;
       this.host.busy(false);
-      if (getKey()) this.renderChat();
+      if (active()) this.renderChat();
       this.host.focus();
       this.scroll();
     }

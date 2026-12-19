@@ -1025,3 +1025,10 @@ body.saving-part .panel.left::after {
 .sim-kv span:last-child { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .check-list ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow: auto; }
 .check-list li { font-size: 12.5px; line-height: 1.4; }
+
+/* ------------------------------------------------------------ AI: model choice */
+.ai-tabs { display: flex; margin-bottom: 10px; }
+.ai-tabs button { flex: 1; }
+.ai-local-help pre { margin: 4px 0; padding: 7px 9px; border-radius: 7px; background: var(--panel-3); font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; user-select: all; -webkit-user-select: all; }
+.ai-local-help code { font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
+select.ai-key-input { height: 34px; }

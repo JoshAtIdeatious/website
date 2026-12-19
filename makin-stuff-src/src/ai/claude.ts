@@ -14,7 +14,9 @@ export interface Message { role: "user" | "assistant"; content: Block[] | string
 export interface Tool { name: string; description: string; input_schema: object }
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number, public kind = "") { super(message); }
+  status: number;
+  kind: string;
+  constructor(message: string, status: number, kind = "") { super(message); this.status = status; this.kind = kind; }
 }
 
 let workspaceId: string | null = null;

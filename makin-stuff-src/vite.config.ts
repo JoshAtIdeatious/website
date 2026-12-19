@@ -2,12 +2,14 @@ import { defineConfig } from "vite";
 import type { Plugin } from "vite";
 
 // Content Security Policy for the published app: only this site's own code runs, and the page can only talk to
-// itself and to Anthropic's API. This protects a Claude API key kept in the browser from injected scripts.
+// itself, to Anthropic's API, to a model on the user's own computer and to the listed free-tier model services.
+// This protects an API key kept in the browser from injected scripts.
 const CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
   "worker-src 'self' blob:",
-  "connect-src 'self' https://api.anthropic.com blob: data:",
+  // Anthropic for Claude; a model on this computer (Ollama, LM Studio); and the hosted free-tier services offered in the AI panel
+  "connect-src 'self' https://api.anthropic.com http://localhost:* http://127.0.0.1:* https://openrouter.ai https://api.groq.com blob: data:",
   "img-src 'self' data: blob:",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",
