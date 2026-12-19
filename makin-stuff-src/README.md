@@ -95,6 +95,8 @@ Scores so far (one run each, ten requests, so treat them as rough):
 | Llama 3.2 3B (Ollama), with them | 5 of 10 |
 | Qwen2.5-Coder 7B (Ollama), with them | 6 of 10 (7 with the hexagon size the script now expects) |
 
+| Qwen2.5-Coder 3B in the browser (the "Small" free model), first six requests only | 4 of 6 |
+
 Passes are mostly the plain plates, boxes and spacers; brackets and multi-part designs mostly fail. The
 in-browser Small model (Qwen2.5-Coder 3B) has only been tried by hand: it built a part but got a size wrong.
 

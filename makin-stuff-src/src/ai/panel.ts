@@ -389,6 +389,16 @@ export class AiPanel {
     this.running.paused = false;
   }
 
+  /** What is in the design now, in the app's own words (a smaller model's own summary can't be relied on). */
+  private builtSummary(): string {
+    const doc = this.host.store.doc;
+    const parts = doc.nodes.filter((n) => !n.hole);
+    const box = this.host.worldBox(parts.map((n) => n.id));
+    const f = (v: number) => String(Math.round(v * 10) / 10);
+    const size = box ? ` Overall ${f(box.max[0] - box.min[0])} × ${f(box.max[1] - box.min[1])} × ${f(box.max[2] - box.min[2])} mm.` : "";
+    return `Built ${parts.map((n) => n.name).join(", ") || "nothing"}.${size} The design check found no problems. Check the sizes are what you asked for: this free model gets them wrong fairly often.`;
+  }
+
   /** One model turn, with whichever model is connected. Smaller models get the short playbook and fewer tools. */
   private turn(who: Active, messages: Message[], handlers: Parameters<typeof streamTurn>[4], signal: AbortSignal) {
     if (who.kind === "claude") return streamTurn(who.key, SYSTEM, TOOLS, messages, handlers, signal);
@@ -458,7 +468,7 @@ export class AiPanel {
               const cut = raw.search(TOOL_TEXT);
               const say = (cut >= 0 ? raw.slice(0, cut) : raw).replace(/^#{1,6}\s*/gm, "").replace(/\*\*/g, "").replace(/\n*(?:JSON Call|Tool call|Call):?\s*$/i, "").trim();
               // Only the tool's bare name so far, or nothing worth showing: no bubble
-              if (!say || /^[a-z_]+$/.test(say)) { if (reply) { reply.remove(); reply = null; } return; }
+              if (!say || /^[a-z_]+$/.test(say) || /^(TOOL ANSWER|TOOL RESULT)\b/i.test(say)) { if (reply) { reply.remove(); reply = null; } return; }
               if (!reply) { reply = this.bubble("assistant"); showLive(); }
               reply.textContent = say;
               this.scroll();
@@ -505,12 +515,18 @@ export class AiPanel {
         if (stop === "tool_use" && results.length) {
           this.messages.push({ role: "user", content: results });
           // A smaller model tends to keep checking a part that has already passed: once it's clean, that's the end
-          if (simple && checkedOk) { this.bubble("status", "Built and checked: no problems found."); break; }
+          if (simple && checkedOk) { this.bubble("status", this.builtSummary()); break; }
           if (simple && turn >= 11) { this.bubble("status", "Stopped after a dozen steps. Ask again in simpler words, or fix it by hand."); break; }
           continue;
         }
         if (stop === "max_tokens" && !simple) this.bubble("status", "The model hit its output limit. Say “continue” to carry on.");
         // A smaller model that answered without a tool call it could have made: nothing happened, so say so and ask again
+        // It said it can't make this: that is a proper answer, not a failure to build
+        const said = content.filter((b) => b.type === "text").map((b: any) => b.text).join(" ");
+        if (simple && !toolsRun && /\b(can't|cannot|can not|unable to)\s+(make|build|design|create|do)\b/i.test(said)) {
+          this.bubble("status", "The free model only makes simple parts from basic shapes: plates, brackets, spacers, boxes, parts with holes. For real products or curved shapes, use Claude (the Claude tab when you change model).");
+          break;
+        }
         if (simple && !toolsRun && nudges < 2) {
           nudges++;
           this.bubble("status", nudges === 1 ? "The model described a design but didn't build it. Asking it to build…" : "Still nothing built. Asking once more…");
@@ -526,7 +542,7 @@ export class AiPanel {
           const check = await runTool(this.host, "check_design", {}).catch((e) => ({ content: String(e?.message ?? e) }));
           let ok = false;
           try { ok = JSON.parse(check.content).ok === true; } catch { /* not JSON */ }
-          if (ok) break;
+          if (ok) { this.bubble("status", this.builtSummary()); break; }
           this.bubble("step", "Checked the build: found problems to fix");
           reply = null;
           this.messages.push({ role: "user", content: [{ type: "text", text: `Automatic check of what you built:\n${check.content}\nFix each problem with update_part (or delete_parts and add_shapes), then call check_design. If a problem is intended, say so in one sentence and stop.` }] });
