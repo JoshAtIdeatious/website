@@ -8,7 +8,7 @@ import type { ToolHost } from "./tools.ts";
 import { PRESETS, active, chooseClaude, forgetOther, setOther } from "./provider.ts";
 import type { Active } from "./provider.ts";
 import { listModels, streamTurnOpenAi } from "./openai.ts";
-import { SYSTEM_SIMPLE, TOOLS_SIMPLE, checkSimpleCall } from "./simple.ts";
+import { SYSTEM_SIMPLE, TOOLS_SIMPLE, runSimpleTool } from "./simple.ts";
 
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -391,10 +391,10 @@ export class AiPanel {
             label = call.name === "check_design" ? "Waiting for the CAD kernel to finish" : stepLabel(call.name, call.input); detail = ""; paint();
             const step = this.bubble("step", stepLabel(call.name, call.input));
             // Smaller models get every call checked first, with a plain message saying what to fix
-            const wrong = simple ? checkSimpleCall(call.name, call.input) : null;
-            if (wrong) { step.classList.add("is-error"); steps++; showLive(); return { content: `ERROR: ${wrong}`, is_error: true }; }
             if (call.name !== "check_design" && call.name !== "get_design" && call.name !== "run_stress_test") changed = true; else if (call.name === "check_design") changed = false;
-            const r = await runTool(this.host, call.name, call.input).catch((e) => ({ content: String(e?.message ?? e), is_error: true, added: undefined }));
+            const r = await (simple
+              ? runSimpleTool(this.host, (n, i) => runTool(this.host, n, i), call.name, call.input)
+              : runTool(this.host, call.name, call.input)).catch((e) => ({ content: String(e?.message ?? e), is_error: true, added: undefined }));
             if (r.is_error) step.classList.add("is-error");
             if ((r as any).added?.length && performance.now() - this.lastFocus > 1200) { this.lastFocus = performance.now(); this.host.focus(); }
             steps++;
@@ -447,6 +447,7 @@ export class AiPanel {
 const TOOL_WORDS: Record<string, string> = {
   get_design: "Reading your design",
   add_group: "Setting up a part",
+  build_part: "Building a part",
   add_shapes: "Preparing shapes",
   update_part: "Preparing changes",
   copy_part: "Preparing copies",
@@ -463,6 +464,7 @@ function stepLabel(name: string, input: any): string {
     case "run_stress_test": return "Ran a stress test";
     case "check_design": return "Checking the build";
     case "set_design_name": return `Named it “${n(input?.name)}”`;
+    case "build_part": return `Built ${n(input?.name) || "a part"}`;
     case "add_group": return `New part: ${n(input?.name) || "group"}`;
     case "add_shapes": {
       const s: any[] = Array.isArray(input?.shapes) ? input.shapes : [];

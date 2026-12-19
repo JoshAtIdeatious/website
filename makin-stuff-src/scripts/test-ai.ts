@@ -12,7 +12,7 @@ const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: strin
 Object.assign(globalThis, { location: { search: "", origin: "http://test" }, localStorage: storage, sessionStorage: storage, addEventListener: () => {}, document: { addEventListener: () => {}, visibilityState: "visible" }, window: globalThis });
 
 const { toOpenAiMessages, callsFromText, streamTurnOpenAi } = await import("../src/ai/openai.ts");
-const { SYSTEM_SIMPLE, TOOLS_SIMPLE, checkSimpleCall } = await import("../src/ai/simple.ts");
+const { SYSTEM_SIMPLE, TOOLS_SIMPLE, checkSimpleCall, runSimpleTool, tidySimpleCall } = await import("../src/ai/simple.ts");
 const { runTool } = await import("../src/ai/tools.ts");
 const { Store } = await import("../src/store.ts");
 const { buildLocal, placeShape } = await import("../src/kernel/build.ts");
@@ -90,6 +90,17 @@ const cfg = { baseUrl: "http://localhost:1/v1", model: "m" };
   check(checkSimpleCall("add_shapes", { parent_id: "g", shapes: [{ kind: "cone", params: { bottom: 10, top: 0, height: 5 } }] }) === null, "a cone may come to a point");
 }
 
+// ---- 3b. slips that are put right rather than refused
+{
+  const none = () => undefined;
+  const a = tidySimpleCall("build_part", { name: "Plate", solids: "[{'kind': 'box', 'name': 'Plate', 'params': {'width': 60, 'depth': 40, 'height': 5}, 'position': [0, 0, 0]}" }, none);
+  check(Array.isArray(a.solids) && a.solids[0].params.width === 60 && checkSimpleCall("build_part", a) === null, "a shape list sent as cut-off, single-quoted text is read");
+  const b = tidySimpleCall("build_part", { name: "Spacer", solids: [{ type: "cyl", parameters: { radius: "10", height: "10" } }, { kind: "cylinder", hole: true, params: { diameter: 6, height: 12 }, position: ["0", "0", "-1"] }] }, none);
+  check(b.solids.length === 1 && b.solids[0].kind === "cylinder" && b.solids[0].params.diameter === 20 && b.holes.length === 1 && b.holes[0].position[2] === -1 && checkSimpleCall("build_part", b) === null, "type/parameters/radius, numbers as text and a hole among the solids are put right");
+  const c = tidySimpleCall("update_part", { name: "Base", params: { height: "6" } }, (nm) => (nm === "Base" ? "id123" : undefined));
+  check(c.id === "id123" && c.params.height === 6, "a shape can be named instead of giving its id");
+}
+
 // ---- 4. the playbook's worked examples, through the real tools and kernel
 const oc: any = await opencascade({ wasmBinary: fs.readFileSync("node_modules/replicad-opencascadejs/dist/replicad_single.wasm") });
 r.setOC(oc);
@@ -131,17 +142,14 @@ const names = new Set(TOOLS_SIMPLE.map((t) => t.name));
 for (const ex of examples) {
   const title = ex.split("\n")[0].replace(/"/g, "");
   const host = headless();
-  let gid = "", fine = true, last = "";
-  const body = ex.split("\nIf a tool answers")[0];
-  for (const m of body.matchAll(/^(add_group|add_shapes|check_design) (\{[\s\S]*?\})(?=\s*(?:->|\n(?:add_|check_|\(|$)|$))/gm)) {
+  let fine = true, last = "";
+  const body = ex.split("\nSTRESS TESTS.")[0];
+  // Each call is a tool name, then JSON running to the next blank line, call or note
+  for (const m of body.matchAll(/^(build_part|check_design) (\{[\s\S]*?\})(?=\n(?:build_part|check_design|\(|\n|$)|$)/gm)) {
     const name = m[1];
-    const input = JSON.parse(m[2].replace(/"g1"/g, JSON.stringify(gid || "g1")));
     if (!names.has(name)) fine = false;
-    const wrong = checkSimpleCall(name, input);
-    if (wrong) { fine = false; console.log("     ", wrong); continue; }
-    const out = await runTool(host as any, name, input);
+    const out = await runSimpleTool(host as any, (n, i) => runTool(host as any, n, i), name, JSON.parse(m[2]));
     if (out.is_error) { fine = false; console.log("     ", out.content); }
-    if (name === "add_group") gid = JSON.parse(out.content).id;
     last = out.content;
   }
   let ok = false, why = "";

@@ -17,7 +17,7 @@ const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: strin
 Object.assign(globalThis, { location: { search: "", origin: "http://test" }, localStorage: storage, sessionStorage: storage, addEventListener: () => {}, document: { addEventListener: () => {}, visibilityState: "visible" }, window: globalThis });
 
 const { streamTurnOpenAi, toOpenAiMessages } = await import("../src/ai/openai.ts");
-const { SYSTEM_SIMPLE, TOOLS_SIMPLE, checkSimpleCall } = await import("../src/ai/simple.ts");
+const { SYSTEM_SIMPLE, TOOLS_SIMPLE, runSimpleTool } = await import("../src/ai/simple.ts");
 const { runTool, designSummary } = await import("../src/ai/tools.ts");
 const { Store } = await import("../src/store.ts");
 const { buildLocal, placeShape } = await import("../src/kernel/build.ts");
@@ -111,11 +111,10 @@ for (const task of TASKS.slice(0, only)) {
         onText: () => {},
         onTool: async (c) => {
           calls++;
-          const wrong = checkSimpleCall(c.name, c.input);
-          if (wrong) { refused++; return { content: `ERROR: ${wrong}`, is_error: true }; }
+          if (process.env.AI_DEBUG) console.log("   ·", c.name, JSON.stringify(c.input).slice(0, 300));
           if (c.name === "check_design") changed = false; else if (c.name !== "get_design") changed = true;
-          const res = await runTool(host as any, c.name, c.input).catch((e) => ({ content: String(e?.message ?? e), is_error: true }));
-          if (res.is_error) toolErrors++;
+          const res = await runSimpleTool(host as any, (n, i) => runTool(host as any, n, i), c.name, c.input).catch((e) => ({ content: String(e?.message ?? e), is_error: true }));
+          if (res.is_error) { if (res.content.startsWith("ERROR:")) refused++; else toolErrors++; if (process.env.AI_DEBUG) console.log("     ✗", res.content.slice(0, 220)); }
           return res;
         },
       }, AbortSignal.timeout(600_000));
