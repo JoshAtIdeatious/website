@@ -3,6 +3,7 @@
 import {
   assembleWire, draw, drawCircle, drawEllipse, drawPolysides, importSTEP, loft, makeBaseBox, makeBezierCurve, makeCircle, genericSweep, makeCompound, makeLine, makeThreePointArc, makeCylinder, makeSphere,
 } from "replicad";
+import { geometryKey } from "../model.ts";
 import type { Shape3D } from "replicad";
 import type { SceneNode, SketchEntity } from "../model.ts";
 import { findLoops, loopDepths } from "../sketch/geom.ts";
@@ -317,7 +318,83 @@ export function placeShape(s: Shape3D, n: SceneNode): Shape3D {
   return s;
 }
 
+// Part-built groups, so a change near the end of a part doesn't redo everything before it. Dropping one more hole
+// onto a detailed part then costs one cut, not a rebuild of every feature. Keyed by what went into each stage.
+const stages = new Map<string, Shape3D>();
+const MAX_STAGES = 12;
+
+function stageGet(key: string): Shape3D | null {
+  const hit = stages.get(key);
+  if (!hit) return null;
+  stages.delete(key); stages.set(key, hit); // most recently used last
+  return hit.clone();
+}
+
+function stagePut(key: string, s: Shape3D) {
+  if (stages.has(key)) return;
+  stages.set(key, s.clone());
+  while (stages.size > MAX_STAGES) {
+    const first = stages.keys().next().value!;
+    stages.get(first)?.delete();
+    stages.delete(first);
+  }
+}
+
+/** Everything about a child that affects the group's solid: its shape and where it sits. */
+const childKey = (c: SceneNode) => `${geometryKey(c)}@${c.position.join(",")}/${c.rotation.join(",")}`;
+
 async function buildGroup(g: SceneNode): Promise<Shape3D | null> {
+  const kids = (g.children ?? []).filter((c) => c.visible && c.kind !== "mesh");
+  const solidCount = kids.filter((c) => !c.hole).length;
+  const intersect = !!g.params.intersect && solidCount > 1;
+  // Detailed assemblies are kept as separate parts (see buildGroupWhole)
+  const heavy = g.edge.type === "none" && (!!g.params.assembly || solidCount > 80 || kids.some((c) => c.kind === "loft" && !c.hole));
+  if (solidCount > 0 && !intersect && !heavy) return buildGroupStaged(kids);
+  return buildGroupWhole(g);
+}
+
+/** The usual group (solids fused, then each hole cut in turn), reusing the latest part-built stage it can. */
+async function buildGroupStaged(kids: SceneNode[]): Promise<Shape3D | null> {
+  const solidKids = kids.filter((c) => !c.hole), holeKids = kids.filter((c) => c.hole);
+  const place = async (c: SceneNode) => { const local = await buildLocal(c); return local ? placeShape(local, c) : null; };
+  // Stage keys: the fused solids, then that plus each hole in order
+  const keys: string[] = ["S:" + solidKids.map(childKey).join("|")];
+  for (const hk of holeKids) keys.push(keys[keys.length - 1] + "|H:" + childKey(hk));
+  let body: Shape3D | null = null, done = -1; // `done` = index into keys of the stage `body` is at
+  for (let i = keys.length - 1; i >= 0 && !body; i--) { body = stageGet(keys[i]); if (body) done = i; }
+  if (!body) {
+    for (const c of solidKids) {
+      const s = await place(c);
+      if (!s) continue;
+      if (!body) { body = s; continue; }
+      const next: Shape3D = body.fuse(s);
+      body.delete(); s.delete();
+      body = next;
+    }
+    if (!body) return null;
+    done = 0;
+    stagePut(keys[0], body);
+  }
+  // Cut holes one at a time: fusing many separate tools first (e.g. concentric rings) can break the boolean.
+  for (let i = done; i < holeKids.length; i++) {
+    const tool = await place(holeKids[i]);
+    if (tool) {
+      const cut: Shape3D = body.cut(tool);
+      body.delete(); tool.delete();
+      body = cut;
+    }
+    // Keep the last two stages: the whole part (for the next hole added) and the part before its last hole
+    // (for when that hole is being dragged or resized)
+    if (i + 1 >= holeKids.length - 1) stagePut(keys[i + 1], body);
+  }
+  try {
+    return body.simplify();
+  } catch {
+    return body;
+  }
+}
+
+async function buildGroupWhole(g: SceneNode): Promise<Shape3D | null> {
   const solids: Shape3D[] = [];
   const holes: Shape3D[] = [];
   for (const c of g.children ?? []) {
