@@ -39,6 +39,7 @@ const [out, name, base, dpiArg, crop] = process.argv.slice(2);
     for (const k of ['island', 'water']) S.places.cats[k].size *= lf;
     __tm.syncMap();
   }, process.env.BIG.split(',').map(Number));
+  if (process.env.FOOTER) await p.evaluate(t => { __tm.state.print.legendFooter = t; }, process.env.FOOTER);
   const dpi = crop ? 300 : +(dpiArg || 150);
   await p.evaluate(([dpi, crop, DETAIL, SEA, PDF, TMB]) => {
     if (!SEA) __tm.state.sea.natural = false;

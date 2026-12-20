@@ -35,7 +35,7 @@ const DEFAULTS = {
     scaleMode: 'fit', scale: 25000, title: '', subtitle: '', titleFont: 'Barlow Condensed',
     showTitle: true, showLegend: true, showScale: true, showNorth: true, showAttribution: true, showCropMarks: false,
     credits: '', creditsEdited: false, format: 'png', worldFile: false, frame: true,
-    publisher: '', showFinePrint: true, safety: true, creditsPlacement: 'strip', legendPos: 'bottom', legendScale: '1',
+    publisher: '', showFinePrint: true, safety: true, creditsPlacement: 'strip', legendPos: 'bottom', legendScale: '1', legendFooter: '',
     imageDetail: 0, quality: '0.9', targetMB: 100,
   },
 };
@@ -451,7 +451,7 @@ loadCatalog().then(c => { catalog = c; renderImagery(); refreshCredits(); })
 function bind(sel, obj, prop, { num = false, check = false, after } = {}) {
   const el = $(sel);
   const get = () => (check ? el.checked : num ? parseFloat(el.value) : el.value);
-  const set = () => { if (check) el.checked = !!obj()[prop]; else el.value = obj()[prop]; };
+  const set = () => { if (check) el.checked = !!obj()[prop]; else el.value = obj()[prop] ?? ''; };
   set();
   el.addEventListener(check || el.tagName === 'SELECT' ? 'change' : 'input', () => { obj()[prop] = get(); after ? after() : syncMap(); });
   return set;
@@ -891,6 +891,7 @@ const printSetters = [
   bind('#p-legend-pos', PR, 'legendPos', { after: save }),
   bind('#p-short-credits', PR, 'shortCredits', { check: true, after: () => { refreshCredits(); save(); } }),
   bind('#p-legend-size', PR, 'legendScale', { after: save }),
+  bind('#p-legend-footer', PR, 'legendFooter', { after: save }),
   bind('#p-show-fine', PR, 'showFinePrint', { check: true, after: updateFinePreview }),
   bind('#p-safety', PR, 'safety', { check: true, after: updateFinePreview }),
   bind('#p-world', PR, 'worldFile', { check: true, after: save }),
@@ -1265,7 +1266,7 @@ function nzOverview() {
   // Added last so it sits on top: town names win over route names where they collide.
   const towns = addLayer('osm-towns');
   // Cities, bigger towns, and the small ones people travel to for the trails.
-  Object.assign(towns.style, { size: 2.2, casingColor: '#222222', labelSize: 9, labelColor: '#111111', labelFont: 'Roboto Bold', minPop: 5000,
+  Object.assign(towns.style, { size: 2.2, casingColor: '#222222', labelSize: 9, labelColor: '#111111', labelFont: 'Roboto Bold', minPop: 5000, legendHide: true,
     keepTowns: ['Te Anau', 'Hokitika', 'Kaikōura', 'Paihia', 'Picton', 'Twizel', 'Tākaka', 'Westport', 'Greymouth',
       'Hanmer Springs', 'Ohakune', 'Tūrangi', 'Methven', 'Motueka', 'Whitianga', 'Coromandel'] });
   // Fit the mainland with a little sea around it (scale is true at the centre latitude).

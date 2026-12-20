@@ -406,7 +406,7 @@ export async function drawFurniture(ctx, state, geo) {
     if (!p.showLegend) return;
     const items = [];
     const look = effectiveLook(state).mode;
-    for (const L of state.layers.filter(l => l.visible)) {
+    for (const L of state.layers.filter(l => l.visible && !l.style.legendHide)) {
       if (L.kind === 'roads') {
         const on = ROAD_CLASSES.slice().reverse().filter(c => L.style.classes?.[c.k]);
         if (on.length > 1) items.push({ head: L.name });   // a lone class needs no heading
@@ -434,7 +434,8 @@ export async function drawFurniture(ctx, state, geo) {
       const innerW = creditsInLegend ? Math.max(itemsW, Math.min(tw * 0.42, mm(110) * Math.min(1, ls * 1.4))) : itemsW;
       const c = creditsInLegend ? layoutCredit(innerW) : null;
       const bw = padX * 2 + innerW;
-      const bh = padY * 2 + items.length * row + (c ? c.h + (items.length ? unit : 0) : 0);
+      const foot = (p.legendFooter || '').trim(), footH = foot ? fs * 1.6 : 0;   // e.g. a maker's line under everything
+      const bh = padY * 2 + items.length * row + (c ? c.h + (items.length ? unit : 0) : 0) + footH;
       const bx = right ? X + tw - margin - bw : X + margin, by = slot(bh);
       ctx.fillStyle = panel; roundRect(ctx, bx, by, bw, bh, unit * 0.6 * ls); ctx.fill();
       items.forEach((it, i) => {
@@ -500,6 +501,10 @@ export async function drawFurniture(ctx, state, geo) {
         const cyTop = by + padY + items.length * row + (items.length ? unit : 0);
         if (items.length) { ctx.strokeStyle = 'rgba(0,0,0,0.15)'; ctx.lineWidth = Math.max(1, unit * 0.08); ctx.beginPath(); ctx.moveTo(bx + padX, cyTop - unit * 0.5); ctx.lineTo(bx + bw - padX, cyTop - unit * 0.5); ctx.stroke(); }
         drawCreditLines(c, bx + padX, cyTop);
+      }
+      if (foot) {
+        ctx.fillStyle = ink; ctx.font = `italic 600 ${fs * 0.95}px "${body}", sans-serif`; ctx.textBaseline = 'middle';
+        ctx.fillText(foot, bx + padX, by + bh - padY - footH / 2);
       }
     }
   };
