@@ -892,6 +892,7 @@ const printSetters = [
   bind('#p-short-credits', PR, 'shortCredits', { check: true, after: () => { refreshCredits(); save(); } }),
   bind('#p-legend-size', PR, 'legendScale', { after: save }),
   bind('#p-legend-footer', PR, 'legendFooter', { after: save }),
+  bind('#p-legend-clear', PR, 'legendClear', { check: true, after: save }),
   bind('#p-show-fine', PR, 'showFinePrint', { check: true, after: updateFinePreview }),
   bind('#p-safety', PR, 'safety', { check: true, after: updateFinePreview }),
   bind('#p-world', PR, 'worldFile', { check: true, after: save }),
@@ -1234,7 +1235,7 @@ function nzOverview() {
     paper: 'A1', orientation: 'portrait', dpi: 300, bleed: 0, format: 'pdf', quality: 'target', targetMB: 100, imageDetail: 0,
     title: 'Aotearoa New Zealand', subtitle: 'Walking and biking trails', showTitle: false, showLegend: true,
     showScale: false, showNorth: false, showAttribution: true, frame: true, creditsEdited: false,
-    legendPos: 'right', legendScale: '0.55', creditsPlacement: 'legend', showFinePrint: true, shortCredits: true,
+    legendPos: 'right', legendScale: '0.55', legendClear: true, creditsPlacement: 'legend', showFinePrint: true, shortCredits: true,
   });
   state.imagery.base = 'eox-s2-2016';     // most natural colours at country scale; swap in the Imagery tab
   state.look = { ...state.look, mode: 'photo' };

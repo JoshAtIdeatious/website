@@ -360,12 +360,13 @@ export async function drawFurniture(ctx, state, geo) {
     const h = cl.length * lh + fl.length * flh + (cl.length && fl.length ? unit * 0.4 : 0) + attrSize * 0.6;
     return { cl, fl, lh, flh, w, h };
   };
+  const clear = !!p.legendClear;                     // see-through legend: light text straight on the map
   const drawCreditLines = (c, x, y) => {
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#333'; ctx.font = `500 ${attrSize}px "Barlow", sans-serif`;
+    ctx.fillStyle = clear && creditsInLegend ? 'rgba(255,255,255,0.85)' : '#333'; ctx.font = `500 ${attrSize}px "Barlow", sans-serif`;
     for (const l of c.cl) { ctx.fillText(l, x, y + c.lh / 2); y += c.lh; }
     if (c.cl.length && c.fl.length) y += unit * 0.4;
-    ctx.fillStyle = '#5a5a5a'; ctx.font = `400 ${fineSize}px "Barlow", sans-serif`;
+    ctx.fillStyle = clear && creditsInLegend ? 'rgba(255,255,255,0.7)' : '#5a5a5a'; ctx.font = `400 ${fineSize}px "Barlow", sans-serif`;
     for (const l of c.fl) { ctx.fillText(l, x, y + c.flh / 2); y += c.flh; }
   };
   const credit = creditsInLegend ? null : layoutCredit(Math.min(tw - margin * 2 - unit * 2, mm(260)));
@@ -437,11 +438,12 @@ export async function drawFurniture(ctx, state, geo) {
       const foot = (p.legendFooter || '').trim(), footH = foot ? fs * 1.6 : 0;   // e.g. a maker's line under everything
       const bh = padY * 2 + items.length * row + (c ? c.h + (items.length ? unit : 0) : 0) + footH;
       const bx = right ? X + tw - margin - bw : X + margin, by = slot(bh);
-      ctx.fillStyle = panel; roundRect(ctx, bx, by, bw, bh, unit * 0.6 * ls); ctx.fill();
+      if (!clear) { ctx.fillStyle = panel; roundRect(ctx, bx, by, bw, bh, unit * 0.6 * ls); ctx.fill(); }
+      else { ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = unit * 0.5; }   // a soft shadow keeps text legible
       items.forEach((it, i) => {
         const cy = by + padY + row * i + row / 2;
         ctx.textBaseline = 'middle';
-        if (it.head) { ctx.fillStyle = ink; ctx.font = `700 ${fs}px "${body}", sans-serif`; ctx.fillText(it.head, bx + padX, cy); return; }
+        if (it.head) { ctx.fillStyle = clear ? '#ffffff' : ink; ctx.font = `700 ${fs}px "${body}", sans-serif`; ctx.fillText(it.head, bx + padX, cy); return; }
         const sx = bx + padX + (it.indent ? unit * 1.5 : 0);
         const px = v => mm(v * MM_PER_IN / CSS_DPI);
         if (it.fill) {
@@ -494,19 +496,20 @@ export async function drawFurniture(ctx, state, geo) {
             ctx.beginPath(); ctx.moveTo(sx, cy + off); ctx.lineTo(sx + sw, cy + off); ctx.stroke();
           }
         }
-        ctx.fillStyle = ink; ctx.font = `600 ${fs}px "${body}", sans-serif`; ctx.textBaseline = 'middle';
+        ctx.fillStyle = clear ? '#ffffff' : ink; ctx.font = `600 ${fs}px "${body}", sans-serif`; ctx.textBaseline = 'middle';
         ctx.fillText(it.label, sx + sw + padX, cy);
       });
       if (c) {
         const cyTop = by + padY + items.length * row + (items.length ? unit : 0);
-        if (items.length) { ctx.strokeStyle = 'rgba(0,0,0,0.15)'; ctx.lineWidth = Math.max(1, unit * 0.08); ctx.beginPath(); ctx.moveTo(bx + padX, cyTop - unit * 0.5); ctx.lineTo(bx + bw - padX, cyTop - unit * 0.5); ctx.stroke(); }
+        if (items.length) { ctx.strokeStyle = clear ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.15)'; ctx.lineWidth = Math.max(1, unit * 0.08); ctx.beginPath(); ctx.moveTo(bx + padX, cyTop - unit * 0.5); ctx.lineTo(bx + bw - padX, cyTop - unit * 0.5); ctx.stroke(); }
         drawCreditLines(c, bx + padX, cyTop);
       }
       if (foot) {
-        ctx.fillStyle = ink; ctx.font = `italic 600 ${fs * 0.95}px "${body}", sans-serif`; ctx.textBaseline = 'middle';
+        ctx.fillStyle = clear ? '#ffffff' : ink; ctx.font = `italic 600 ${fs * 0.95}px "${body}", sans-serif`; ctx.textBaseline = 'middle';
         ctx.fillText(foot, bx + padX, by + bh - padY - footH / 2);
       }
     }
+    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0;
   };
   if (stackTop) { drawLegend(); drawScale(); } else { drawScale(); drawLegend(); }
 
