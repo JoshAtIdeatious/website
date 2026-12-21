@@ -3,7 +3,7 @@
 // nominal size and shrunk to fit, so line widths, labels and names land in the same spots.
 import {
   SIZES, LIMITS, LOOKS, TRAIL_COLOURS, ROUTE_COLOURS, PIN_ICONS, DEFAULT_DESIGN, SHEET,
-  cleanDesign, designGeometry, designToState, designTopo, AERIAL_MIN_ZOOM, drawDesign, loadDesignFonts, sheetLayout,
+  cleanDesign, designGeometry, designToState, designTopo, AERIAL_MIN_ZOOM, MOSAIC, drawDesign, loadDesignFonts, sheetLayout,
   zoomForKm, kmForZoom, coordText, linesFromGeoJSON, boundsOfLines, packDesign, unpackDesign,
 } from '../js/design.js';
 import { buildStyle, attachIcons } from '../js/style.js';
@@ -11,6 +11,7 @@ import { getKey, loadTopoStyle } from '../js/linz.js';
 import { register as registerPmtiles } from '../js/data.js';
 import { registerNet } from '../js/net.js';
 import { registerFx, setFxKey } from '../js/looks.js';
+import { surveysFor } from '../js/surveys.js';
 import { parseFile } from '../js/sources.js';
 
 const $ = s => document.querySelector(s);
@@ -87,10 +88,10 @@ function styleNow(pr) {
   let tileScale = Math.max(-2, Math.min(3, Math.ceil(Math.log2(pr) - 0.05)));
   const st = designToState(design);
   // …but never so far out that LINZ swaps in different imagery from the print's.
-  if (st.imagery.base === 'aerial') tileScale = Math.max(tileScale, Math.min(2, Math.ceil(AERIAL_MIN_ZOOM - 1.5 - zoomForKm(design.km, design.at[1]))));
+  if (design.look !== 'illustrated' && design.km <= MOSAIC) tileScale = Math.max(tileScale, Math.min(2, Math.ceil(AERIAL_MIN_ZOOM - 1.5 - zoomForKm(design.km, design.at[1]))));
   const style = buildStyle(st, { key, topo, tileScale });
   // Close in, a calm green-grey shows while photos load, not the sea colour the print uses for gaps.
-  if (design.look === 'photo' && design.km <= 45) style.layers[0].paint['background-color'] = '#93a08f';
+  if (design.look === 'photo' && design.km <= MOSAIC) style.layers[0].paint['background-color'] = '#93a08f';
   return style;
 }
 
@@ -146,6 +147,7 @@ function startMap() {
   map.once('load', () => { if (designToState(design).terrain.contours) restyle(); });
   $('#attrib-eox').hidden = !designToState(design).imagery.base.startsWith('eox');
   shownKm = design.km;
+  checkPhoto();
 }
 
 let shownKm = null;
@@ -155,7 +157,7 @@ function readMap() {
   design.km = +kmForZoom(map.getZoom(), c.lat).toFixed(3);
   if (auto.subtitle) design.subtitle = coordText(design.at);
   if (shownKm !== design.km) restyle();             // widths and detail follow the area covered
-  syncControls(); drawOver(); save();
+  syncControls(); drawOver(); save(); checkPhoto();
 }
 
 function restyle() {
@@ -188,7 +190,7 @@ function drawOver() {
 
 // After any change made in the panel.
 function changed({ style = true, layout = false } = {}) {
-  if (layout) { layoutSheet(); if (map) frameMap(); }
+  if (layout) { layoutSheet(); if (map) { frameMap(); checkPhoto(); } }
   if (style) restyle();
   syncControls(); drawOver(); save();
 }
@@ -240,6 +242,7 @@ $$('[data-group]').forEach(g => g.addEventListener('click', e => {
 $$('[data-check]').forEach(c => c.addEventListener('change', () => { write(c.dataset.check, c.checked); changed({ style: c.dataset.check !== 'key' }); }));
 
 function syncControls() {
+  $('#photo-pick').hidden = !surveys.length || design.look === 'illustrated';
   $$('[data-group]').forEach(g => g.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === read(g.dataset.group))));
   $$('[data-check]').forEach(c => { c.checked = read(c.dataset.check); });
   $('#trail-style').hidden = design.trails.show === 'none';
@@ -248,6 +251,40 @@ function syncControls() {
 }
 
 for (const k of ['title', 'subtitle']) $(`#${k}`).addEventListener('input', e => { auto[k] = false; design[k] = e.target.value; changed({ style: false }); });
+
+// ---- Which photo ------------------------------------------------------------------------------------
+// Offers the surveys that cover this spot. Keeps the current one while it still does, otherwise
+// moves to the newest. `photoReady` settles once the choice is made, and ordering waits for it.
+let photoReady = Promise.resolve(), photoNo = 0, surveys = [];
+function checkPhoto() {
+  const no = ++photoNo;
+  if (design.km > MOSAIC) { surveys = []; renderPhotos(); return; }
+  photoReady = (async () => {
+    await new Promise(r => setTimeout(r, 350));
+    if (no !== photoNo) return;
+    const { w, h, inset } = sheetLayout(design), [lng, lat] = design.at;
+    const dy = design.km * (h - inset.top - inset.bottom) / SHEET / 2 / 111.2, dx = design.km * (w - inset.left - inset.right) / SHEET / 2 / (111.32 * Math.cos(lat * Math.PI / 180));
+    let found;
+    try { found = await surveysFor([lng - dx, lat - dy, lng + dx, lat + dy]); } catch { return; }   // keep what's showing
+    if (no !== photoNo) return;
+    surveys = found;
+    if (design.photo !== 'mix' && !surveys.some(s => s.id === design.photo)) {
+      const was = design.photo;
+      design.photo = surveys[0]?.id || '';
+      if (design.photo !== was) { restyle(); drawOver(); save(); }
+    }
+    renderPhotos();
+  })();
+}
+function renderPhotos() {
+  $('#photo-pick').hidden = !surveys.length || design.look === 'illustrated';
+  $('#photos').replaceChildren(...[...surveys, { id: 'mix', label: 'Newest mix' }].map(s => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = s.label; b.setAttribute('aria-pressed', s.id === design.photo);
+    b.onclick = () => { design.photo = s.id; renderPhotos(); changed(); };
+    return b;
+  }));
+}
 
 // ---- Place search ----------------------------------------------------------------------------------------
 
@@ -458,6 +495,7 @@ $('#order').onclick = async () => {
   const btn = $('#order');
   btn.disabled = true; orderMsg('');
   try {
+    await photoReady;
     const res = await fetch(CFG.checkoutUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ design: cleanDesign(design), size, from }) });
     const j = await res.json().catch(() => null);
     const url = j?.url && new URL(j.url, location.href);

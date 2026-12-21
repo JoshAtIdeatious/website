@@ -67,6 +67,7 @@ h3 { font-size: 15px; font-weight: 700; margin: 24px 0 8px; }
 .search li small { display: block; color: var(--soft); font-size: 13.5px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips button { border: 0; border-radius: 99px; background: var(--mist); padding: 8px 16px; min-height: 42px; font-weight: 600; }
+.chips [aria-pressed=true] { background: var(--ink) !important; color: #fff; }
 .chips button:hover { background: var(--pale); }
 
 .looks { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }

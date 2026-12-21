@@ -31,7 +31,7 @@ export const ROUTE_COLOURS = ['#d6336c', '#7b3fe4', '#1477d4', '#e8590c', '#1280
 export const PIN_ICONS = ['heart', 'star', 'flag', 'dot'];
 
 export const DEFAULT_DESIGN = {
-  v: 1, at: [168.6626, -45.0112], km: 16, shape: 'portrait', look: 'photo', frame: 'border',
+  v: 1, at: [168.6626, -45.0112], km: 16, shape: 'portrait', look: 'photo', photo: 'otago-2017-2019-0.3m', frame: 'border',
   trails: { show: 'all', colour: 'ember', weight: 'regular', names: true },
   show: { places: true, peaks: true, huts: false, roads: false, contours: false },
   title: 'Queenstown', subtitle: '', font: 'bold', key: true, routes: [], pins: [],
@@ -73,6 +73,7 @@ export function cleanDesign(input) {
     v: 1, at, km: +Math.min(LIMITS.maxKm, Math.max(LIMITS.minKm, d.km)).toFixed(3),
     shape: oneOf(d.shape, ['portrait', 'landscape'], D.shape),
     look: oneOf(d.look, Object.keys(LOOKS), D.look),
+    photo: /^[a-z0-9][a-z0-9.-]{0,79}$/.test(d.photo) ? d.photo : '',      // a LINZ survey, or 'mix' for their combined layer; '' is undecided and prints the mix
     frame: oneOf(d.frame, Object.keys(FRAMES), D.frame),
     trails: {
       show: oneOf(t.show, ['all', 'walk', 'bike', 'none'], D.trails.show),
@@ -183,7 +184,7 @@ const WIDE = 150;                                  // km: from here on, use coun
 // From here on, use one satellite mosaic. LINZ's aerial layer turns into different, darker
 // imagery at zoom 12 and below, which is all a wide preview can load, while the print would
 // use the zoomed-in photos: people would order one picture and get another.
-const MOSAIC = 45;
+export const MOSAIC = 45;
 export const AERIAL_MIN_ZOOM = 13;
 
 export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
@@ -225,7 +226,7 @@ export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
 
   const cat = (on, color, size, font, caps = false) => ({ on, color, size, font, caps });
   return {
-    imagery: { base: mosaic ? 'eox-s2-2016' : 'aerial', opacity: 1, brightness: 0, contrast: 0, saturation: 0, fillGaps: true, s2: {} },
+    imagery: { base: mosaic ? 'eox-s2-2016' : (look !== 'illustrated' && design.photo !== 'mix' && design.photo) || 'aerial', opacity: 1, brightness: 0, contrast: 0, saturation: 0, fillGaps: true, s2: {} },
     terrain: {
       hillshade: false, hillshadeStrength: 0.35, contours: show.contours && km <= 60,
       contourColor: photo ? '#fff3dd' : '#b5703a', contourOpacity: photo ? 0.45 : 0.55, labels: show.places || show.peaks,
@@ -257,7 +258,12 @@ export function designCredits(design) {
   const parts = [];
   if (st.imagery.base.startsWith('eox')) {
     parts.push('Imagery: Sentinel-2 cloudless 2016 by EOX (contains modified Copernicus Sentinel data 2016), CC BY 4.0', `Map data: ${linzData}`);
-  } else parts.push(`${design.look === 'illustrated' ? 'Map data' : 'Imagery and map data'}: ${linzData}`);
+  } else if (design.look === 'illustrated') parts.push(`Map data: ${linzData}`);
+  else {
+    // "otago-2017-2019-0.3m" → "Otago 2017–2019". Councils co-fund the surveys, hence "partners".
+    const survey = design.photo.replace(/^mix$/, '').replace(/-[\d.]+m$/, '').replace(/(\d{4})-(\d{4})$/, '$1–$2').replace(/-/g, ' ').replace(/\b[a-z]/g, c => c.toUpperCase());
+    parts.push(`Imagery${survey ? ` (${survey})` : ''} and map data: Toitū Te Whenua LINZ and partners, CC BY 4.0`);
+  }
   if (st.layers.some(l => l.source === 'osm')) parts.push('Trails and places: © OpenStreetMap contributors, ODbL');
   if (st.layers.some(l => l.source === 'doc')) parts.push('Huts: Department of Conservation, CC BY 4.0');
   return `${parts.join(' · ')} · Adapted from these sources, who don’t endorse it. Wall art, not for navigation.`;

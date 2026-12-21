@@ -74,6 +74,7 @@ Visitors design their own map and order it as a print: place, look, trails, thei
 - **Checkout:** POST `{ design, size, from }`, answered with `{ url }` to pay at or `{ error }`. Prices come from GET `{ currency, sizes: { A1: { cents } } }`. The server decides the price, never the page.
 - **Print file:** `node trail-maps/tools/render-design.cjs design.json out.pdf A1 300 0` (size, dpi, bleed in mm). It exits with an error if any map tiles went missing. `tools/render-design.html` does the same by hand. Keep `tools/` and the studio itself off the public shop.
 - **Search** uses `builder/places.json`, built from the trail data by `tools/build-places.mjs`. Rebuild it now and then.
+- **Photos** come from one LINZ survey (`js/surveys.js` picks it, the visitor can change the year). The combined aerial layer lays town photos over regional ones with hard edges that show in print but not in a small preview.
 - Areas wider than 45 km use the EOX satellite mosaic, because LINZ's aerial layer changes to different imagery when zoomed out and the preview wouldn't match the print.
 
 ## Deploying
