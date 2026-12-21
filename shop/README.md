@@ -9,10 +9,19 @@ Sells printed maps made in Trail Map Studio (`../trail-maps`). A Next.js site; G
 
 1. In the Studio, set the map up on the Print tab (title, A1, fixed scale), then **Project > Save project file**.
 2. `npm run add-map -- ~/Downloads/my-map.tmap.json "Wānaka" "One line about it"`. A new region name makes a new page, `/wanaka`.
-3. `npm run maps` renders the pictures the page shows.
+3. `npm run maps` renders the pictures the page shows, including the map hanging in each room.
 4. `node tools/render.cjs master <config> <out.pdf>` renders the 300 dpi print file (`PAPER=A0` for A0). Keep these out of git: the repository is public.
 
 Each region page shows its first six maps by `order`. A map's `status` is `draft` until you change it to `live` (`existing` marks the three that were already on sale); a live Stripe key refuses drafts, and any size whose price in `content/prices.json` isn't `confirmed`.
+
+## The rooms
+
+`tools/rooms.mjs` hangs each map in real photographs (`tools/rooms/`), at close to true size, with the room's own light falling on it. To add a room, add a photo and its measurements there and its name in `region-shop.tsx`. The photos are under the free [Unsplash License](https://unsplash.com/license) (commercial use, no credit needed; not Unsplash+):
+
+- Living room: [Julia](https://unsplash.com/photos/aX1TTOuq83M).
+- Fireplace: [Cole Ankney](https://unsplash.com/photos/cfUbiZFaIqQ), with most of the mantel cleared, the wall extended upwards and [Clay Banks's boots](https://unsplash.com/photos/BSL837tTPAw) added.
+- Hallway: [Clay Banks](https://unsplash.com/photos/ka3Gq_CYz-0), with two prints taken off the wall.
+- Front hall: [Clay Banks](https://unsplash.com/photos/wKrfpXTN07Q).
 
 ## An order
 
@@ -20,6 +29,14 @@ Buy > Stripe Checkout (NZ addresses only) > `/api/stripe-webhook` > an email to 
 
 ## Going live
 
-Settings are listed in `.env.example`. In Stripe, point a webhook at `/api/stripe-webhook` for `checkout.session.completed` and `checkout.session.async_payment_succeeded`. Ask LINZ for a permanent Basemaps key before rendering prints for sale. Set `PUBLIC=1` to let search engines in.
+Everything goes in accounts belonging to Ideatious.
+
+1. **Vercel** (Pro: the free plan is for non-commercial use only). Merge this folder to `main`, then Add New > Project > import `JoshAtIdeatious/website`. Root Directory `shop`, Framework Next.js, leave the build settings alone. Leave "Include files outside the root directory in the Build Step" on (it is by default) and turn "Skip deployment" off, so changes in `../trail-maps` can be used and rebuilt.
+2. **Resend** for email. Add trailmap.nz as a sending domain and put the DNS records it lists where the domain is managed. Make an API key.
+3. **Environment variables** in Vercel, as listed in `.env.example`. Start with Stripe test keys, `SITE_URL` as the address Vercel gives the site, and `PUBLIC` empty.
+4. **Stripe**: Developers > API keys for `STRIPE_SECRET_KEY`. Then add a webhook to `<site>/api/stripe-webhook` for `checkout.session.completed` and `checkout.session.async_payment_succeeded`; its signing secret is `STRIPE_WEBHOOK_SECRET`. Redeploy after changing any variable. Test and live mode each have their own key, webhook and secret.
+5. Buy a map with Stripe's test card, then swap in the live keys, set `SITE_URL=https://trailmap.nz`, move the domain across and set `PUBLIC=1` to let search engines in.
+
+Ask LINZ for a permanent Basemaps key before rendering prints for sale.
 
 `npm test` runs the order flow against stand-ins for Stripe, Resend and Gelato.

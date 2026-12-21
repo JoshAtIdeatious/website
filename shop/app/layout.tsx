@@ -24,6 +24,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         <main>{children}</main>
         <footer className="foot">
           <p>Maps made from Toitū Te Whenua LINZ imagery and topographic data (CC BY 4.0), Department of Conservation tracks and huts (CC BY 4.0) and trails © OpenStreetMap contributors (ODbL). None of them endorse these maps.</p>
+          <p>trailmap.nz is made and sold by <a href="https://ideatious.com">Ideatious</a>.</p>
           <p>Made for walls. Take a proper topo map into the hills.</p>
         </footer>
       </body>

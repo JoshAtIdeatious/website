@@ -6,13 +6,16 @@ import type { MapItem, Region, Size } from '../../lib/catalogue.ts'
 import { cameFrom } from '../from-tracker.tsx'
 
 const CM: Record<Size, [number, number]> = { A1: [84.1, 59.4], A0: [118.9, 84.1] }
-const VIEWS = { wall: 'On the wall', whole: 'Whole map', close: 'Up close' } as const
+const ROOMS = {
+  hallway: 'Hallway', fireplace: 'Fireplace', 'living-room': 'Living room', 'front-hall': 'Front hall',
+} as const
+const VIEWS = { ...ROOMS, whole: 'Whole map', close: 'Up close' } as const
 type View = keyof typeof VIEWS
 
 export function RegionShop({ region, prices }: { region: Region; prices: { size: Size; cents: number }[] }) {
   const [slug, setSlug] = useState(region.maps[0].slug)
   const [size, setSize] = useState<Size>(prices[0].size)
-  const [view, setView] = useState<View>('wall')
+  const [view, setView] = useState<View>('hallway')
   const [state, setState] = useState<{ busy?: boolean; error?: string }>({})
   const map = region.maps.find(m => m.slug === slug)!
   const price = prices.find(p => p.size === size)!
@@ -46,15 +49,19 @@ export function RegionShop({ region, prices }: { region: Region; prices: { size:
     <div className="shop">
       <section className="stage" aria-label="Preview">
         <div className={`stage__view stage__view--${view}`}>
-          {view === 'wall' && <Wall map={map} size={size} />}
+          {view in ROOMS && <Image key={map.slug} src={picture(map, view, size)} alt={`${map.title} at ${size}, framed: ${VIEWS[view].toLowerCase()}`} fill sizes="(max-width: 900px) 100vw, 58vw" priority />}
           {view === 'whole' && <Image key={map.slug} src={map.image} alt={`${map.title}, the whole sheet`} fill sizes="(max-width: 900px) 100vw, 58vw" />}
           {view === 'close' && <Image key={map.slug} src={map.detail} alt={`A piece of ${map.title}, up close`} fill sizes="(max-width: 900px) 100vw, 58vw" />}
         </div>
-        <div className="tabs" role="group" aria-label="How to look at it">
-          {(Object.keys(VIEWS) as View[]).map(v => <button key={v} type="button" aria-pressed={v === view} onClick={() => setView(v)}>{VIEWS[v]}</button>)}
+        <div className="views" role="group" aria-label="See it in a room">
+          {(Object.keys(VIEWS) as View[]).map(v => (
+            <button key={v} type="button" aria-pressed={v === view} aria-label={VIEWS[v]} title={VIEWS[v]} onClick={() => setView(v)}>
+              <Image src={picture(map, v, size)} alt="" fill sizes="96px" />
+            </button>
+          ))}
         </div>
         <p className="stage__note">
-          {view === 'wall' && `Drawn to scale: ${size} is ${dims(map, size)}.`}
+          {view in ROOMS && `${size} is ${dims(map, size)}, shown close to true size. Frame not included.`}
           {view === 'whole' && `Scale 1:${map.scale.toLocaleString('en-NZ')} at A1.`}
           {view === 'close' && 'A 16 cm wide piece of the A1 print. You might even spot your house (no promises).'}
         </p>
@@ -104,30 +111,13 @@ export function RegionShop({ region, prices }: { region: Region; prices: { size:
   )
 }
 
+function picture(map: MapItem, view: View, size: Size) {
+  if (view === 'whole') return map.image
+  if (view === 'close') return map.detail
+  return map.image.replace('.webp', `-${view}-${size.toLowerCase()}.webp`)
+}
+
 function dims(map: MapItem, size: Size) {
   const [long, short] = CM[size]
   return map.orientation === 'portrait' ? `${short} × ${long} cm` : `${long} × ${short} cm`
-}
-
-// A wall 190 cm wide and 195 cm high. Everything on it is placed in real centimetres.
-function Wall({ map, size }: { map: MapItem; size: Size }) {
-  const [long, short] = CM[size]
-  const [w, h] = map.orientation === 'portrait' ? [short, long] : [long, short]
-  return (
-    <div className="wall">
-      <svg viewBox="0 0 190 195" aria-hidden="true">
-        <rect width="190" height="195" className="wall__paint" />
-        <rect y="180" width="190" height="15" className="wall__floor" />
-        <rect y="176" width="190" height="4" className="wall__skirting" />
-        <g className="wall__bench"><rect x="28" y="146" width="134" height="5" rx="1" /><rect x="36" y="151" width="5" height="37" /><rect x="149" y="151" width="5" height="37" /></g>
-        <g className="wall__boots">
-          <path d="M126 146v-18h9l1 8c4 2 10 2 11 6v4Z" /><path d="M109 146v-18h9l1 8c4 2 10 2 11 6v4Z" />
-        </g>
-        <path className="wall__laces" d="M113 131.500h5M113 134.500h5M130 131.500h5M130 134.500h5" />
-      </svg>
-      <div className="wall__print" style={{ width: `${w / 1.9}%`, height: `${h / 1.95}%`, left: `${50 - w / 3.8}%`, top: `${(63 - h / 2) / 1.95}%` }}>
-        <Image key={map.slug} src={map.image} alt={`${map.title} hanging above a bench`} fill sizes="(max-width: 900px) 60vw, 34vw" priority />
-      </div>
-    </div>
-  )
 }
