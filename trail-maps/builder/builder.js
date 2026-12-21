@@ -103,13 +103,17 @@ function layoutSheet() {
   el.left = `${(stage.clientWidth - sw) / 2}px`; el.top = `${(stage.clientHeight - sh) / 2 - (small ? 6 : 4)}px`;
   Object.assign($('#map').style, { width: `${w}px`, height: `${h}px`, transform: `scale(${scale})` });
   const over = $('#over'); over.width = Math.round(sw * dpr()); over.height = Math.round(sh * dpr());
-  if (map) { map.setPixelRatio(scale * dpr()); map.resize(); map.setPadding(inset); }
+  if (map) { map.setPixelRatio(scale * dpr()); map.resize(); map.setPadding(padding(inset)); }
   drawOver();
 }
 
+// Centres on the map window using bottom padding alone: given any top padding, MapLibre swaps
+// the furthest rows for zoomed-out tiles, which here are different imagery.
+const padding = inset => ({ top: 0, left: 0, right: 0, bottom: inset.bottom - inset.top });
+
 // Puts the map where the design says. Padding makes the map's centre the middle of its window.
 function frameMap() {
-  map.jumpTo({ center: design.at, zoom: zoomForKm(design.km, design.at[1]), padding: sheetLayout(design).inset });
+  map.jumpTo({ center: design.at, zoom: zoomForKm(design.km, design.at[1]), padding: padding(sheetLayout(design).inset) });
 }
 
 function startMap() {

@@ -24,14 +24,10 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
     const page = await (await browser.newContext({ acceptDownloads: true })).newPage();
     page.on('pageerror', e => console.error('page error:', e.message));
     page.on('console', m => { if (m.text().startsWith('progress ')) console.error(m.text().slice(9)); });
-    // Drawn in software, one frame of a big sheet takes seconds, and MapLibre redraws for every
-    // tile that lands. Rest between frames in proportion to what the last one cost, so tiles
-    // arrive in batches instead of queueing behind redraws nobody sees.
+    // Drawn in software, one frame of a big sheet takes most of a second, and MapLibre redraws
+    // for every tile that lands. Pace the frames so tiles arrive in batches instead.
     await page.addInitScript(() => {
-      let cost = 0;
-      window.requestAnimationFrame = cb => setTimeout(() => {
-        const t = performance.now(); cb(t); cost = performance.now() - t;
-      }, Math.min(15000, Math.max(16, cost * 3)));
+      window.requestAnimationFrame = cb => setTimeout(() => cb(performance.now()), 700);
       window.cancelAnimationFrame = id => clearTimeout(id);
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/tools/render-design.html`);
