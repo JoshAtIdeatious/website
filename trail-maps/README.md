@@ -63,12 +63,25 @@ The raster effects run per tile in the browser through a custom `fx://` MapLibre
 - PNG (DPI embedded), JPEG, or PDF at the exact page size. Optional world file (EPSG:3857) to take the image back into QGIS.
 - Renders in a single GPU pass up to 8192 px a side, so the result is seamless. Bigger sheets render in overlapping equal-sized parts with deterministic label placement, so nothing is cut at the joins.
 
+## Map builder for customers (`builder/`)
+
+Visitors design their own map and order it as a print: place, look, trails, their own routes (GPX or drawn) and pins, words, size. It uses the studio's sources, styles and exporter.
+
+- **A design** is a small JSON object. `js/design.js` checks it (`cleanDesign`), turns it into a studio state (`designToState`), works out the sheet (`designGeometry`) and draws the frame, title, key and credits (`drawDesign`). It runs in Node too, so a server can check an order with the same code. Cap: 200 KB.
+- **Preview and print match** because both lay out one nominal sheet and only change the pixel density. A1 and A0 of one design are the same picture.
+- **Links:** `?region=queenstown` opens on a place, `?from=cafe-name` is passed along with the order, `#d=…` holds a whole shared design.
+- **Settings:** `builder/config.js` (LINZ key, where the trail data lives, checkout and price addresses). The shop swaps in its own copy.
+- **Checkout:** POST `{ design, size, from }`, answered with `{ url }` to pay at or `{ error }`. Prices come from GET `{ currency, sizes: { A1: { cents } } }`. The server decides the price, never the page.
+- **Print file:** `node trail-maps/tools/render-design.cjs design.json out.pdf A1 300 0` (size, dpi, bleed in mm). It exits with an error if any map tiles went missing. `tools/render-design.html` does the same by hand. Keep `tools/` and the studio itself off the public shop.
+- **Search** uses `builder/places.json`, built from the trail data by `tools/build-places.mjs`. Rebuild it now and then.
+- Areas wider than 45 km use the EOX satellite mosaic, because LINZ's aerial layer changes to different imagery when zoomed out and the preview wouldn't match the print.
+
 ## Deploying
 
 Run `python3 trail-maps/tools/stamp-version.py` before committing changes. It versions every JS and CSS URL (with an import map), so browsers never mix cached old files with new ones.
 
 ## LINZ API key
 
-On first load the app makes a temporary developer key, the same way basemaps.linz.govt.nz does. For a site you sell from, request a free permanent key from LINZ and paste it into Settings.
+On first load the app makes a temporary developer key, the same way basemaps.linz.govt.nz does. For a site you sell from, request a free permanent key from LINZ and paste it into Settings (for the map builder, put it in `builder/config.js`).
 
 Shortcuts: `[` / `]` step through older/newer imagery for the area, `F` toggles the print frame.

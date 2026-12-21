@@ -1,10 +1,11 @@
 import { retryingPmtilesSource } from './net.js';
 
 // Pre-built NZ trail tiles (see .github/workflows/trail-data.yml).
+// A site can serve its own copy: set TM_CONFIG.dataBase (builder/config.js).
 // ?data=http://localhost:PORT tries a locally built copy (local addresses only).
-const local = new URLSearchParams(location.search).get('data');
+const local = new URLSearchParams(globalThis.location?.search).get('data');
 export const DATA_BASE = local && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(local) ? local
-  : 'https://raw.githubusercontent.com/JoshAtIdeatious/website/trail-data';
+  : globalThis.TM_CONFIG?.dataBase || 'https://raw.githubusercontent.com/JoshAtIdeatious/website/trail-data';
 export const TILES_URL = `pmtiles://${DATA_BASE}/nz-trails.pmtiles`;
 export const ROADS_URL = `pmtiles://${DATA_BASE}/nz-roads.pmtiles`;
 

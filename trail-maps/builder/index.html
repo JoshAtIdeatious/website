@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Design your own trail map</title>
+  <meta name="description" content="Pick a place in Aotearoa, choose a look, add your own route, and get it printed for your wall.">
+  <meta name="theme-color" content="#fafcf9">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=Cormorant+Garamond:wght@600;700&family=Caveat:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="builder.css?v=20261221222022">
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
+  <script src="config.js?v=20261221222022"></script>
+</head>
+<body>
+  <main class="stage" id="stage" aria-label="Your map">
+    <div class="sheet" id="sheet">
+      <div class="sheet__map" id="map"></div>
+      <canvas class="sheet__over" id="over" aria-hidden="true"></canvas>
+      <div class="sheet__busy" id="busy" role="status"><i></i>Drawing your map</div>
+    </div>
+    <div class="hint" id="hint" role="status" hidden><span></span><button type="button" id="hint-undo" hidden>Undo</button><button type="button" id="hint-done">Done</button></div>
+    <div class="tools">
+      <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+      <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+    </div>
+    <button type="button" class="closeup" id="closeup" aria-label="See it up close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-5.500-5.500M10.500 17.500a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM7.500 10.500h6M10.500 7.500v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>See it up close</span></button>
+    <p class="attrib">Map data © <a href="https://www.linz.govt.nz/products-services/data/licensing-and-using-data/attributing-linz-data" target="_blank" rel="noopener">LINZ CC BY 4.0</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a><span id="attrib-eox" hidden> · <a href="https://cloudless.eox.at" target="_blank" rel="noopener">Sentinel-2 cloudless 2016 by EOX</a></span></p>
+  </main>
+
+  <aside class="panel">
+    <header class="top">
+      <a href="/" id="home" aria-label="Trail Map home"><svg viewBox="0 0 32 24" aria-hidden="true"><path d="M1 22 11 5l7 10 4-5 9 12z" fill="#6f8f7d"/><path d="M4 22c6-1 7-5 12-5s6 3 12 3" fill="none" stroke="#e08a55" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="3 3.4"/></svg></a>
+      <h1>Design your own map</h1>
+      <button type="button" class="link" id="restart">Start again</button>
+    </header>
+
+    <div class="steps" role="tablist" aria-label="Steps">
+      <button role="tab" type="button" id="t-place" aria-controls="s-place">Place</button>
+      <button role="tab" type="button" id="t-look" aria-controls="s-look">Look</button>
+      <button role="tab" type="button" id="t-trails" aria-controls="s-trails">Trails</button>
+      <button role="tab" type="button" id="t-yours" aria-controls="s-yours">Yours</button>
+      <button role="tab" type="button" id="t-words" aria-controls="s-words">Words</button>
+      <button role="tab" type="button" id="t-order" aria-controls="s-order">Order</button>
+    </div>
+
+    <div class="body">
+      <section role="tabpanel" id="s-place" aria-labelledby="t-place">
+        <h2>Where’s your place?</h2>
+        <div class="search">
+          <label class="sr" for="q">Search for a town, peak, hut or trail</label>
+          <input id="q" type="search" placeholder="A town, peak, hut or trail" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list">
+          <ul id="results" role="listbox" hidden></ul>
+        </div>
+        <p class="note">Then drag and zoom the map until it’s framed how you like it.</p>
+        <h3>Or start somewhere good</h3>
+        <div class="chips" id="regions"></div>
+      </section>
+
+      <section role="tabpanel" id="s-look" aria-labelledby="t-look" hidden>
+        <h2>How should it look?</h2>
+        <div class="looks" data-group="look" id="looks"></div>
+        <h3>Edge</h3>
+        <div class="seg" data-group="frame">
+          <button type="button" data-v="border">Paper border</button><button type="button" data-v="full">Edge to edge</button>
+        </div>
+        <h3>Shape</h3>
+        <div class="seg" data-group="shape">
+          <button type="button" data-v="portrait">Portrait</button><button type="button" data-v="landscape">Landscape</button>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="s-trails" aria-labelledby="t-trails" hidden>
+        <h2>Which trails?</h2>
+        <div class="seg" data-group="trails.show">
+          <button type="button" data-v="all">All</button><button type="button" data-v="walk">Walking</button><button type="button" data-v="bike">Biking</button><button type="button" data-v="none">None</button>
+        </div>
+        <div id="trail-style">
+          <h3>Colour</h3>
+          <div class="swatches" data-group="trails.colour" id="trail-colours"></div>
+          <h3>Line</h3>
+          <div class="seg" data-group="trails.weight">
+            <button type="button" data-v="fine">Fine</button><button type="button" data-v="regular">Regular</button><button type="button" data-v="bold">Bold</button>
+          </div>
+        </div>
+        <h3>Also show</h3>
+        <div class="checks">
+          <label><input type="checkbox" data-check="trails.names"> Trail names</label>
+          <label><input type="checkbox" data-check="show.places"> Place names</label>
+          <label><input type="checkbox" data-check="show.peaks"> Peaks</label>
+          <label><input type="checkbox" data-check="show.huts"> Huts</label>
+          <label><input type="checkbox" data-check="show.roads"> Roads</label>
+          <label><input type="checkbox" data-check="show.contours"> Contours <small id="contour-note" hidden>zoom in to use</small></label>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="s-yours" aria-labelledby="t-yours" hidden>
+        <h2>Make it yours</h2>
+        <p class="note">The ride you’re proud of, the hut you got engaged in, the bit where Dave fell in.</p>
+        <h3>Routes</h3>
+        <ul class="items" id="routes"></ul>
+        <div class="row">
+          <label class="btn"><input type="file" id="gpx" accept=".gpx,.kml,.geojson,.json" class="sr">Upload a GPX</label>
+          <button type="button" class="btn" id="draw">Draw it on the map</button>
+        </div>
+        <p class="note small">Your own recording, or one you’re allowed to print. GPX, KML and GeoJSON work.</p>
+        <h3>Pins</h3>
+        <ul class="items" id="pins"></ul>
+        <button type="button" class="btn" id="add-pin">Drop a pin</button>
+      </section>
+
+      <section role="tabpanel" id="s-words" aria-labelledby="t-words" hidden>
+        <h2>What should it say?</h2>
+        <label class="field">Title <input id="title" type="text" maxlength="40"></label>
+        <label class="field">Line underneath <input id="subtitle" type="text" maxlength="80"></label>
+        <h3>Lettering</h3>
+        <div class="seg fonts" data-group="font">
+          <button type="button" data-v="bold" style="font-family:'Barlow Condensed'">TRAIL</button><button type="button" data-v="classic" style="font-family:'Cormorant Garamond'">Trail</button><button type="button" data-v="hand" style="font-family:Caveat">Trail</button>
+        </div>
+        <div class="checks"><label><input type="checkbox" data-check="key"> Colour key and scale</label></div>
+      </section>
+
+      <section role="tabpanel" id="s-order" aria-labelledby="t-order" hidden>
+        <h2>Pick a size</h2>
+        <div class="sizes" id="sizes" role="radiogroup" aria-label="Size"></div>
+        <p class="note">It prints just as you see it here, so check the spelling and that nothing you love is hiding behind the title.</p>
+        <button type="button" class="btn primary wide" id="order">Order this print</button>
+        <p class="msg" id="order-msg" role="alert" hidden></p>
+        <button type="button" class="btn wide" id="share">Copy a link to this design</button>
+        <p class="note small">Good for a second opinion. The link holds the whole design, including any route you added.</p>
+      </section>
+    </div>
+
+    <footer class="foot">
+      <button type="button" class="btn" id="back">Back</button>
+      <button type="button" class="btn primary" id="next">Next</button>
+    </footer>
+  </aside>
+
+  <dialog id="close-dlg" aria-labelledby="close-h">
+    <header><h2 id="close-h">Up close, about life size on A1</h2><button type="button" class="link" id="close-x">Close</button></header>
+    <div class="close-map" id="close-map"></div>
+    <p class="note small">Drag to look around. This is only a look: it won’t move your map.</p>
+  </dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <script type="importmap">
+  {
+    "imports": {
+      "../js/data.js": "../js/data.js?v=20261221222022",
+      "../js/design.js": "../js/design.js?v=20261221222022",
+      "../js/export.js": "../js/export.js?v=20261221222022",
+      "../js/linz.js": "../js/linz.js?v=20261221222022",
+      "../js/looks.js": "../js/looks.js?v=20261221222022",
+      "../js/main.js": "../js/main.js?v=20261221222022",
+      "../js/net.js": "../js/net.js?v=20261221222022",
+      "../js/sources.js": "../js/sources.js?v=20261221222022",
+      "../js/style.js": "../js/style.js?v=20261221222022"
+    }
+  }
+  </script>
+  <script type="module" src="builder.js?v=20261221222022"></script>
+</body>
+</html>
