@@ -1,0 +1,82 @@
+{
+ "app": "trail-map-studio",
+ "version": 1,
+ "shop": {
+  "region": "queenstown",
+  "slug": "queenstown-watercolour",
+  "order": 4,
+  "status": "draft",
+  "title": "Queenstown in Watercolour",
+  "blurb": "The same basin as a loose wash of colour, with the trails inked over the top.",
+  "detail": [
+   168.7,
+   -45.01
+  ]
+ },
+ "state": {
+  "view": {
+   "center": [
+    168.745,
+    -45.005
+   ],
+   "zoom": 11.6
+  },
+  "layers": [
+   {
+    "id": "t",
+    "preset": "osm-all",
+    "name": "Trails",
+    "source": "osm",
+    "kind": "line",
+    "visible": true,
+    "style": {
+     "color": "#ff5a2b",
+     "width": 2.4,
+     "opacity": 1,
+     "dash": "solid",
+     "casing": true,
+     "casingColor": "#3a1a10",
+     "casingWidth": 0.6,
+     "labels": false,
+     "labelSize": 11,
+     "labelColor": "#1b1b1b",
+     "colorBy": "single",
+     "bike": "none",
+     "bikeColor": "#ffd400",
+     "show": "all",
+     "hideRoads": false,
+     "labelFont": "Open Sans Bold",
+     "hideTracks": true
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   }
+  ],
+  "print": {
+   "paper": "A1",
+   "orientation": "landscape",
+   "dpi": 300,
+   "scaleMode": "fixed",
+   "scale": 50000,
+   "title": "Queenstown in Watercolour",
+   "subtitle": "Trails of the Wakatipu Basin",
+   "format": "pdf",
+   "quality": "target",
+   "targetMB": 150,
+   "legendScale": "0.75",
+   "creditsPlacement": "strip"
+  },
+  "look": {
+   "mode": "watercolour",
+   "strength": 1
+  },
+  "terrain": {
+   "labels": true,
+   "hillshade": false,
+   "contours": false
+  }
+ }
+}
