@@ -27,13 +27,13 @@
   <div>
     <label>Size <select id="size"></select></label>
     <label>dpi <input id="dpi" type="number" value="300"></label>
-    <label>Bleed (mm) <input id="bleed" type="number" value="0" step="0.5"></label>
+    <label>Bleed (mm) <input id="bleed" type="number" value="3" step="0.5"></label>
     <label>File <select id="format"><option>pdf</option><option>png</option><option>jpg</option></select></label>
   </div>
   <button id="go" type="button">Make the print file</button>
   <p id="msg" role="status"></p>
   <script type="module">
-    import { SIZES, cleanDesign, unpackDesign, designGeometry, designToState, designTopo, drawDesign, loadDesignFonts } from '../js/design.js';
+    import { SIZES, BLEED, cleanDesign, unpackDesign, designGeometry, designToState, designTopo, drawDesign, loadDesignFonts } from '../js/design.js';
     import { renderPrint, pdfWriter, encode, download, paperGrain } from '../js/export.js';
     import { getKey, loadTopoStyle } from '../js/linz.js';
     import { register } from '../js/data.js';
@@ -44,7 +44,7 @@
     registerNet(); registerFx(); setFxKey(key); register();
 
     // Resolves to { blob, ext, incomplete }. incomplete means some map tiles never arrived: don't print it.
-    async function renderDesign(input, { size = 'A1', dpi = 300, bleed = 0, format = 'pdf', onProgress } = {}) {
+    async function renderDesign(input, { size = 'A1', dpi = 300, bleed = BLEED, format = 'pdf', onProgress } = {}) {
       const design = cleanDesign(input), state = designToState(design, { dpi, format });
       const geo = designGeometry(design, { size, dpi, bleed });
       const topo = state.terrain.contours ? designTopo(await loadTopoStyle()) : null;

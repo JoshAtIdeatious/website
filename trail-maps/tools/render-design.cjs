@@ -1,11 +1,11 @@
 // Makes the print file for a customer's design, without a screen. Needs playwright.
-// Usage: node trail-maps/tools/render-design.cjs <design.json> <out.pdf|png|jpg> [size=A1] [dpi=300] [bleed mm=0]
+// Usage: node trail-maps/tools/render-design.cjs <design.json> <out.pdf|png|jpg> [size=A1] [dpi=300] [bleed mm=3, on every side]
 // It serves trail-maps/ itself. Exits 1 if anything failed or any map tiles never arrived,
 // so a gappy sheet can't reach a printer. PART (env) caps each rendered piece in px (default
 // 4096): software-drawn Chromium can return blank frames for very large ones.
 const { chromium } = require('playwright');
 const fs = require('fs'), http = require('http'), path = require('path');
-const [file, out, size = 'A1', dpi = '300', bleed = '0'] = process.argv.slice(2);
+const [file, out, size = 'A1', dpi = '300', bleed = '3'] = process.argv.slice(2);
 if (!file || !out) { console.error('usage: render-design.cjs <design.json> <out.pdf|png|jpg> [size] [dpi] [bleed]'); process.exit(1); }
 const ROOT = path.resolve(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg' };

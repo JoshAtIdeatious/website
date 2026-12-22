@@ -96,7 +96,7 @@ function styleNow(pr) {
 }
 
 function layoutSheet() {
-  const { w, h, inset } = sheetLayout(design), stage = $('#stage');
+  const { w, h } = sheetLayout(design), stage = $('#stage');
   const small = innerWidth <= 860, padX = small ? 20 : 96, padY = small ? 34 : 72;
   scale = Math.max(0.05, Math.min((stage.clientWidth - padX) / w, (stage.clientHeight - padY) / h));
   const sw = w * scale, sh = h * scale, el = $('#sheet').style;
@@ -104,17 +104,13 @@ function layoutSheet() {
   el.left = `${(stage.clientWidth - sw) / 2}px`; el.top = `${(stage.clientHeight - sh) / 2 - (small ? 6 : 4)}px`;
   Object.assign($('#map').style, { width: `${w}px`, height: `${h}px`, transform: `scale(${scale})` });
   const over = $('#over'); over.width = Math.round(sw * dpr()); over.height = Math.round(sh * dpr());
-  if (map) { map.setPixelRatio(scale * dpr()); map.resize(); map.setPadding(padding(inset)); }
+  if (map) { map.setPixelRatio(scale * dpr()); map.resize(); }
   drawOver();
 }
 
-// Centres on the map window using bottom padding alone: given any top padding, MapLibre swaps
-// the furthest rows for zoomed-out tiles, which here are different imagery.
-const padding = inset => ({ top: 0, left: 0, right: 0, bottom: inset.bottom - inset.top });
-
-// Puts the map where the design says. Padding makes the map's centre the middle of its window.
+// Puts the map where the design says.
 function frameMap() {
-  map.jumpTo({ center: design.at, zoom: zoomForKm(design.km, design.at[1]), padding: padding(sheetLayout(design).inset) });
+  map.jumpTo({ center: design.at, zoom: zoomForKm(design.km, design.at[1]) });
 }
 
 function startMap() {
@@ -237,7 +233,7 @@ $$('[data-group]').forEach(g => g.addEventListener('click', e => {
   const b = e.target.closest('[data-v]');
   if (!b || read(g.dataset.group) === b.dataset.v) return;
   write(g.dataset.group, b.dataset.v);
-  changed({ style: !['font', 'frame', 'shape'].includes(g.dataset.group), layout: ['frame', 'shape'].includes(g.dataset.group) });
+  changed({ style: !['font', 'shape'].includes(g.dataset.group), layout: g.dataset.group === 'shape' });
 }));
 $$('[data-check]').forEach(c => c.addEventListener('change', () => { write(c.dataset.check, c.checked); changed({ style: c.dataset.check !== 'key' }); }));
 
@@ -262,8 +258,8 @@ function checkPhoto() {
   photoReady = (async () => {
     await new Promise(r => setTimeout(r, 350));
     if (no !== photoNo) return;
-    const { w, h, inset } = sheetLayout(design), [lng, lat] = design.at;
-    const dy = design.km * (h - inset.top - inset.bottom) / SHEET / 2 / 111.2, dx = design.km * (w - inset.left - inset.right) / SHEET / 2 / (111.32 * Math.cos(lat * Math.PI / 180));
+    const { w, h } = sheetLayout(design), [lng, lat] = design.at;
+    const dy = design.km * h / SHEET / 2 / 111.2, dx = design.km * w / SHEET / 2 / (111.32 * Math.cos(lat * Math.PI / 180));
     let found;
     try { found = await surveysFor([lng - dx, lat - dy, lng + dx, lat + dy]); } catch { return; }   // keep what's showing
     if (no !== photoNo) return;
@@ -420,10 +416,10 @@ async function addFile(file) {
   } catch { toast('Couldn’t find a route in that file. GPX exports from Strava, Garmin and most watches work.'); }
 }
 function fitLines(lines) {
-  const b = boundsOfLines(lines), lat = (b[1] + b[3]) / 2, { w, h, inset } = sheetLayout(design);
+  const b = boundsOfLines(lines), lat = (b[1] + b[3]) / 2, { w, h } = sheetLayout(design);
   const wkm = (b[2] - b[0]) * 111.32 * Math.cos(lat * Math.PI / 180), hkm = (b[3] - b[1]) * 110.6;
   design.at = [(b[0] + b[2]) / 2, lat];
-  design.km = Math.min(LIMITS.maxKm, Math.max(3, 1.25 * Math.max(wkm / ((w - inset.left - inset.right) / SHEET), hkm / ((h - inset.top - inset.bottom) / SHEET))));
+  design.km = Math.min(LIMITS.maxKm, Math.max(3, 1.25 * Math.max(wkm / (w / SHEET), hkm / (h / SHEET))));
   if (map) { frameMap(); readMap(); }
 }
 $('#gpx').onchange = e => { addFile(e.target.files[0]); e.target.value = ''; };

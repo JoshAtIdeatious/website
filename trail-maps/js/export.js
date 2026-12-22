@@ -630,6 +630,9 @@ export async function pdfWriter(state, geo) {
   const { W, H } = geo.paper;
   const doc = new JsPDF({ unit: 'mm', format: [W, H], orientation: W > H ? 'landscape' : 'portrait', compress: true });
   doc.setProperties({ title: p.title || 'Map', creator: 'Trail Map Studio' });
+  // Tells the printer where to cut.
+  const cut = geo.paper.bleed * 72 / 25.4;
+  if (cut) doc.getPageInfo(1).pageContext.trimBox = { bottomLeftX: cut, bottomLeftY: cut, topRightX: W * 72 / 25.4 - cut, topRightY: H * 72 / 25.4 - cut };
   let q = null, fits = true;
   return {
     async add(part, x0, y0, w, h) {

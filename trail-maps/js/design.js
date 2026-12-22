@@ -9,15 +9,15 @@
 // (SHEET CSS px on the short side) and only the pixel density changes, so an A1 and an A0
 // of one design are the same picture, and both match the preview exactly.
 import { PRESETS } from './sources.js';
-import { SEA_DEFAULT, PAPER, INK } from './looks.js';
+import { SEA_DEFAULT, INK } from './looks.js';
 
 export const SIZES = { A1: [594, 841], A0: [841, 1189] };   // mm, portrait. The shop decides what's for sale.
+export const BLEED = 3;                          // mm added to every side for trimming; printers want the picture to run past the cut
 export const LIMITS = { bytes: 200_000, title: 40, subtitle: 80, name: 40, routes: 6, pins: 8, points: 6000, minKm: 2, maxKm: 1600 };
 
 export const LOOKS = {
   photo: 'Aerial photo', illustrated: 'Illustrated', poster: 'Poster', watercolour: 'Watercolour',
 };
-export const FRAMES = { border: 'Paper border', full: 'Edge to edge' };
 export const TITLE_FONTS = { bold: 'Barlow Condensed', classic: 'Cormorant Garamond', hand: 'Caveat' };
 // [walking, bike-friendly, casing]: the pair has to stay apart for colour-blind eyes too.
 export const TRAIL_COLOURS = {
@@ -31,7 +31,7 @@ export const ROUTE_COLOURS = ['#d6336c', '#7b3fe4', '#1477d4', '#e8590c', '#1280
 export const PIN_ICONS = ['heart', 'star', 'flag', 'dot'];
 
 export const DEFAULT_DESIGN = {
-  v: 1, at: [168.6626, -45.0112], km: 16, shape: 'portrait', look: 'photo', photo: 'otago-2017-2019-0.3m', frame: 'border',
+  v: 1, at: [168.6626, -45.0112], km: 16, shape: 'portrait', look: 'photo', photo: 'otago-2017-2019-0.3m',
   trails: { show: 'all', colour: 'ember', weight: 'regular', names: true },
   show: { places: true, peaks: true, huts: false, roads: false, contours: false },
   title: 'Queenstown', subtitle: '', font: 'bold', key: true, routes: [], pins: [],
@@ -74,7 +74,6 @@ export function cleanDesign(input) {
     shape: oneOf(d.shape, ['portrait', 'landscape'], D.shape),
     look: oneOf(d.look, Object.keys(LOOKS), D.look),
     photo: /^[a-z0-9][a-z0-9.-]{0,79}$/.test(d.photo) ? d.photo : '',      // a LINZ survey, or 'mix' for their combined layer; '' is undecided and prints the mix
-    frame: oneOf(d.frame, Object.keys(FRAMES), D.frame),
     trails: {
       show: oneOf(t.show, ['all', 'walk', 'bike', 'none'], D.trails.show),
       colour: oneOf(t.colour, Object.keys(TRAIL_COLOURS), D.trails.colour),
@@ -139,21 +138,16 @@ export function boundsOfLines(lines) {
 
 const EARTH = 40075016.686;
 export const SHEET = 1587.4;                       // nominal CSS px across the short side (an A2 at 96 dpi)
-const BORDER = 0.05, BAND = 0.205;                 // border layout, as shares of the short side
 const px = ([lng, lat], world) => {
   const s = Math.sin(lat * RAD);
   return [(lng + 180) / 360 * world, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * world];
 };
-const unpx = ([x, y], world) => [x / world * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * y / world))) / RAD];
 
-// The nominal sheet in CSS px, and the window of it where the map shows.
+// The nominal sheet in CSS px. The map fills it, edge to edge.
 export function sheetLayout(design, [short, long] = SIZES.A1) {
   const L = SHEET * long / short, land = design.shape === 'landscape';
   const w = land ? L : SHEET, h = land ? SHEET : L;
-  const inset = design.frame === 'border'
-    ? { left: SHEET * BORDER, right: SHEET * BORDER, top: SHEET * BORDER, bottom: SHEET * BAND }
-    : { left: 0, right: 0, top: 0, bottom: 0 };
-  return { w, h, inset };
+  return { w, h };
 }
 
 // km across the short side ↔ MapLibre zoom on the nominal sheet.
@@ -165,14 +159,9 @@ export function designGeometry(design, { size = 'A1', mm = SIZES[size], dpi = 30
   if (!mm) throw new Error(`Unknown size ${size}`);
   const [short, long] = mm, land = design.shape === 'landscape';
   const w = land ? long : short, h = land ? short : long, W = w + bleed * 2, H = h + bleed * 2;
-  const { inset } = sheetLayout(design, mm);
-  const zoom = zoomForKm(design.km, design.at[1]), world = 512 * 2 ** zoom;
-  // design.at is the middle of the map window; the renderer wants the middle of the sheet.
-  const [ax, ay] = px(design.at, world);
-  const c = unpx([ax - (inset.left - inset.right) / 2, ay - (inset.top - inset.bottom) / 2], world);
   const devW = Math.round(W / 25.4 * dpi), devH = Math.round(H / 25.4 * dpi);
   return {
-    paper: { w, h, W, H, bleed }, center: { lng: c[0], lat: c[1] }, exportZoom: zoom,
+    paper: { w, h, W, H, bleed }, center: { lng: design.at[0], lat: design.at[1] }, exportZoom: zoomForKm(design.km, design.at[1]),
     pr: (short / 25.4 * dpi) / SHEET, devW, devH, dpi, scale: design.km * 1e6 / short,
     groundW: design.km * 1000 * w / short, groundH: design.km * 1000 * h / short,
   };
@@ -309,25 +298,18 @@ function wrap(ctx, str, maxW) {
   return cur ? [...out, cur] : out;
 }
 
-// Draws the frame, title, key, pins and credits. Same signature as the studio's drawFurniture,
+// Draws the title, key, pins and credits. Same signature as the studio's drawFurniture,
 // so renderPrint can use either. Call loadDesignFonts first. geo comes from designGeometry.
 export function drawDesign(ctx, state, geo, grain) {
   const d = state.design, { bleed, w, h } = geo.paper;
   const mm = v => v / 25.4 * geo.dpi, u = mm(Math.min(w, h) / 100);      // 1% of the short side
   const X = mm(bleed), Y = mm(bleed), tw = mm(w), th = mm(h), k = geo.pr;
-  const { inset } = sheetLayout(d, [Math.min(w, h), Math.max(w, h)]);
-  const win = { x: X + inset.left * k, y: Y + inset.top * k, w: tw - (inset.left + inset.right) * k, h: th - (inset.top + inset.bottom) * k };
-  const border = d.frame === 'border', wc = d.look === 'watercolour';
-  const paper = wc ? PAPER : '#fbf8f1', ink = wc ? INK : '#22362c';
+  const wc = d.look === 'watercolour', ink = wc ? INK : '#22362c';
   const body = wc ? 'Caveat' : 'Barlow', titleFont = TITLE_FONTS[d.font];
   ctx.save();
   ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
 
-  // Pins, clipped to the map.
-  ctx.save();
-  ctx.beginPath();
-  if (border) ctx.rect(win.x, win.y, win.w, win.h); else ctx.rect(0, 0, geo.devW, geo.devH);
-  ctx.clip();
+  // Pins.
   const world = 512 * 2 ** geo.exportZoom, [ox, oy] = px([geo.center.lng, geo.center.lat], world);
   for (const p of d.pins) {
     const [wx, wy] = px(p.at, world), x = geo.devW / 2 + (wx - ox) * k, y = geo.devH / 2 + (wy - oy) * k, s = u * 1.15;
@@ -340,21 +322,13 @@ export function drawDesign(ctx, state, geo, grain) {
       ctx.strokeText(p.label.trim(), x, y + u * 3.1); ctx.fillStyle = '#22302a'; ctx.fillText(p.label.trim(), x, y + u * 3.1);
     }
   }
-  ctx.restore();
 
   const light = d.look !== 'photo';                 // pale maps take ink text, photos take white
-  const fg = border || light ? ink : '#ffffff';
-  if (border) {
-    ctx.fillStyle = paper;
-    ctx.beginPath(); ctx.rect(0, 0, geo.devW, geo.devH); ctx.rect(win.x, win.y, win.w, win.h); ctx.fill('evenodd');
-    ctx.strokeStyle = ink; ctx.globalAlpha = 0.55; ctx.lineWidth = Math.max(1, u * 0.09);
-    ctx.strokeRect(win.x, win.y, win.w, win.h); ctx.globalAlpha = 1;
-  } else {
-    const rgb = light ? (wc ? '244,236,220' : '251,248,241') : '16,28,22', top = Y + th - u * 34;
-    const g = ctx.createLinearGradient(0, top, 0, geo.devH);
-    g.addColorStop(0, `rgba(${rgb},0)`); g.addColorStop(0.55, `rgba(${rgb},${light ? 0.82 : 0.5})`); g.addColorStop(1, `rgba(${rgb},${light ? 0.96 : 0.82})`);
-    ctx.fillStyle = g; ctx.fillRect(0, top, geo.devW, geo.devH - top);
-  }
+  const fg = light ? ink : '#ffffff';
+  const rgb = light ? (wc ? '244,236,220' : '251,248,241') : '16,28,22', top = Y + th - u * 34;
+  const g = ctx.createLinearGradient(0, top, 0, geo.devH);
+  g.addColorStop(0, `rgba(${rgb},0)`); g.addColorStop(0.55, `rgba(${rgb},${light ? 0.82 : 0.5})`); g.addColorStop(1, `rgba(${rgb},${light ? 0.96 : 0.82})`);
+  ctx.fillStyle = g; ctx.fillRect(0, top, geo.devW, geo.devH - top);
   if (wc && grain) grain(ctx, geo.devW, geo.devH, u);
 
   const cx = X + tw / 2, maxW = tw - u * 14;
