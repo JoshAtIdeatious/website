@@ -31,6 +31,19 @@
           <stop offset="65%" stop-color="#f2c94c"/>
           <stop offset="100%" stop-color="#c9982f"/>
         </linearGradient>
+        <radialGradient id="haloGradient">
+          <stop offset="0%" stop-color="#fff6cf" stop-opacity="0.75"/>
+          <stop offset="30%" stop-color="#fff0b8" stop-opacity="0.5"/>
+          <stop offset="100%" stop-color="#ffe9a0" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="reachGradient" gradientUnits="userSpaceOnUse" cx="37" cy="33" r="760">
+          <stop offset="0%" stop-color="#fff"/>
+          <stop offset="35%" stop-color="#fff" stop-opacity="0.75"/>
+          <stop offset="100%" stop-color="#fff" stop-opacity="0"/>
+        </radialGradient>
+        <mask id="letterReachMask" maskUnits="userSpaceOnUse" x="0" y="-100" width="900" height="360">
+          <rect x="0" y="-100" width="900" height="360" fill="url(#reachGradient)"/>
+        </mask>
         <filter id="lightEdgeBlur" x="-30%" y="-80%" width="160%" height="260%">
           <feGaussianBlur stdDeviation="7"/>
         </filter>
@@ -44,8 +57,10 @@
           </g>
         </mask>
       </defs>
+      <circle class="halo" cx="37" cy="33" r="330" fill="url(#haloGradient)"/>
       <text class="wordmark__text" x="8" y="200" font-family="Cormorant Garamond, Georgia, serif" font-weight="500" font-size="200" letter-spacing="4"><tspan class="i-char">&#305;</tspan>deatious</text>
       <text class="wordmark__text-light" x="8" y="200" font-family="Cormorant Garamond, Georgia, serif" font-weight="500" font-size="200" letter-spacing="4" aria-hidden="true" mask="url(#letterLightMask)">&#305;deatious</text>
+      <text class="wordmark__text-reach" x="8" y="200" font-family="Cormorant Garamond, Georgia, serif" font-weight="500" font-size="200" letter-spacing="4" aria-hidden="true" mask="url(#letterReachMask)">&#305;deatious</text>
       <g class="bulb" id="bulb" transform="translate(-12.2, -8.26) scale(4.1)">
         <g class="bulb__base">
           <path d="M9 18.3 L15 18.3 L14.3 19.5 L9.7 19.5 Z" fill="#e7ece9"/>
@@ -57,6 +72,7 @@
         </g>
         <g class="bulb__light">
           <path class="bulb__glass" d="M12 2 C16.5 2 19.6 5.6 19.6 10.2 C19.6 13.6 17.7 16.3 15 17.9 L15 18.3 L9 18.3 L9 17.9 C6.3 16.3 4.4 13.6 4.4 10.2 C4.4 5.6 7.5 2 12 2 Z"/>
+          <path class="bulb__hot" d="M12 2 C16.5 2 19.6 5.6 19.6 10.2 C19.6 13.6 17.7 16.3 15 17.9 L15 18.3 L9 18.3 L9 17.9 C6.3 16.3 4.4 13.6 4.4 10.2 C4.4 5.6 7.5 2 12 2 Z"/>
           <path class="bulb__filament" d="M9.9 18.3 L9.9 14.3 C9.9 10.3 14.1 10.3 14.1 14.3 L14.1 18.3 M12 10.6 L12 12.2" fill="none" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
         </g>
         <ellipse class="bulb__shine" cx="9.3" cy="7.5" rx="2" ry="3.2" fill="#ffffff" opacity="0.32" transform="rotate(-18 9.3 7.5)"/>
