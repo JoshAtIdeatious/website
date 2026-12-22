@@ -8,15 +8,15 @@ Sells printed maps made in Trail Map Studio (`../trail-maps`). A Next.js site; G
 ## Add a map or a region
 
 1. In the Studio, set the map up on the Print tab (title, A1, fixed scale), then **Project > Save project file**.
-2. `npm run add-map -- ~/Downloads/my-map.tmap.json "Wānaka" "One line about it"`. A new region name makes a new page, `/wanaka`.
+2. `npm run add-map -- ~/Downloads/my-map.tmap.json "Wānaka" "One line about it"`. A new region name makes a new page, `/wanaka`. Adding a map with the same title replaces the old one; to drop a map, delete its file in `content/regions/`.
 3. `npm run maps` renders the pictures the page shows, including the map hanging in each room.
-4. `node tools/render.cjs master <config> <out.pdf>` renders the 300 dpi print file (`PAPER=A0` for A0). Keep these out of git: the repository is public.
+4. `node tools/render.cjs master <config> <out.pdf>` renders the 300 dpi print file (`PAPER=A0` for A0). It runs edge to edge with 3 mm of bleed on every side, so an A1 file is 600 × 847 mm and trims to A1. Keep these out of git: the repository is public.
 
 Each region page shows its first six maps by `order`. A map's `status` is `draft` until you change it to `live` (`existing` marks the three that were already on sale); a live Stripe key refuses drafts, and any size whose price in `content/prices.json` isn't `confirmed`.
 
 ## The rooms
 
-`tools/rooms.mjs` hangs each map in real photographs (`tools/rooms/`), at close to true size, with the room's own light falling on it. To add a room, add a photo and its measurements there and its name in `region-shop.tsx`. The photos are under the free [Unsplash License](https://unsplash.com/license) (commercial use, no credit needed; not Unsplash+):
+`tools/rooms.mjs` hangs each map in real photographs (`tools/rooms/`), at close to true size, unframed, with the room's own light falling on it. To add a room, add a photo and its measurements there and its name in `region-shop.tsx`. The photos are under the free [Unsplash License](https://unsplash.com/license) (commercial use, no credit needed; not Unsplash+):
 
 - Living room: [Julia](https://unsplash.com/photos/aX1TTOuq83M).
 - Fireplace: [Cole Ankney](https://unsplash.com/photos/cfUbiZFaIqQ), with most of the mantel cleared, the wall extended upwards and [Clay Banks's boots](https://unsplash.com/photos/BSL837tTPAw) added.

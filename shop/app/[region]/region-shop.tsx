@@ -49,7 +49,7 @@ export function RegionShop({ region, prices }: { region: Region; prices: { size:
     <div className="shop">
       <section className="stage" aria-label="Preview">
         <div className={`stage__view stage__view--${view}`}>
-          {view in ROOMS && <Image key={map.slug} src={picture(map, view, size)} alt={`${map.title} at ${size}, framed: ${VIEWS[view].toLowerCase()}`} fill sizes="(max-width: 900px) 100vw, 58vw" priority />}
+          {view in ROOMS && <Image key={map.slug} src={picture(map, view, size)} alt={`${map.title} at ${size} on the wall: ${VIEWS[view].toLowerCase()}`} fill sizes="(max-width: 900px) 100vw, 58vw" priority />}
           {view === 'whole' && <Image key={map.slug} src={map.image} alt={`${map.title}, the whole sheet`} fill sizes="(max-width: 900px) 100vw, 58vw" />}
           {view === 'close' && <Image key={map.slug} src={map.detail} alt={`A piece of ${map.title}, up close`} fill sizes="(max-width: 900px) 100vw, 58vw" />}
         </div>
@@ -61,7 +61,7 @@ export function RegionShop({ region, prices }: { region: Region; prices: { size:
           ))}
         </div>
         <p className="stage__note">
-          {view in ROOMS && `${size} is ${dims(map, size)}, shown close to true size. Frame not included.`}
+          {view in ROOMS && `${size} is ${dims(map, size)}, shown close to true size.`}
           {view === 'whole' && `Scale 1:${map.scale.toLocaleString('en-NZ')} at A1.`}
           {view === 'close' && 'A 16 cm wide piece of the A1 print. You might even spot your house (no promises).'}
         </p>
@@ -99,7 +99,7 @@ export function RegionShop({ region, prices }: { region: Region; prices: { size:
           <button type="button" className="button" onClick={buy} disabled={state.busy}>{state.busy ? 'Opening payment…' : 'Buy this map'}</button>
         </div>
         {state.error && <p className="error" role="alert">{state.error}</p>}
-        <p className="small">Printed to order. Pay by card through Stripe, no account needed. Frame not included.</p>
+        <p className="small">Printed to order, edge to edge, unframed. Pay by card through Stripe, no account needed.</p>
 
         <aside className="custom">
           <h2>Not quite your spot?</h2>
