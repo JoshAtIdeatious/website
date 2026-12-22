@@ -30,6 +30,7 @@ body {
 }
 
 .wordmark {
+  --energy: 0;
   width: clamp(20rem, 46vw, 34rem);
   height: auto;
   overflow: visible;
@@ -53,6 +54,31 @@ body {
 .bulb__glass {
   fill: url(#bulbGlow);
   transition: fill 0.3s ease;
+}
+
+.bulb__hot {
+  fill: #fffef8;
+  opacity: calc(var(--energy) * 0.55);
+}
+
+.halo {
+  pointer-events: none;
+  opacity: var(--energy);
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(calc(0.35 + var(--energy) * 0.65));
+}
+
+.wordmark__text-reach {
+  fill: #ffdf85;
+  pointer-events: none;
+  opacity: var(--energy);
+}
+
+.wordmark.is-off .bulb__hot,
+.wordmark.is-off .halo,
+.wordmark.is-off .wordmark__text-reach {
+  opacity: 0;
 }
 
 .bulb__filament {
@@ -99,10 +125,10 @@ body {
 
 @keyframes glow {
   0%, 100% {
-    filter: drop-shadow(0 0 0.12em var(--bulb-glow));
+    filter: drop-shadow(0 0 calc(0.12em + var(--energy) * 0.4em) color-mix(in srgb, #fffdf2 calc(var(--energy) * 60%), var(--bulb-glow)));
   }
   50% {
-    filter: drop-shadow(0 0 0.32em var(--bulb-glow));
+    filter: drop-shadow(0 0 calc(0.32em + var(--energy) * 0.4em) color-mix(in srgb, #fffdf2 calc(var(--energy) * 60%), var(--bulb-glow)));
   }
 }
 
