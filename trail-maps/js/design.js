@@ -278,9 +278,9 @@ export function designCredits(design) {
   const st = designToState(design), uses = src => st.layers.some(l => l.source === src), eox = st.imagery.base.startsWith('eox');
   const linz = design.look === 'illustrated' || eox ? 'LINZ' : 'LINZ and partners';     // councils co-fund the aerial surveys
   return [
-    eox && 'Sentinel-2 cloudless 2016 by EOX, s2maps.eu (modified Copernicus Sentinel data 2016), CC BY 4.0',
-    `© ${linz}${uses('doc') ? ', DOC' : ''}, CC BY 4.0`,
-    uses('osm') && '© OpenStreetMap contributors, ODbL, openstreetmap.org/copyright',
+    eox && 'Sentinel-2 cloudless 2016 by EOX, s2maps.eu, contains modified Copernicus Sentinel data 2016 (CC BY 4.0)',
+    `© ${linz}${uses('doc') ? ', DOC' : ''} (CC BY 4.0)`,
+    (uses('osm') || fourwdLabels(design).length) && '© OpenStreetMap contributors (ODbL, openstreetmap.org/copyright)',
     'Modified',
   ].filter(Boolean).join(' · ');
 }
@@ -364,7 +364,7 @@ export function drawDesign(ctx, state, geo, grain) {
   for (const line of wrap(ctx, designCredits(d), u * 46).reverse()) { ctx.fillText(line, X + tw - edge, y); y -= cs * 1.35; }
 
   const left = X + edge, maxW = tw - edge * 2, sub = d.subtitle.trim(), title = d.title.trim();
-  ctx.textAlign = 'left'; ctx.globalAlpha = light ? 0.9 : 0.95;
+  ctx.textAlign = 'left';
   y = Y + edge;
   if (title) {
     const caps = d.font === 'bold', str = caps ? title.toLocaleUpperCase('en-NZ') : title;
