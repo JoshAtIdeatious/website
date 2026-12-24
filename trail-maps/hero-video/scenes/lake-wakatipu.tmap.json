@@ -1,0 +1,92 @@
+{
+ "app": "trail-map-studio",
+ "version": 1,
+ "state": {
+  "view": {
+   "center": [
+    168.58,
+    -44.93
+   ],
+   "zoom": 10.6
+  },
+  "layers": [
+   {
+    "id": "h",
+    "preset": "doc-huts",
+    "name": "DOC huts",
+    "source": "doc",
+    "kind": "point",
+    "visible": true,
+    "style": {
+     "color": "#d9480f",
+     "size": 6,
+     "opacity": 1,
+     "casing": true,
+     "casingColor": "#ffffff",
+     "labels": true,
+     "labelSize": 11,
+     "labelColor": "#1b1b1b",
+     "icon": "hut",
+     "colorBy": "single",
+     "labelFont": "Open Sans Bold"
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   },
+   {
+    "id": "t",
+    "preset": "osm-all",
+    "name": "Trails",
+    "source": "osm",
+    "kind": "line",
+    "visible": true,
+    "style": {
+     "color": "#ff5a2b",
+     "width": 1.8,
+     "opacity": 1,
+     "dash": "solid",
+     "casing": true,
+     "casingColor": "#3a1a10",
+     "casingWidth": 0.6,
+     "labels": false,
+     "labelSize": 11,
+     "labelColor": "#1b1b1b",
+     "colorBy": "single",
+     "bike": "color",
+     "bikeColor": "#ffd21f",
+     "show": "all",
+     "hideRoads": false,
+     "labelFont": "Open Sans Bold",
+     "hideTracks": true
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   }
+  ],
+  "print": {
+   "paper": "A1",
+   "orientation": "landscape",
+   "dpi": 300,
+   "scaleMode": "fixed",
+   "scale": 80000,
+   "title": "Lake Wakatipu",
+   "subtitle": "Queenstown, Arrowtown, Glenorchy and Kinloch",
+   "format": "pdf",
+   "quality": "target",
+   "targetMB": 150,
+   "legendScale": "0.75",
+   "creditsPlacement": "strip"
+  },
+  "terrain": {
+   "labels": true,
+   "hillshade": false,
+   "contours": false
+  }
+ }
+}

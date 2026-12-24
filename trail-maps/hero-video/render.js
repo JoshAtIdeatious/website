@@ -1,6 +1,6 @@
 // Draws the flight one frame at a time and posts each finished frame to studio.mjs.
 // ?region=…&w=…&h=…&frames=0,30,60 (or from-to) &scale=supersampling &layout=wide|tall
-import { cameraAt, frameCount, frame, project, toWorld } from './flight.js';
+import { cameraAt, frameCount, frame, project, toWorld, wallSize } from './flight.js';
 const Q = new URLSearchParams(location.search);
 const say = m => fetch('/log', { method: 'POST', body: JSON.stringify(m) });
 addEventListener('error', e => say({ error: e.message }));
@@ -48,20 +48,23 @@ maplibregl.addProtocol('sat', async ({ url }) => {
 });
 maplibregl.setMaxParallelImageRequests(32);
 
-// One tile level for the whole flight: a change of level mid-flight shows as a flicker.
+// One tile level for the whole flight: a change of level mid-flight shows as a flicker. Pulling
+// back to the wall needs a coarser one too, which is dissolved in.
+const sat = maxzoom => ({ type: 'raster', tiles: ['sat://{z}/{x}/{y}'], tileSize: layout === 'tall' ? 64 : 128, maxzoom });
 const box = document.getElementById('map'); box.style.width = VW + 'px'; box.style.height = VH + 'px';
 const map = new maplibregl.Map({
   container: 'map', interactive: false, attributionControl: false, fadeDuration: 0, pixelRatio: U * S,
   maxCanvasSize: [8192, 8192], canvasContextAttributes: { preserveDrawingBuffer: true }, maxTileCacheSize: 600,
   style: { version: 8,
-    sources: { sat: { type: 'raster', tiles: ['sat://{z}/{x}/{y}'], tileSize: layout === 'tall' ? 128 : 256, maxzoom: TILE_Z } },
-    layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#1b3543' } }, { id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-fade-duration': 0 } }] },
+    sources: { sat: sat(TILE_Z), far: sat(TILE_Z - 1) },
+    layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#1b3543' } }, { id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-fade-duration': 0 } },
+      { id: 'far', type: 'raster', source: 'far', layout: { visibility: 'none' }, paint: { 'raster-fade-duration': 0, 'raster-opacity': 0 } }] },
 });
 const ready = new Promise(r => map.once('load', r));
 map.on('error', e => say({ error: 'map: ' + (e.error?.message || e) }));
 
 // ---- Trails, drawn end to end
-const cams = Array.from({ length: Math.ceil(R.seconds * 10) + 1 }, (_, i) => cameraAt(R, i / 10));
+const cams = Array.from({ length: Math.ceil(R.seconds * 10) + 1 }, (_, i) => cameraAt(R, i / 10, F)).slice(0, R.wall ? R.wall.pull[0] * 10 : undefined);
 const trails = R.trails.map((t, i) => ({ ...t, draw: (layout === 'tall' && t.drawTall) || t.draw, bike: /bike/i.test(t.tag), length: routes.trails[i].length, lines: routes.trails[i].lines.map(l => l.map(([x, y, d]) => [...toWorld([x, y]), d])) }));
 for (const t of trails) {          // when the growing line reaches the label's spot
   const [x, y] = toWorld(t.at); let best = [Infinity, 0];
@@ -78,6 +81,7 @@ const minor = routes.minor.map((m, i) => {
 }).filter(m => m.start < Infinity);
 
 function drawTrails(c, cam, t) {
+  const thin = Math.min(1, 2 ** ((cam.zoom - 11.5) * .6));
   c.lineCap = c.lineJoin = 'round';
   for (const bike of [false, true]) {
     c.beginPath();
@@ -89,7 +93,7 @@ function drawTrails(c, cam, t) {
       c.moveTo(...p[0]);
       for (let i = 1; i < p.length && m.len[i - 1] < reach; i++) { const f = Math.min(1, (reach - m.len[i - 1]) / (m.len[i] - m.len[i - 1] || 1)); c.lineTo(p[i - 1][0] + (p[i][0] - p[i - 1][0]) * f, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * f); }
     }
-    c.strokeStyle = bike ? '#f6b98f' : '#f4efe0'; c.lineWidth = 1.7; c.globalAlpha = .72; c.stroke(); c.globalAlpha = 1;
+    c.strokeStyle = bike ? '#f6b98f' : '#f4efe0'; c.lineWidth = 1.7 * thin; c.globalAlpha = .72; c.stroke(); c.globalAlpha = 1;
   }
   for (const pass of ['case', 'line']) for (const tr of trails) {
     if (t <= tr.draw[0]) continue;
@@ -105,7 +109,7 @@ function drawTrails(c, cam, t) {
         else { c.moveTo(...p); c.lineTo(...q); pen = false; }
       }
     }
-    if (pass === 'case') { c.strokeStyle = C.ink; c.lineWidth = 8.5; c.globalAlpha = .45; } else { c.strokeStyle = tr.bike ? C.bike : C.walk; c.lineWidth = 4.4; }
+    if (pass === 'case') { c.strokeStyle = C.ink; c.lineWidth = 8.5 * thin; c.globalAlpha = .45; } else { c.strokeStyle = tr.bike ? C.bike : C.walk; c.lineWidth = 4.4 * thin; }
     c.stroke(); c.globalAlpha = 1;
   }
 }
@@ -139,7 +143,7 @@ function drawLabels(c, cam, t) {
   const drawn = [];
   for (const l of labels) {
     const [px, py] = project(cam, F, l.world), [on, off] = l.show, { w, h, pad, image } = l.pic, lift = l.tag ? 62 * ease((t - on) / .6) : 0;
-    const alpha = ease((t - on) / .5) * ease((off - t) / .5) * ease(px / 70) * ease((VW - px) / 70) * ease((py - (l.tag ? 112 : 40)) / 50) * ease((VH - py) / 40);
+    const alpha = (R.wall ? 1 - ease((t - R.wall.pull[0] - .3) / .9) : 1) * ease((t - on) / .5) * ease((off - t) / .5) * ease(px / 70) * ease((VW - px) / 70) * ease((py - (l.tag ? 112 : 40)) / 50) * ease((VH - py) / 40);
     if (alpha <= 0) continue;
     const x = Math.max(16, Math.min(VW - w - 16, px - w / 2)), y = l.tag ? py - lift - h : l.water ? py - h / 2 : py + (l.below ? 24 : -22) - h / 2;
     c.save(); c.globalAlpha = alpha;
@@ -154,6 +158,37 @@ function drawLabels(c, cam, t) {
   return drawn;
 }
 
+// ---- The ending: the printed map as a canvas on the wall of a real room. All in photo pixels.
+const wall = R.wall && await (async () => {
+  const load = async f => createImageBitmap(await (await fetch(f)).blob());
+  const w = R.wall, [photo, print] = await Promise.all([load(w.photo), load(w.print)]), PW = photo.width, PH = photo.height;
+  const c = cv(PW, PH); if (w.mirror) { c.translate(PW, 0); c.scale(-1, 1); } c.drawImage(photo, 0, 0); c.setTransform(1, 0, 0, 1, 0, 0);
+  const bare = c.canvas.transferToImageBitmap(); c.drawImage(bare, 0, 0);
+  const [mx, my] = w.hang.at, bw = w.hang.cm[0] * w.hang.pxPerCm, bh = bw * print.height / print.width, D = w.hang.deep * w.hang.pxPerCm;
+  const near = w.hang.away / (w.hang.away - w.hang.deep), [ex, ey] = w.hang.eye;   // the front stands off the wall, so it looks slightly bigger
+  const front = { x: ex + (mx - bw / 2 - ex) * near, y: ey + (my - bh / 2 - ey) * near, w: bw * near, h: bh * near };
+  for (const [reach, blur, dark] of [[1.5, 1.3, .2], [.75, .55, .26], [.12, .14, .4]]) {   // soft window light: a wide faint shadow, a closer one, and the dark line of contact
+    c.save(); c.globalCompositeOperation = 'multiply'; c.filter = `blur(${blur * D}px)`; c.fillStyle = `rgba(38,36,46,${dark})`;
+    c.fillRect(mx - bw / 2 + w.hang.shade[0] * reach * D, my - bh / 2 + w.hang.shade[1] * reach * D, bw, bh); c.restore();
+  }
+  c.drawImage(print, mx - bw / 2, my - bh / 2, bw, bh); c.fillStyle = 'rgba(20,20,26,.5)'; c.fillRect(mx - bw / 2, my, bw, bh / 2);   // the wrapped edges
+  const plate = c.canvas.transferToImageBitmap();
+  // The room's light on the canvas: the bare wall behind it, against what pure white would be.
+  const l = cv(front.w | 0, front.h | 0); l.filter = 'blur(7px)'; l.drawImage(bare, -front.x, -front.y);
+  const g = l.getImageData(0, 0, l.canvas.width, l.canvas.height), q = g.data;
+  for (let i = 0; i < q.length; i += 4) { const m = (q[i] + q[i + 1] + q[i + 2]) / 3; for (let j = 0; j < 3; j++) q[i + j] = Math.min(255, (m + (q[i + j] - m) * .4) / w.hang.white * 255); q[i + 3] = 255; }
+  l.filter = 'none'; l.putImageData(g, 0, 0);
+  return { ...w, plate, print, front, light: l.canvas.transferToImageBitmap(), PW, PH };
+})();
+function drawWall(c, cam, t) {
+  const f = wall.front, k = wallSize(wall) * 512 * 2 ** (cam.zoom + F.zoom) / f.w, [x, y] = project(cam, F, toWorld(wall.at)), shown = ([a, b]) => ease((t - a) / (b - a));
+  const room = shown(wall.room), paper = shown(wall.paper);
+  c.save(); c.imageSmoothingQuality = 'high'; c.translate(x, y); c.scale(k, k); c.translate(-f.x - f.w / 2, -f.y - f.h / 2);
+  if (room) { c.globalAlpha = room; c.drawImage(wall.plate, 0, 0); }
+  if (paper) { c.globalAlpha = paper; c.drawImage(wall.print, f.x, f.y, f.w, f.h); if (room) { c.globalAlpha = room; c.globalCompositeOperation = 'multiply'; c.drawImage(wall.light, f.x, f.y, f.w, f.h); } }
+  c.restore();
+}
+
 // ---- Frames
 const total = frameCount(R), fr = Q.get('frames') || `0-${total - 1}`;
 const list = fr.includes('-') ? (([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i))(fr.split('-').map(Number)) : fr.split(',').map(Number);
@@ -165,16 +200,29 @@ await ready;
 const paint = map.painter.render.bind(map.painter);
 map.painter.render = (style, options) => paint(style, { ...options, moving: true });
 const padding = { left: Math.max(0, 2 * F.cx - VW), right: Math.max(0, VW - 2 * F.cx), top: Math.max(0, 2 * F.cy - VH), bottom: Math.max(0, VH - 2 * F.cy) };
+async function draw(t) {
+  const cam = cameraAt(R, t, F), gone = wall && t >= wall.room[1];       // once the room is all there, the land behind it needn't be drawn
+  if (!gone) {
+    const far = ease((11.35 - cam.zoom) / .5);
+    map.setLayoutProperty('far', 'visibility', cam.zoom < 11.45 ? 'visible' : 'none'); map.setPaintProperty('far', 'raster-opacity', far);
+    if (cam.zoom + F.zoom > (layout === 'tall' ? 9.5 : 10.5) || far < 1) map.setLayoutProperty('sat', 'visibility', 'visible'); else map.setLayoutProperty('sat', 'visibility', 'none');
+    map.jumpTo({ center: cam.at, zoom: cam.zoom + F.zoom, padding });
+    await settled();
+    o.drawImage(map.getCanvas(), 0, 0, W, H);
+  }
+  o.save(); o.scale(U, U); if (!gone) drawTrails(o, cam, t); if (wall && t > wall.pull[0]) drawWall(o, cam, t); const drawn = drawLabels(o, cam, t); o.restore();
+  return drawn;
+}
+// While pulling back, each frame blends a few moments, as a camera's shutter would.
+const blend = document.createElement('canvas'); blend.width = W; blend.height = H; const bl = blend.getContext('2d');
 for (const f of list) {
-  const t = f / R.fps, cam = cameraAt(R, t);
-  map.jumpTo({ center: cam.at, zoom: cam.zoom + F.zoom, padding });
-  await settled();
-  o.drawImage(map.getCanvas(), 0, 0, W, H);
-  o.save(); o.scale(U, U); drawTrails(o, cam, t); const drawn = drawLabels(o, cam, t); o.restore();
+  const t = f / R.fps, moving = wall && t > wall.pull[0] && t < wall.pull[1], parts = moving ? 4 : 1; let drawn;
+  for (let i = 0; i < parts; i++) { drawn = await draw(t + i / parts * .5 / R.fps); if (moving) { bl.globalAlpha = 1 / (i + 1); bl.drawImage(out, 0, 0); } }
+  if (moving) o.drawImage(blend, 0, 0);
   const clash = [];
   for (let i = 0; i < drawn.length; i++) for (let j = 0; j < i; j++) { const [a, ax, ay, bx, by] = drawn[i], [b, cx, cy, dx, dy] = drawn[j]; if (ax < dx && bx > cx && ay < dy && by > cy) clash.push(`${a} / ${b}`); }
   await fetch(`/frame/${f}`, { method: 'POST', body: await new Promise(r => out.toBlob(r, 'image/jpeg', .96)) });
   say({ frame: f, t: +t.toFixed(2), clash });
 }
-const c0 = map.project(R.trails[0].at), c1 = project(cameraAt(R, list.at(-1) / R.fps), F, toWorld(R.trails[0].at));
+const m = map.getCenter(), c0 = map.project(m), c1 = project({ x: toWorld([m.lng, m.lat])[0], y: toWorld([m.lng, m.lat])[1], zoom: map.getZoom() - F.zoom }, F, toWorld([m.lng, m.lat]));
 say({ done: true, offset: Math.hypot(c0.x - c1[0], c0.y - c1[1]) });

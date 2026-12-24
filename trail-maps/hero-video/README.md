@@ -25,12 +25,16 @@ Copy `regions/queenstown-milford.json` and change:
 - `look`: brightness (`gamma`, lower is brighter), `saturation`, `fill` for deep shadows and `detail` for close-up texture.
 - `places`: towns, water (`"water": true`) and peaks (`"peak": true`). `"below": true` puts the name under its dot.
 
+- `wall` (optional): the ending. From `pull[0]` to `pull[1]` seconds the camera pulls straight back until a printed map hangs as a canvas in a room photo; `paper` and `room` are when each fades in. `print`, `at` and `metres` are the map picture, its centre and the width of land it covers. `hang` holds the photo's measurements (as in `shop/tools/rooms.mjs`), and `wide` and `tall` say where the canvas ends up. `flight` is when the camera reaches the end of `path`.
+
+The canvas shows `scenes/lake-wakatipu.jpg`, made from the Studio project beside it with `shop/tools/render.cjs preview scenes/lake-wakatipu.tmap.json scenes/lake-wakatipu.jpg 130` (see `shop/README.md`). The room is the shop's living room photo by [Julia](https://unsplash.com/photos/aX1TTOuq83M), mirrored, under the free Unsplash License.
+
 `check.mjs` fails if a label is off its trail (and prints the nearest point on it), if a "Bike-friendly" trail isn't at least 95% open to bikes, or if a "Great Walk" isn't one. `render.mjs` lists any labels that overlap, and when.
 
 ## Imagery and credit
 
 Colour comes from EOX's 2016 Sentinel-2 cloudless mosaic, which looks natural. Use the 2016 edition only: later ones are not free for commercial use. LINZ's 10 m satellite mosaic lightens the deep shadows, and LINZ aerial photos add fine texture. Commercial use is fine with this credit near the video:
 
-> EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0. Imagery: Toitū Te Whenua LINZ, CC BY 4.0, contains modified Copernicus Sentinel data. Trails © OpenStreetMap contributors.
+> EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0. Imagery: Toitū Te Whenua LINZ, CC BY 4.0, contains modified Copernicus Sentinel data. Trails © OpenStreetMap contributors. Huts: Department of Conservation, CC BY 4.0.
 
 Finished files for the site live in `video/<region>/`: `wide` (1920x1080) and `tall` (900x1500, for phones), each as 60 fps H.264 and a still that matches its first frame.

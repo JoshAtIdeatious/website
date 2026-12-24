@@ -1,6 +1,6 @@
 {
   "name": "Queenstown to Milford Sound",
-  "seconds": 27,
+  "seconds": 36,
   "fps": 60,
   "loopFade": 1,
   "look": { "gamma": 0.74, "saturation": 0.88, "fill": 0.6, "detail": 0.8 },
@@ -32,5 +32,13 @@
     { "name": "Glenorchy",     "at": [168.3860, -44.8505] },
     { "name": "Milford Sound / Piopiotahi", "at": [167.8620, -44.6100], "water": true },
     { "name": "Mitre Peak",    "at": [167.8557, -44.6325], "peak": true }
-  ]
+  ],
+  "wall": {
+    "print": "scenes/lake-wakatipu.jpg", "at": [168.58, -44.93], "metres": 67280,
+    "photo": "scenes/living-room.jpg", "mirror": true,
+    "hang": { "at": [1700, 890], "cm": [118.9, 84.1], "pxPerCm": 7.2, "deep": 3.8, "away": 486, "eye": [1200, 1500], "shade": [0.9, 0.75], "white": 233 },
+    "flight": 27, "pull": [25.8, 32], "paper": [27.2, 28.4], "room": [28.7, 29.8],
+    "wide": { "x": 0.708, "y": 0.31, "width": 0.36 },
+    "tall": { "x": 0.5, "y": 0.34, "width": 0.84 }
+  }
 }
