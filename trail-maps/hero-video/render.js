@@ -10,7 +10,7 @@ const R = await (await fetch(`regions/${Q.get('region')}.json`)).json();
 const routes = await (await fetch(`.cache/routes-${Q.get('region')}.json`)).json();
 const layout = Q.get('layout') || 'wide', W = +Q.get('w'), H = +Q.get('h'), S = +(Q.get('scale') || 2);
 const F = frame(layout, W / H), VW = F.w, VH = F.h, U = H / VH;
-const C = { bike: '#f08a4b', walk: '#fdf6e3', ink: '#22362c', paper: '#fafcf9', blue: '#cfe1ea' };
+const C = { bike: '#f08a4b', walk: '#fdf6e3', jeep: '#e23fbf', ink: '#22362c', paper: '#fafcf9', blue: '#cfe1ea' };
 const ease = v => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
 
 // ---- Imagery: natural-colour satellite, with fine texture from LINZ aerial photos. Only the
@@ -65,7 +65,7 @@ map.on('error', e => say({ error: 'map: ' + (e.error?.message || e) }));
 
 // ---- Trails, drawn end to end
 const cams = Array.from({ length: Math.ceil(R.seconds * 10) + 1 }, (_, i) => cameraAt(R, i / 10, F)).slice(0, R.wall ? R.wall.pull[0] * 10 : undefined);
-const trails = R.trails.map((t, i) => ({ ...t, draw: (layout === 'tall' && t.drawTall) || t.draw, bike: /bike/i.test(t.tag), length: routes.trails[i].length, lines: routes.trails[i].lines.map(l => l.map(([x, y, d]) => [...toWorld([x, y]), d])) }));
+const trails = R.trails.map((t, i) => ({ ...t, draw: (layout === 'tall' && t.drawTall) || t.draw, bike: /bike/i.test(t.tag), colour: /4wd/i.test(t.tag) ? C.jeep : /bike/i.test(t.tag) ? C.bike : C.walk, length: routes.trails[i].length, lines: routes.trails[i].lines.map(l => l.map(([x, y, d]) => [...toWorld([x, y]), d])) }));
 for (const t of trails) {          // when the growing line reaches the label's spot
   const [x, y] = toWorld(t.at); let best = [Infinity, 0];
   for (const l of t.lines) for (const p of l) { const d = Math.hypot(p[0] - x, p[1] - y); if (d < best[0]) best = [d, p[2]]; }
@@ -79,6 +79,23 @@ const minor = routes.minor.map((m, i) => {
   const k = cams.findIndex(c => { const [x, y] = project(c, F, mid); return x > VW * .04 && x < VW * .97 && y > VH * .04 && y < VH * .97; });
   return { ...m, line, len, start: k < 0 ? Infinity : k / 10 + ((i * 7919) % 97) / 97 * (k === 0 ? 2.6 : 1) };
 }).filter(m => m.start < Infinity);
+// A side trail that meets a named one waits for it and grows out from the junction; otherwise the
+// same track seems to be drawn twice.
+{
+  const NEAR = 60 / 40075016.686 / Math.cos(R.path[0].at[1] * Math.PI / 180), key = (x, y) => `${Math.floor(x / NEAR)},${Math.floor(y / NEAR)}`, grid = new Map();
+  for (const t of trails) for (const l of t.lines) for (let i = 1; i < l.length; i++) {
+    const [a, b] = [l[i - 1], l[i]], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / NEAR * 2) || 1;
+    for (let j = 0; j <= n; j++) { const p = [0, 1, 2].map(q => a[q] + (b[q] - a[q]) * j / n), k = key(p[0], p[1]); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([p, t]); }
+  }
+  const reached = (t, d) => { let v = t.draw[0]; while (v < t.draw[1] && grown(t, v) * t.length < d) v += .05; return v; };
+  const meets = ([x, y]) => { let best = null; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const [p, t] of grid.get(key(x + i * NEAR, y + j * NEAR)) || []) if (Math.hypot(p[0] - x, p[1] - y) < NEAR) { const v = reached(t, p[2]); if (best === null || v < best) best = v; } return best; };
+  for (const m of minor) {
+    const a = meets(m.line[0]), b = meets(m.line.at(-1)), far = b !== null && (a === null || b < a), v = far ? b : a;
+    if (v === null) continue;
+    m.start = Math.max(m.start, v);
+    if (far) { m.line.reverse(); const L = m.len.at(-1); m.len = m.len.map(d => L - d).reverse(); }
+  }
+}
 
 function drawTrails(c, cam, t) {
   const thin = Math.min(1, 2 ** ((cam.zoom - 11.5) * .6));
@@ -109,7 +126,7 @@ function drawTrails(c, cam, t) {
         else { c.moveTo(...p); c.lineTo(...q); pen = false; }
       }
     }
-    if (pass === 'case') { c.strokeStyle = C.ink; c.lineWidth = 8.5 * thin; c.globalAlpha = .45; } else { c.strokeStyle = tr.bike ? C.bike : C.walk; c.lineWidth = 4.4 * thin; }
+    if (pass === 'case') { c.strokeStyle = C.ink; c.lineWidth = 8.5 * thin; c.globalAlpha = .45; } else { c.strokeStyle = tr.colour; c.lineWidth = 4.4 * thin; }
     c.stroke(); c.globalAlpha = 1;
   }
 }
@@ -125,7 +142,7 @@ function picture(l) {
   if (l.tag) {
     c.shadowColor = '#22362c66'; c.shadowBlur = 14 * K; c.shadowOffsetY = 3 * K; c.fillStyle = C.paper; c.beginPath(); c.roundRect(0, 0, w, h, 10); c.fill(); c.shadowColor = 'transparent';
     c.fillStyle = C.ink; c.font = `600 25px ${FONT}`; c.fillText(l.name, 15, h / 2 + 1);
-    c.fillStyle = l.bike ? C.bike : C.blue; c.beginPath(); c.roundRect(27 + nw, 8, tw, h - 16, 7); c.fill();
+    c.fillStyle = l.colour === C.walk ? C.blue : l.colour; c.beginPath(); c.roundRect(27 + nw, 8, tw, h - 16, 7); c.fill();
     c.fillStyle = C.ink; c.font = `600 17px ${FONT}`; c.fillText(l.tag, 37 + nw, h / 2 + 1);
   } else {
     c.shadowColor = '#0f211acc'; c.shadowBlur = 8 * K; c.fillStyle = l.water ? C.blue : '#fff'; c.font = m.font;
@@ -133,7 +150,7 @@ function picture(l) {
   }
   return { w, h, pad, image: c.canvas.transferToImageBitmap() };
 }
-const labels = [...R.places, ...trails].map(l => ({ ...l, world: toWorld(l.at), pic: picture(l) }));
+const labels = [...R.places, ...trails.filter(t => !t.quiet)].map(l => ({ ...l, world: toWorld(l.at), pic: picture(l) }));
 for (const l of labels) if (l.tag) {
   let t = l.draw[0]; while (t < R.seconds && grown(l, t) < l.reach) t += .02;
   l.show = [Math.min(t, l.draw[1]), (layout === 'tall' && l.untilTall) || l.until || R.seconds + 9];
@@ -143,13 +160,13 @@ function drawLabels(c, cam, t) {
   const drawn = [];
   for (const l of labels) {
     const [px, py] = project(cam, F, l.world), [on, off] = l.show, { w, h, pad, image } = l.pic, lift = l.tag ? 62 * ease((t - on) / .6) : 0;
-    const alpha = (R.wall ? 1 - ease((t - R.wall.pull[0] - .3) / .9) : 1) * ease((t - on) / .5) * ease((off - t) / .5) * ease(px / 70) * ease((VW - px) / 70) * ease((py - (l.tag ? 112 : 40)) / 50) * ease((VH - py) / 40);
+    const alpha = (R.wall ? 1 - ease((t - R.wall.pull[0] - .7) / .8) : 1) * ease((t - on) / .5) * ease((off - t) / .5) * ease(px / 70) * ease((VW - px) / 70) * ease((py - (l.tag ? 112 : 40)) / 50) * ease((VH - py) / 40);
     if (alpha <= 0) continue;
     const x = Math.max(16, Math.min(VW - w - 16, px - w / 2)), y = l.tag ? py - lift - h : l.water ? py - h / 2 : py + (l.below ? 24 : -22) - h / 2;
     c.save(); c.globalAlpha = alpha;
     if (l.tag) {
       c.strokeStyle = C.paper; c.lineWidth = 2; c.beginPath(); c.moveTo(px, py); c.lineTo(px, y + h); c.stroke();
-      c.fillStyle = l.bike ? C.bike : C.walk; c.strokeStyle = C.ink; c.beginPath(); c.arc(px, py, 6, 0, 7); c.fill(); c.stroke();
+      c.fillStyle = l.colour; c.strokeStyle = C.ink; c.beginPath(); c.arc(px, py, 6, 0, 7); c.fill(); c.stroke();
     } else if (!l.water) { c.fillStyle = '#fff'; c.beginPath(); if (l.peak) { c.moveTo(px, py - 8); c.lineTo(px + 7, py + 4); c.lineTo(px - 7, py + 4); } else c.arc(px, py, 5, 0, 7); c.fill(); }
     c.drawImage(image, x - pad, y - pad, image.width / K, image.height / K);
     c.restore();
@@ -161,7 +178,19 @@ function drawLabels(c, cam, t) {
 // ---- The ending: the printed map as a canvas on the wall of a real room. All in photo pixels.
 const wall = R.wall && await (async () => {
   const load = async f => createImageBitmap(await (await fetch(f)).blob());
-  const w = R.wall, [photo, print] = await Promise.all([load(w.photo), load(w.print)]), PW = photo.width, PH = photo.height;
+  const finished = b => {                        // the print's 4WD roads, small title and see-through credits
+    const c = cv(b.width, b.height), h = b.height, k = b.width / wallSize(R.wall), [cx, cy] = toWorld(R.wall.at); c.drawImage(b, 0, 0);
+    const on = ([x, y]) => [b.width / 2 + (x - cx) * k, h / 2 + (y - cy) * k];
+    c.lineCap = c.lineJoin = 'round'; c.beginPath();
+    for (const t of trails) if (t.colour === C.jeep) for (const l of t.lines) l.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...on(p)));
+    c.strokeStyle = '#3a1a10'; c.lineWidth = h * .0042; c.stroke(); c.strokeStyle = C.jeep; c.lineWidth = h * .003; c.stroke();
+    const write = (text, font, size, x, y, align, colour) => { c.font = `${font.replace('$', size + 'px')}`; c.textAlign = align; c.fillStyle = colour; c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = size * .35; c.fillText(text, x, y); };
+    write(R.wall.title, "600 $ Baskerville, 'Libre Baskerville', 'Times New Roman', serif", h * .044, h * .035, h * .066, 'left', '#fff');
+    write(R.wall.credit, `500 $ ${FONT}`, h * .0125, b.width - h * .02, h - h * .02, 'right', 'rgba(255,255,255,.85)');
+    for (const n of R.wall.notes || []) write(n.text, `600 $ ${FONT}`, h * .0145, ...on(toWorld(n.at)), n.align || 'left', '#ffb3ec');
+    return c.canvas.transferToImageBitmap();
+  };
+  const w = R.wall, [photo, print] = await Promise.all([load(w.photo), load(w.print).then(finished)]), PW = photo.width, PH = photo.height;
   const c = cv(PW, PH); if (w.mirror) { c.translate(PW, 0); c.scale(-1, 1); } c.drawImage(photo, 0, 0); c.setTransform(1, 0, 0, 1, 0, 0);
   const bare = c.canvas.transferToImageBitmap(); c.drawImage(bare, 0, 0);
   const [mx, my] = w.hang.at, bw = w.hang.cm[0] * w.hang.pxPerCm, bh = bw * print.height / print.width, D = w.hang.deep * w.hang.pxPerCm;
@@ -225,4 +254,4 @@ for (const f of list) {
   say({ frame: f, t: +t.toFixed(2), clash });
 }
 const m = map.getCenter(), c0 = map.project(m), c1 = project({ x: toWorld([m.lng, m.lat])[0], y: toWorld([m.lng, m.lat])[1], zoom: map.getZoom() - F.zoom }, F, toWorld([m.lng, m.lat]));
-say({ done: true, offset: Math.hypot(c0.x - c1[0], c0.y - c1[1]) });
+say({ done: true, offset: wall && list.at(-1) / R.fps >= wall.room[1] ? 0 : Math.hypot(c0.x - c1[0], c0.y - c1[1]) });

@@ -7,6 +7,10 @@ const feats = await readArea([Math.min(...lon) - .1, Math.min(...lat) - .1, Math
 let bad = 0;
 for (const t of R.trails) {
   let best = [Infinity], km = 0, bike = 0;
+  if (t.file) {                                  // hand-checked lines: only the label's spot needs testing
+    const d = Math.min(...JSON.parse(await readFile(new URL(t.file, import.meta.url))).lines[t.name].flat().map(p => metres(p, t.at)));
+    bad += d > 60; console.log(d > 60 ? '✗' : '✓', t.name, `(${t.tag})`, `label ${Math.round(d)} m from the line`); continue;
+  }
   for (const f of feats) {
     if (f.props.name !== t.name && !(f.props._routes || '').includes(t.name)) continue;
     for (const l of f.lines) for (let i = 0; i < l.length; i++) {

@@ -11,32 +11,6 @@
   },
   "layers": [
    {
-    "id": "h",
-    "preset": "doc-huts",
-    "name": "DOC huts",
-    "source": "doc",
-    "kind": "point",
-    "visible": true,
-    "style": {
-     "color": "#d9480f",
-     "size": 6,
-     "opacity": 1,
-     "casing": true,
-     "casingColor": "#ffffff",
-     "labels": true,
-     "labelSize": 11,
-     "labelColor": "#1b1b1b",
-     "icon": "hut",
-     "colorBy": "single",
-     "labelFont": "Open Sans Bold"
-    },
-    "data": null,
-    "mode": "tiles",
-    "modeChosen": true,
-    "expanded": false,
-    "attribution": ""
-   },
-   {
     "id": "t",
     "preset": "osm-all",
     "name": "Trails",
@@ -45,7 +19,7 @@
     "visible": true,
     "style": {
      "color": "#ff5a2b",
-     "width": 1.8,
+     "width": 2.8,
      "opacity": 1,
      "dash": "solid",
      "casing": true,
@@ -81,7 +55,13 @@
    "quality": "target",
    "targetMB": 150,
    "legendScale": "0.75",
-   "creditsPlacement": "strip"
+   "creditsPlacement": "strip",
+   "showTitle": false,
+   "showLegend": false,
+   "showScale": false,
+   "showNorth": false,
+   "showAttribution": false,
+   "showFinePrint": false
   },
   "terrain": {
    "labels": true,

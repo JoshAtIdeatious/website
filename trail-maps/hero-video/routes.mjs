@@ -1,6 +1,7 @@
 // Turns the raw trail tiles into lines that can be drawn end to end.
 // Named trails become a network measured from one end, so forks and loops grow outwards
 // from the start; every other trail is a plain line.
+import { readFile } from 'node:fs/promises';
 import { readArea, metres } from './trails.mjs';
 
 const Z = 14;
@@ -52,7 +53,8 @@ function network(lines, from) {
       for (const [v, d] of E[u]) if (m + d < D[v]) { D[v] = m + d; open.add(v); }
     }
   };
-  spread(nearest(from), 0);
+  const s0 = nearest(from);
+  spread(s0, 0);
   for (;;) {                                     // a real gap (a road or a lake crossing): carry on from the nearest point
     let best = [Infinity];
     for (let i = 0; i < P.length; i++) if (D[i] === Infinity) for (let j = 0; j < P.length; j++) if (D[j] < Infinity) { const d = metres(P[i], P[j]); if (d < best[0]) best = [d, i, D[j] + d]; }
@@ -69,12 +71,25 @@ export async function buildRoutes(R) {
   const feats = await readArea(box, ['trails'], Z), n = 2 ** Z;
   const inTile = f => { const [x, y] = f.tile, la = v => Math.atan(Math.sinh(Math.PI * (1 - 2 * v / n))) * 180 / Math.PI; return [x / n * 360 - 180, la(y + 1), (x + 1) / n * 360 - 180, la(y)]; };
   const owner = f => R.trails.findIndex(t => f.props.name === t.name || (f.props._routes || '').split(', ').some(r => r.includes(t.name)));
-  const named = R.trails.map(() => []), minor = [];
+  const named = R.trails.map(() => []), joined = R.trails.map(() => []), minor = [];
   for (const f of feats) {
-    const parts = f.lines.flatMap(l => clip(l, inTile(f))), k = owner(f);
+    const parts = f.lines.flatMap(l => clip(l, inTile(f)));
+    const k = owner(f);
     if (k >= 0) { named[k].push(...parts); continue; }
     if (f.props._road || (f.props.highway === 'track' && !f.props.name) || /^(footway|steps)$/.test(f.props.highway) && !f.props.name) continue;
-    for (const p of parts) minor.push({ bike: !!f.props._bike, line: p.map(c => c.map(v => +v.toFixed(5))) });
+    for (const p of parts) {
+      const j = R.trails.findIndex(t => t.join && f.props.highway === 'path' && p.every(([x, y]) => x > t.join[0] && y > t.join[1] && x < t.join[2] && y < t.join[3]));
+      if (j >= 0) joined[j].push(p); else minor.push({ bike: !!f.props._bike, line: p.map(c => c.map(v => +v.toFixed(5))) });
+    }
   }
-  return { trails: R.trails.map((t, i) => network(named[i], t.from || t.at)), minor };
+  const trails = [];
+  for (const [i, t] of R.trails.entries()) {
+    const lines = t.file ? JSON.parse(await readFile(new URL(t.file, import.meta.url))).lines[t.name] : named[i], net = network(lines, t.from || t.at);
+    if (joined[i].length) {                      // unnamed paths that finish the walk ("join"): carry on from the far end
+      const end = net.lines.flat().reduce((a, b) => (b[2] > a[2] ? b : a)), more = network(joined[i], end);
+      net.lines.push(...more.lines.map(l => l.map(([x, y, d]) => [x, y, d + net.length]))); net.length += more.length;
+    }
+    trails.push(net);
+  }
+  return { trails, minor };
 }
