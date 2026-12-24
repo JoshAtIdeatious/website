@@ -1046,3 +1046,17 @@ select.ai-key-input { height: 34px; }
 .motion-hint { color: #d3b8ff; font-weight: 600; }
 .motion-clock { font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--muted); }
 .motion-foot { gap: 6px; }
+
+/* ------------------------------------------------------------ saved tests: tabs above the view */
+.tests-bar { position: absolute; z-index: 8; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; max-width: calc(100% - 720px); min-width: 0; overflow-x: auto; padding: 4px; border-radius: 12px; background: rgba(22, 25, 31, 0.86); backdrop-filter: blur(12px); box-shadow: 0 6px 20px rgba(0,0,0,0.25), inset 0 0 0 1px rgba(255,255,255,0.07); }
+.tests-bar[hidden] { display: none; }
+.test-tab { display: flex; align-items: center; border-radius: 8px; flex: none; }
+.test-tab .test-open { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 10px; border: 0; background: transparent; color: #c9d1dc; font: 600 12.5px/1 var(--font); cursor: pointer; border-radius: 8px 0 0 8px; }
+.test-tab .test-open svg { width: 14px; height: 14px; }
+.test-tab .test-x { width: 22px; height: 28px; border: 0; background: transparent; color: var(--muted); cursor: pointer; border-radius: 0 8px 8px 0; font-size: 14px; line-height: 1; }
+.test-tab:hover { background: rgba(255,255,255,0.07); }
+.test-tab .test-x:hover { color: #fff; background: rgba(255,255,255,0.1); }
+.test-tab.active { background: var(--accent-2); }
+.test-tab.active .test-open, .test-tab.active .test-x { color: #fff; }
+.test-tab.motion.active { background: #8a5cf0; }
+@media (max-width: 1100px) { .tests-bar { top: 56px; max-width: calc(100% - 40px); } }

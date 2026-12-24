@@ -71,7 +71,28 @@ export interface Doc {
   version: 1;
   name: string;
   nodes: SceneNode[];
-  /** How the parts move against each other, for the motion simulation: fixed parts, joints and settings. */
+  /** Saved simulations of this design (stress tests and motion), shown as tabs so they can be opened again. */
+  tests?: SavedTest[];
+}
+
+/** A face named so it can be found again after the design is reopened: a side of the part, or a point on the face (mm, world). */
+export interface FaceRef { side?: string; near?: Vec3 }
+
+export interface FeaSetup {
+  partId: string;
+  material?: string; // engineering material id (see sim/materials.ts)
+  strength?: number; // MPa, if the user set their own
+  aimFor?: number; // safety factor aimed for
+  detail?: "draft" | "normal" | "fine";
+  held: FaceRef[];
+  loads: (FaceRef & { newtons: number; direction?: string })[];
+}
+
+export interface SavedTest {
+  id: string;
+  name: string; // "FEA 1", "Motion 1", or whatever it was called
+  kind: "fea" | "motion";
+  fea?: FeaSetup;
   motion?: MotionSetup;
 }
 
@@ -350,17 +371,42 @@ export function sanitizeDoc(raw: unknown): Doc | null {
     return out;
   };
   const doc: Doc = { version: 1, name: typeof r.name === "string" && r.name.trim() ? r.name : "Untitled design", nodes: r.nodes.map(fix).filter((n): n is SceneNode => !!n) };
-  const mo = (r as any).motion;
-  if (mo && typeof mo === "object") {
-    const ids = new Set(doc.nodes.map((n) => n.id));
-    doc.motion = {
-      anchored: (Array.isArray(mo.anchored) ? mo.anchored : []).filter((id: unknown) => typeof id === "string" && ids.has(id)),
-      joints: (Array.isArray(mo.joints) ? mo.joints : []).filter((j: any) => j && typeof j.id === "string" && ["hinge", "slider", "weld", "ball"].includes(j.kind) && ids.has(j.a) && (j.b === null || ids.has(j.b)) && Array.isArray(j.point) && Array.isArray(j.axis))
-        .map((j: any) => ({ id: j.id, kind: j.kind, a: j.a, b: j.b, point: v3(j.point), axis: v3(j.axis), ...(typeof j.motor === "number" && Number.isFinite(j.motor) ? { motor: j.motor } : {}), ...(Array.isArray(j.limits) ? { limits: [num(j.limits[0], 0), num(j.limits[1], 0)] as [number, number] } : {}) })),
-      gravity: mo.gravity !== false, ground: mo.ground !== false,
-    };
+  const ids = new Set(doc.nodes.map((n) => n.id));
+  const motion = (mo: any): MotionSetup => ({
+    anchored: (Array.isArray(mo.anchored) ? mo.anchored : []).filter((id: unknown) => typeof id === "string" && ids.has(id)),
+    joints: (Array.isArray(mo.joints) ? mo.joints : []).filter((j: any) => j && typeof j.id === "string" && ["hinge", "slider", "weld", "ball"].includes(j.kind) && ids.has(j.a) && (j.b === null || ids.has(j.b)) && Array.isArray(j.point) && Array.isArray(j.axis))
+      .map((j: any) => ({ id: j.id, kind: j.kind, a: j.a, b: j.b, point: v3(j.point), axis: v3(j.axis), ...(typeof j.motor === "number" && Number.isFinite(j.motor) ? { motor: j.motor } : {}), ...(Array.isArray(j.limits) ? { limits: [num(j.limits[0], 0), num(j.limits[1], 0)] as [number, number] } : {}) })),
+    gravity: mo.gravity !== false, ground: mo.ground !== false,
+  });
+  const face = (f: any): FaceRef | null => (f && typeof f === "object" ? (typeof f.side === "string" ? { side: f.side } : Array.isArray(f.near) ? { near: v3(f.near) } : null) : null);
+  const tests: SavedTest[] = [];
+  for (const t of Array.isArray((r as any).tests) ? (r as any).tests : []) {
+    if (!t || typeof t !== "object" || typeof t.id !== "string") continue;
+    const name = typeof t.name === "string" && t.name.trim() ? t.name.trim().slice(0, 40) : "Test";
+    if (t.kind === "motion" && t.motion && typeof t.motion === "object") tests.push({ id: t.id, name, kind: "motion", motion: motion(t.motion) });
+    else if (t.kind === "fea" && t.fea && typeof t.fea === "object" && typeof t.fea.partId === "string") {
+      const f = t.fea;
+      tests.push({ id: t.id, name, kind: "fea", fea: {
+        partId: f.partId, material: typeof f.material === "string" ? f.material : undefined,
+        strength: typeof f.strength === "number" && f.strength > 0 ? f.strength : undefined, aimFor: typeof f.aimFor === "number" && f.aimFor >= 1 ? f.aimFor : undefined,
+        detail: ["draft", "normal", "fine"].includes(f.detail) ? f.detail : undefined,
+        held: (Array.isArray(f.held) ? f.held : []).map(face).filter((x: FaceRef | null): x is FaceRef => !!x),
+        loads: (Array.isArray(f.loads) ? f.loads : []).map((l: any) => { const fr = face(l); return fr && typeof l.newtons === "number" && l.newtons > 0 ? { ...fr, newtons: l.newtons, direction: typeof l.direction === "string" ? l.direction : undefined } : null; }).filter((x: any) => !!x),
+      } });
+    }
   }
+  // A motion setup saved before tests had tabs becomes the first motion test
+  const old = (r as any).motion;
+  if (old && typeof old === "object" && !tests.some((t) => t.kind === "motion")) tests.push({ id: newId(), name: "Motion 1", kind: "motion", motion: motion(old) });
+  if (tests.length) doc.tests = tests;
   return doc;
+}
+
+/** The next free name for a saved test of a kind: "FEA 1", "FEA 2", "Motion 1"… */
+export function nextTestName(d: Doc, kind: "fea" | "motion"): string {
+  const prefix = kind === "fea" ? "FEA" : "Motion";
+  const used = new Set((d.tests ?? []).map((t) => t.name));
+  for (let n = 1; ; n++) if (!used.has(`${prefix} ${n}`)) return `${prefix} ${n}`;
 }
 
 export function cloneDoc(d: Doc): Doc {

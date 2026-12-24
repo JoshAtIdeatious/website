@@ -6,7 +6,7 @@ import { h, put, button, numField, segmented, toast } from "../ui/dom.ts";
 import type { Viewport, ActiveTool } from "../viewport/viewport.ts";
 import type { Store } from "../store.ts";
 import type { MotionSetup, SceneNode } from "../model.ts";
-import { newId } from "../model.ts";
+import { geometryKey, newId, nextTestName } from "../model.ts";
 import { engFor } from "../sim/materials.ts";
 import { FaceIndex } from "../sim/voxel.ts";
 import { fitRoundFace, guessHinges, roundFaces } from "./fit.ts";
@@ -20,6 +20,8 @@ export interface MotionHost {
   store: Store;
   /** Switch to the stress test or generative design panel. */
   openSim(mode: "test" | "design"): void;
+  /** Tell the app which saved test is showing (for the tabs). */
+  setActiveTest(id: string | null): void;
 }
 
 const EMPTY: MotionSetup = { anchored: [], joints: [], gravity: true, ground: true };
@@ -46,7 +48,13 @@ export class MotionPanel {
   private off: (() => void)[] = [];
   private starting = false;
 
-  constructor(private app: MotionHost) {
+  /** The saved test this panel is editing (null until the first change creates one). */
+  testId: string | null;
+  private signature = "";
+
+  constructor(private app: MotionHost, testId: string | null = null) {
+    this.testId = testId ?? app.store.doc.tests?.find((t) => t.kind === "motion")?.id ?? null;
+    app.setActiveTest(this.testId);
     this.el = h("div", { class: "sim-panel motion-panel", role: "dialog", "aria-label": "Motion" });
     app.host.appendChild(this.el);
     app.vp.scene.add(this.markers);
@@ -56,6 +64,7 @@ export class MotionPanel {
     this.bindGrab();
     this.render();
     this.drawMarkers();
+    this.signature = this.sign();
   }
 
   get isOpen() { return this.el.isConnected; }
@@ -64,23 +73,75 @@ export class MotionPanel {
     this.reset();
     this.off.forEach((f) => f());
     this.app.vp.scene.remove(this.markers);
+    this.app.setActiveTest(null);
     if (this.app.vp.tool === this.tool) this.app.vp.tool = this.prevTool;
     this.app.vp.renderer.domElement.style.cursor = "";
     this.app.vp.invalidate();
     this.el.remove();
   }
 
-  /** The design changed: a running simulation no longer matches it. */
+  /** Everything a running simulation depends on: the parts' shapes and places, and this test's setup. */
+  private sign(): string {
+    return JSON.stringify([this.setup, this.app.store.doc.nodes.map((n) => [n.id, n.visible, n.position, n.rotation, n.material, geometryKey(n)])]);
+  }
+
+  /** The design changed. If that touched the parts or this test, a running simulation no longer matches it. */
   docChanged() {
+    if (this.testId && !this.app.store.doc.tests?.some((t) => t.id === this.testId)) { this.testId = null; this.app.setActiveTest(null); }
+    const sig = this.sign();
+    if (sig === this.signature) return;
+    this.signature = sig;
     if (this.world && !this.starting) this.reset();
     this.render();
     this.drawMarkers();
   }
 
+  /** Show another saved motion test in this panel. */
+  showTest(id: string) {
+    if (id === this.testId) return;
+    this.reset();
+    this.testId = id;
+    this.picking = null;
+    this.app.setActiveTest(id);
+    this.signature = this.sign();
+    this.render();
+    this.drawMarkers();
+  }
+
+  /** Start (or restart) the simulation from the beginning. */
+  async restart() {
+    this.reset();
+    await this.play();
+  }
+
+  /**
+   * Run the simulation quickly, out of sight, for `seconds` and say what happened to each moving part. Used by
+   * the AI to check a mechanism does what was meant before showing it.
+   */
+  async dryRun(seconds: number): Promise<{ ok: boolean; text: string }> {
+    const parts = this.parts(), s = this.setup;
+    if (!parts.length) return { ok: false, text: "There are no parts to move." };
+    let w: MotionWorld;
+    try {
+      w = await MotionWorld.create(parts.map((n) => ({ id: n.id, tris: this.app.vp.worldTriangles(n.id)!, density: engFor(n.material).density, anchored: s.anchored.includes(n.id) })), s.joints, { gravity: s.gravity, ground: s.ground, friction: 0.5, bounce: 0.1 });
+    } catch (e) { return { ok: false, text: `The simulation couldn't start: ${String((e as Error)?.message ?? e).slice(0, 160)}` }; }
+    w.advance(Math.min(10, Math.max(0.2, seconds)));
+    const moved = w.bodies.filter((b) => !b.anchored).map((b) => {
+      const p = w.pose(b.id)!, sp = w.speed(b.id)!;
+      const turned = (2 * Math.acos(Math.min(1, Math.abs(p.q[3]))) * 180) / Math.PI;
+      const dist = Math.hypot(p.p[0], p.p[1], p.p[2]);
+      return { part: this.nameOf(b.id), mass_g: Math.round(b.mass * 1e4) / 10, turned_deg: Math.round(turned), origin_shift_mm: Math.round(dist * 10) / 10, speed_mm_s: Math.round(sp.linear), spin_turns_per_min: Math.round(sp.spin), ...(dist > 5000 ? { warning: "This part flew or fell a long way: it is probably not joined to anything, or nothing is fixed." } : {}) };
+    });
+    const warnings = [...w.warnings];
+    w.free();
+    return { ok: true, text: JSON.stringify({ simulated_seconds: Math.min(10, Math.max(0.2, seconds)), fixed: s.anchored.map((id) => this.nameOf(id)), joints: s.joints.map((j) => `${KIND_LABEL[j.kind]}: ${this.nameOf(j.a)} on ${this.nameOf(j.b)}${j.motor ? ` (motor ${j.motor})` : ""}`), parts: moved, warnings,
+      note: "turned_deg is how far each part has rotated from its start (0 to 180); origin_shift_mm is how far the world origin point of the part has moved. The simulation is now playing in the view for the user. Tell them what moves and how, and that it shows how the mechanism moves rather than exact forces." }) };
+  }
+
   // ------------------------------------------------------------------ the setup, kept in the design
 
   private get setup(): MotionSetup {
-    const m = this.app.store.doc.motion ?? EMPTY;
+    const m = this.app.store.doc.tests?.find((t) => t.id === this.testId)?.motion ?? EMPTY;
     const ids = new Set(this.parts().map((n) => n.id));
     // Joints and fixed parts whose part has since been deleted are simply ignored
     return { ...m, anchored: m.anchored.filter((id) => ids.has(id)), joints: m.joints.filter((j) => ids.has(j.a) && (j.b === null || ids.has(j.b))) };
@@ -88,7 +149,15 @@ export class MotionPanel {
 
   private change(fn: (m: MotionSetup) => MotionSetup) {
     const next = fn(this.setup);
-    this.app.store.commit((d) => { d.motion = next; });
+    let id = this.testId;
+    this.app.store.commit((d) => {
+      const tests = [...(d.tests ?? [])];
+      const at = tests.findIndex((t) => t.id === id);
+      if (at >= 0) tests[at] = { ...tests[at], motion: next };
+      else { id = newId(); tests.push({ id, name: nextTestName(d, "motion"), kind: "motion", motion: next }); }
+      d.tests = tests;
+    });
+    if (id !== this.testId) { this.testId = id; this.app.setActiveTest(id); }
   }
 
   /** The parts that take part: visible top-level solids. */
@@ -193,15 +262,16 @@ export class MotionPanel {
     toast(`${KIND_LABEL[kind]}: ${this.nameOf(a)} on ${this.nameOf(b)}.`, "success");
   }
 
-  private findJoints() {
+  /** Hinge every pin found sitting in a hole (and holes lined up for a shaft). `quiet`: no messages (the AI's use). */
+  findJoints(quiet = false) {
     const parts = this.parts();
     const guesses = guessHinges(parts.map((n) => this.faces(n.id)?.faces ?? []));
     const have = this.setup.joints;
     const fresh = guesses.filter((g) => !have.some((j) => j.kind === "hinge" && ((j.a === parts[g.a].id && j.b === parts[g.b].id) || (j.a === parts[g.b].id && j.b === parts[g.a].id)) && Math.hypot(j.point[0] - g.point[0], j.point[1] - g.point[1], j.point[2] - g.point[2]) < g.radius * 4));
-    if (!fresh.length) { toast(guesses.length ? "No more joints found." : "No pins sitting in holes were found. Add a hinge by clicking the hole it turns on."); return; }
+    if (!fresh.length) { if (!quiet) toast(guesses.length ? "No more joints found." : "No pins sitting in holes were found. Add a hinge by clicking the hole it turns on."); return; }
     const r = (v: number) => Math.round(v * 1000) / 1000;
     this.change((m) => ({ ...m, joints: [...m.joints, ...fresh.map((g): MotionJoint => { const [a, b] = this.ordered(parts[g.a].id, parts[g.b].id); return { id: newId(), kind: "hinge", a, b, point: g.point.map(r) as Vec3, axis: g.axis.map(r) as Vec3 }; })] }));
-    toast(`Found ${fresh.length} hinge${fresh.length === 1 ? "" : "s"} (${fresh[0].why}).`, "success");
+    if (!quiet) toast(`Found ${fresh.length} hinge${fresh.length === 1 ? "" : "s"} (${fresh[0].why}).`, "success");
   }
 
   // ------------------------------------------------------------------ running

@@ -3,7 +3,7 @@
 // The playbook is fixed text shipped with the app, so using it costs nothing.
 
 import type { Tool } from "./claude.ts";
-import { STRESS_TOOL, TOOLS } from "./tools.ts";
+import { MOTION_TOOL, STRESS_TOOL, TOOLS } from "./tools.ts";
 
 /** The shapes simple mode allows, with the size parameters each one must have. */
 export const SIMPLE_KINDS: Record<string, string[]> = {
@@ -93,6 +93,11 @@ After check_design passes, call run_stress_test with the part's name as "part_id
 run_stress_test {"part_id": "Bracket", "material": "pla", "held": [{"side": "back"}], "loads": [{"side": "top", "newtons": 49, "direction": "down"}]}
 Then tell the user the safety factor and every warning it returned. Never say a part is safe: it is an estimate for that force only.
 
+MOTION. Only when the user asks to see something move.
+Each moving piece must be its own part (its own build_part call). After check_design passes, call run_motion_test: name the parts that stay still in "fixed", and give each joint its kind, the moving part, the part it is on, the point and the axis.
+run_motion_test {"fixed": ["Stand"], "joints": [{"kind": "hinge", "part": "Arm", "on": "Stand", "at": [0, 0, 50], "axis": "y"}], "floor": false}
+Then tell the user what moves. A motor is "motor": 30 on a hinge (turns per minute).
+
 If a tool answers with an ERROR, read it, correct the call and send it again. Do not repeat the same call unchanged.`;
 
 const vec3 = { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 };
@@ -123,6 +128,7 @@ export const TOOLS_SIMPLE: Tool[] = [
   { name: "delete_parts", description: pick("delete_parts").description, input_schema: pick("delete_parts").input_schema },
   { name: "get_design", description: "List everything in the design with ids, sizes and positions.", input_schema: { type: "object", properties: {} } },
   STRESS_TOOL,
+  MOTION_TOOL,
   { name: "check_design", description: "Build the design and list any problems (parts not touching, holes that cut nothing, build errors). Call it when you think you are done.", input_schema: { type: "object", properties: {} } },
 ];
 
@@ -191,6 +197,11 @@ export function checkSimpleCall(name: string, input: any): string | null {
     const face = (f: any) => f && typeof f === "object" && (typeof f.side === "string" || isVec(f.near));
     if (!Array.isArray(input.held) || !input.held.length || !input.held.every(face)) return 'run_stress_test needs "held": a list of faces like [{"side": "bottom"}].';
     if (!Array.isArray(input.loads) || !input.loads.length || !input.loads.every((l: any) => face(l) && isNum(l.newtons) && l.newtons > 0)) return 'run_stress_test needs "loads": a list like [{"side": "top", "newtons": 49, "direction": "down"}], each with newtons above 0.';
+    return null;
+  }
+  if (name === "run_motion_test") {
+    if (!Array.isArray(input.fixed)) return 'run_motion_test needs "fixed": a list of the parts that stay still (it may be empty), e.g. ["Base"].';
+    if (!Array.isArray(input.joints)) return 'run_motion_test needs "joints": a list like [{"kind": "hinge", "part": "Arm", "on": "Base", "at": [0, 0, 50], "axis": "y"}] (it may be empty).';
     return null;
   }
   if (name === "delete_parts") return Array.isArray(input.ids) && input.ids.every((x: unknown) => typeof x === "string") ? null : 'delete_parts needs "ids": a list of ids.';

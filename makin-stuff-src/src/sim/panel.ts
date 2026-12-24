@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { h, put, button, numField, segmented, toast } from "../ui/dom.ts";
 import type { Viewport, ActiveTool } from "../viewport/viewport.ts";
-import type { MaterialId } from "../model.ts";
+import type { FaceRef, FeaSetup, MaterialId, SavedTest } from "../model.ts";
 import { ENG_MATERIALS, engById, engFor } from "./materials.ts";
 import type { EngMaterial } from "./materials.ts";
 import { FaceIndex, meshBounds, nearestTriangle } from "./voxel.ts";
@@ -30,6 +30,10 @@ export interface SimHost {
   addGenerated(name: string, tris: Float32Array, fromId: string, hideOriginal: boolean): void;
   /** Switch to the motion simulation panel. */
   openMotion?(): void;
+  /** Save a stress test's setup with the design (a new saved test if `testId` is null). Returns its id. */
+  saveFea?(setup: FeaSetup, testId: string | null): string;
+  /** Tell the app which saved test is showing (for the tabs). */
+  setActiveTest?(id: string | null): void;
 }
 
 type Dir = "push" | "pull" | "-z" | "+z" | "+x" | "-x" | "+y" | "-y";
@@ -48,6 +52,7 @@ interface Face {
   tris: Float32Array; // world
   ids: Int32Array; // triangles of the part
   marker: FaceMarker; // tint, outline, symbols and label in the view
+  ref: FaceRef; // how to find this face again when the test is reopened
 }
 interface LoadFace extends Face { newtons: number; dir: Dir }
 
@@ -162,6 +167,7 @@ export class SimPanel {
     this.clearFaces();
     if (this.hoverFrame) { cancelAnimationFrame(this.hoverFrame); this.hoverFrame = 0; }
     this.clearHover();
+    this.app.setActiveTest?.(null);
     this.app.vp.scene.remove(this.overlay);
     this.app.vp.frameHooks.delete(this.frameHook);
     this.layer.remove();
@@ -172,6 +178,7 @@ export class SimPanel {
   }
 
   private setPart(id: string | null, material?: MaterialId) {
+    if (id !== this.partId) { this.testId = null; this.app.setActiveTest?.(null); }
     this.clearResults();
     this.clearFaces();
     this.partId = id;
@@ -264,7 +271,8 @@ export class SimPanel {
     }
     const marker = new FaceMarker(tris, kind, this.partSize(), false, this.layer, orient, hit.normal);
     this.overlay.add(marker.group);
-    const face: Face = { tris, ids, marker };
+    // A point on the face (the middle of its first triangle) is enough to find the same face again later
+    const face: Face = { tris, ids, marker, ref: { near: [(tris[0] + tris[3] + tris[6]) / 3, (tris[1] + tris[4] + tris[7]) / 3, (tris[2] + tris[5] + tris[8]) / 3] } };
     if (kind === "support") this.supports.push(face);
     else {
       const lf: LoadFace = { ...face, newtons: this.loads.at(-1)?.newtons ?? 100, dir: this.loads.at(-1)?.dir ?? "push" };
@@ -470,6 +478,28 @@ export class SimPanel {
     this.worker = null;
   }
 
+  /** The saved test this run belongs to (null: the next run is saved as a new one). */
+  testId: string | null = null;
+
+  /** Open a saved stress test: set it up as it was and run it again. */
+  async openSaved(t: SavedTest): Promise<void> {
+    if (!t.fea) return;
+    const r = await this.runScripted({ ...t.fea, testId: t.id });
+    if (!r.ok) toast(r.text, "error", 6000);
+  }
+
+  /** Keep this run's setup with the design, so it shows as a tab and can be opened again. */
+  private saveTest() {
+    if (!this.app.saveFea || !this.partId || !this.supports.length || !this.loads.length) return;
+    const setup: FeaSetup = {
+      partId: this.partId, material: this.mat.id, strength: this.strength ?? undefined, aimFor: this.needSf, detail: this.detail,
+      held: this.supports.map((f) => f.ref),
+      loads: this.loads.map((l) => ({ ...l.ref, newtons: l.newtons, direction: l.dir })),
+    };
+    this.testId = this.app.saveFea(setup, this.testId);
+    this.app.setActiveTest?.(this.testId);
+  }
+
   /** Set while a scripted test (run by the AI) waits for its result. */
   private scripted: ((r: { ok: boolean; text: string }) => void) | null = null;
 
@@ -479,14 +509,18 @@ export class SimPanel {
    * Resolves with a plain-text summary of the result (or of what went wrong).
    */
   async runScripted(spec: {
-    partId: string; material?: string; strength?: number; aimFor?: number; detail?: Detail;
+    partId: string; material?: string; strength?: number; aimFor?: number; detail?: Detail; testId?: string | null;
     held: FaceSpec[]; loads: (FaceSpec & { newtons: number; direction?: string })[];
   }): Promise<{ ok: boolean; text: string }> {
     if (this.running) return { ok: false, text: "A test is already running." };
     const info = this.app.partInfo(spec.partId);
     if (!info || !this.app.vp.isSolidPart(spec.partId)) return { ok: false, text: `No solid top-level part with id ${spec.partId}. Stress tests run on a whole top-level part (a group or a shape), not on a feature inside one.` };
     this.mode = "test";
+    // A saved test being reopened keeps its tab; a fresh run on the same part updates the test already showing
+    const keep = spec.testId !== undefined ? spec.testId : this.partId === spec.partId ? this.testId : null;
     this.setPart(spec.partId, info.material);
+    this.testId = keep;
+    this.app.setActiveTest?.(keep);
     if (spec.material) {
       const m = ENG_MATERIALS.find((x) => x.id === spec.material);
       if (!m) return { ok: false, text: `Unknown material "${spec.material}". Use one of: ${ENG_MATERIALS.map((x) => x.id).join(", ")}.` };
@@ -509,7 +543,7 @@ export class SimPanel {
       if (all.some((x) => sameIds(x.ids, found.ids))) return `The face ${describeSpec(f)} is already ${this.supports.some((x) => sameIds(x.ids, found.ids)) ? "held" : "loaded"}. A face can't be both held and loaded, or used twice.`;
       const marker = new FaceMarker(found.tris, kind, this.partSize(), false, this.layer, found.orient, found.normal);
       this.overlay.add(marker.group);
-      return { tris: found.tris, ids: found.ids, marker };
+      return { tris: found.tris, ids: found.ids, marker, ref: f.side ? { side: f.side } : { near: f.near! } };
     };
     for (const f of spec.held) {
       const r = add("support", f);
@@ -579,6 +613,7 @@ export class SimPanel {
     if (m.type === "static") {
       this.result = m;
       this.showStress(testingDesign);
+      if (!testingDesign) this.saveTest();
       this.scripted?.({ ok: true, text: this.resultText() }); this.scripted = null;
     } else if (m.type === "optimised") {
       this.design = { surface: m.surface, massBefore: m.massBefore, massAfter: m.massAfter, warnings: m.warnings, partial: false };
@@ -796,6 +831,9 @@ export class SimPanel {
         ...r.warnings.map((x) => h("p", { class: "sim-warn" }, x)),
         curveChart(a),
         this.renderAdvanced(built.simple, built.detailed),
+        this.testId ? h("div", { class: "sim-row" },
+          h("p", { class: "sim-hint sim-grow" }, "Saved with the design. Find it in the tabs above the view."),
+          button("New test", "plus", () => { this.testId = null; this.app.setActiveTest?.(null); toast("The next run will be saved as a new test."); this.render(); }, { cls: "ghost small", title: "Keep this test as it is, and save the next run as a separate one" })) : null,
         h("p", { class: "sim-note" }, `Estimate from ${r.cubes.toLocaleString()} cubes of ${fmtNum(r.cubeSize)} mm. Good for comparing designs and finding weak spots. Have anything safety-critical checked by an engineer.`),
       );
     }

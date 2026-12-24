@@ -17,6 +17,18 @@ export interface ToolHost {
   focus(ids?: string[]): void;
   /** Run a stress test on a part and show it in the Simulate panel (not available outside the app). */
   stressTest?(spec: StressSpec): Promise<{ ok: boolean; text: string }>;
+  /** Set up a motion simulation, save it as a tab, check it and play it (not available outside the app). */
+  motionTest?(spec: MotionSpec): Promise<{ ok: boolean; text: string }>;
+}
+
+export interface MotionSpec {
+  name?: string;
+  fixed: string[]; // ids of parts that don't move
+  joints: { kind: "hinge" | "slider" | "weld" | "ball"; a: string; b: string | null; point: Vec3; axis: Vec3; motor?: number }[];
+  findJoints: boolean;
+  gravity: boolean;
+  floor: boolean;
+  seconds: number;
 }
 
 export interface StressFace { side?: string; near?: [number, number, number] }
@@ -90,6 +102,12 @@ STRESS TESTS
 - Use realistic loads for what the part does, and say what you assumed. If the safety factor is below what is needed, strengthen the part (thicker sections, ribs, fillets at inside corners, a stronger material) and test again; at most three rounds.
 - Report the result plainly: the safety factor, what was held and loaded, the force, and every warning the test returned. Never call a part "safe": it is an estimate for those forces only, and anything safety-critical needs an engineer.
 
+MOTION
+- When the user asks for something that moves (a hinge, a lever, a linkage, a crank, a wheel on an axle, a sliding drawer) or asks to see it move, build each moving piece as its OWN top-level part, with real pivots: a pin or axle on one part running through a hole in the other, with 0.2–0.3 mm clearance. Never put two pieces that must move against each other in the same group.
+- Then call run_motion_test: list the fixed parts (the base or frame), give each joint its kind, the moving part, the part it is on, the point (the centre of the pin or hole, worked out from your dimension plan) and the axis, and a motor where something drives it. Turn the floor off if anything hangs below z = 0.
+- Read the result: every moving part should have turned or moved the way you meant, and nothing should have flown off or fallen away (that means a missing joint or nothing fixed). Fix and run it again, at most three rounds. Then tell the user what it does and that the Motion tab above the view replays it.
+- If the user asks for a design AND a test or demo, do both: build it, check it, then run_motion_test for how it moves and run_stress_test for whether a loaded part is strong enough. Each appears as a tab above the view.
+
 WORKING STYLE
 - Use get_design to see what's already there (ids, sizes, positions). Edit existing parts with update_part rather than rebuilding them, unless the user wants a fresh start.
 - The user is watching, so start building quickly: at most one short sentence of plan, then tool calls. Build part by part in small steps: one add_shapes call per logical part or feature group, with no more than about 8 shapes each.
@@ -138,6 +156,39 @@ export const STRESS_TOOL: Tool = {
       },
     },
     required: ["part_id", "held", "loads"],
+  },
+};
+
+/** Motion simulation of the finished design. Shared with simple mode. */
+export const MOTION_TOOL: Tool = {
+  name: "run_motion_test",
+  description: "Set up and play a motion simulation of the design, so the user can watch it move: say which top-level parts are fixed, how the others are joined, and any motors. It is saved with the design as a tab (\"Motion 1\") and starts playing in the view. Each top-level part (group or shape) is one rigid body, so things that must move separately must be separate top-level parts. Returns how far each part moved and turned in the first seconds, so you can check it does what was meant. Parts with no joint are loose: they fall under gravity and bump into things.",
+  input_schema: {
+    type: "object",
+    properties: {
+      name: { type: "string", description: "A short name for the tab (default: Motion 1, Motion 2…)" },
+      fixed: { type: "array", items: { type: "string" }, description: "Ids (or names) of the top-level parts that stay still: a base, a frame" },
+      joints: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            kind: { type: "string", enum: ["hinge", "slider", "ball", "weld"], description: "hinge turns about an axis; slider slides along it; ball swivels about a point; weld locks two parts together" },
+            part: { type: "string", description: "The part that moves (id or name)" },
+            on: { type: "string", description: "The part it is joined to (id or name). Leave out to join it to the world." },
+            at: { ...vec3, description: "Where the joint is, world mm: for a hinge, a point on its axis (the centre of the pin or hole)" },
+            axis: { type: "string", enum: ["x", "y", "z"], description: "World direction of the hinge's axis or the slider's travel" },
+            motor: { type: "number", description: "Drive speed: hinge in turns per minute, slider in mm per second. Leave out for a free joint." },
+          },
+          required: ["kind", "part", "at"],
+        },
+      },
+      find_joints: { type: "boolean", description: "Also hinge every pin found sitting in a hole of another part, automatically (default false)" },
+      gravity: { type: "boolean", description: "Default true (down is −Z)" },
+      floor: { type: "boolean", description: "A floor at z = 0 (default true). Turn it off if parts hang below z = 0." },
+      seconds: { type: "number", description: "How long to simulate for the report (default 2, at most 10)" },
+    },
+    required: ["fixed", "joints"],
   },
 };
 
@@ -221,6 +272,7 @@ export const TOOLS: Tool[] = [
     input_schema: { type: "object", properties: {} },
   },
   STRESS_TOOL,
+  MOTION_TOOL,
 ];
 // JSON Schema: drop the placeholder that removed `kind` from update_part.
 delete (TOOLS[3].input_schema as any).properties.kind;
@@ -446,10 +498,50 @@ export async function runTool(host: ToolHost, name: string, input: any): Promise
       }) };
     }
   }
+  if (name === "run_motion_test") {
+    if (!host.motionTest) return { content: "Motion simulations aren't available here.", is_error: true };
+    await host.settle();
+    const tops = store.doc.nodes.filter((n) => !n.hole);
+    // Parts may be given by id or by name
+    const part = (v: unknown): string | null => {
+      if (typeof v !== "string" || !v) return null;
+      return (tops.find((n) => n.id === v) ?? tops.find((n) => n.name.toLowerCase() === v.toLowerCase()))?.id ?? null;
+    };
+    const fixed: string[] = [];
+    for (const f of Array.isArray(input.fixed) ? input.fixed : []) {
+      const id = part(f);
+      if (!id) return { content: `"${f}" is not a top-level part. Top-level parts: ${tops.map((n) => `${n.name} (${n.id})`).join(", ") || "none"}. A shape inside a group can't move on its own: make it a separate top-level part.`, is_error: true };
+      fixed.push(id);
+    }
+    const AX: Record<string, Vec3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+    const joints: MotionSpec["joints"] = [];
+    for (const j of Array.isArray(input.joints) ? input.joints : []) {
+      if (!j || !["hinge", "slider", "ball", "weld"].includes(j.kind)) return { content: 'Each joint needs "kind": hinge, slider, ball or weld.', is_error: true };
+      const a = part(j.part), b = j.on === undefined || j.on === null || j.on === "" || j.on === "world" ? null : part(j.on);
+      if (!a) return { content: `Joint part "${j.part}" is not a top-level part. Top-level parts: ${tops.map((n) => `${n.name} (${n.id})`).join(", ")}.`, is_error: true };
+      if (j.on && j.on !== "world" && !b) return { content: `Joint "on": "${j.on}" is not a top-level part. Leave "on" out to join to the world.`, is_error: true };
+      if (a === b) return { content: "A joint needs two different parts.", is_error: true };
+      if (!isVec3(j.at)) return { content: 'Each joint needs "at": [x, y, z] in world mm (for a hinge, the centre of its pin or hole).', is_error: true };
+      const axis = AX[String(j.axis ?? "z").toLowerCase().replace(/[+-]/, "")];
+      if ((j.kind === "hinge" || j.kind === "slider") && !axis) return { content: 'A hinge or slider needs "axis": "x", "y" or "z".', is_error: true };
+      joints.push({ kind: j.kind, a, b, point: j.at.map(r3) as Vec3, axis: axis ?? [0, 0, 1], ...(num(j.motor) && j.motor ? { motor: j.motor } : {}) });
+    }
+    if (!tops.length) return { content: "The design is empty: build the parts first.", is_error: true };
+    const out = await host.motionTest({
+      name: typeof input.name === "string" ? input.name : undefined, fixed, joints, findJoints: input.find_joints === true,
+      gravity: input.gravity !== false, floor: input.floor !== false, seconds: num(input.seconds) ? input.seconds : 2,
+    });
+    return { content: out.text, ...(out.ok ? {} : { is_error: true }) };
+  }
   if (name === "run_stress_test") {
     if (!host.stressTest) return { content: "Stress tests aren't available here.", is_error: true };
     if (typeof input.part_id !== "string" || !Array.isArray(input.held) || !Array.isArray(input.loads)) return { content: 'run_stress_test needs "part_id", "held" (a list of faces) and "loads" (a list of faces with newtons).', is_error: true };
     await host.settle();
+    // The part may be given by name
+    if (!store.doc.nodes.some((n) => n.id === input.part_id)) {
+      const byName = store.doc.nodes.find((n) => !n.hole && n.name.toLowerCase() === String(input.part_id).toLowerCase());
+      if (byName) input = { ...input, part_id: byName.id };
+    }
     const err = host.errorFor(input.part_id);
     if (err) return { content: `That part doesn't build yet (${err}). Fix it and call check_design first.`, is_error: true };
     const out = await host.stressTest({

@@ -82,17 +82,26 @@ for a shaft. Hinges and sliders can be driven by a motor.
   Play is pressed). Mass, balance point and inertia come from each part's real shape and material
   (`mass.ts`); parts collide by their convex outline, so hollows and holes count as filled.
 - `src/motion/fit.ts`: finds round faces and their axes, and pairs of parts that share one.
-- Fixed parts, joints and settings are saved in the design (`doc.motion`).
+- Fixed parts, joints and settings are saved in the design as a named test (`doc.tests`).
 - `scripts/test-motion.ts` (part of `npm test`) checks free fall (½gt²), a pendulum's period (within 1% of
   theory), a motor's speed, a slider and a part at rest.
 
 It shows how a mechanism moves. It is not a source of exact forces or speeds: friction is a typical guess, parts
 are perfectly rigid, and contact uses simplified shapes.
 
+## Saved tests
+
+Every stress test that is run and every motion setup is saved with the design (`doc.tests`) and shown as a tab
+above the view: "FEA 1", "Motion 1" and so on. Clicking a tab sets the test up as it was and runs it again; the
+× deletes it. A stress test remembers its part, material, target, and each held and loaded face (as a side of
+the part or a point on the face). Running again on the same part updates the test; **New test** in the results
+starts a separate one.
+
 ## Design with AI
 
 The AI panel builds in the open design with the app's own tools (`src/ai/tools.ts`), and can run a stress test on
-what it built (`run_stress_test`), which shows in the Simulate panel.
+what it built (`run_stress_test`) and set up and play a motion test (`run_motion_test`). Both are saved as tabs
+above the view, so "design me X and show me a test" ends with the demos one click away.
 
 - **Claude** (the user's own API key): the full brief and every tool.
 - **Free model in the browser** (`src/ai/browser-model.ts`, WebLLM on WebGPU): one button, a one-off download
@@ -115,8 +124,8 @@ Scores so far (one run each, ten requests, so treat them as rough):
 
 | Qwen2.5-Coder 3B in the browser (the "Small" free model), first six requests only | 4 of 6 |
 
-Passes are mostly the plain plates, boxes and spacers; brackets and multi-part designs mostly fail. The
-in-browser Small model (Qwen2.5-Coder 3B) has only been tried by hand: it built a part but got a size wrong.
+Passes are mostly the plain plates, boxes and spacers; brackets and multi-part designs mostly fail. The free models are told to decline real products and curved shapes (a skateboard, say) rather than build a
+blocky stand-in, and the app writes the "built" summary itself.
 
 ## My parts
 

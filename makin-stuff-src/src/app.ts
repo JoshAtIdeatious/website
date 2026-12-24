@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { Store } from "./store.ts";
 import type { Doc, EdgeWhich, MaterialId, SceneNode, ShapeKind, Vec3 } from "./model.ts";
 import {
-  KINDS, MATERIALS, PALETTE, colorForMaterial, DEFAULT_GREY, cloneNode, findNode, findParent, geometryKey, makeNode, newId, topLevelOf, uniqueName, containsKind, sanitizeDoc,
+  KINDS, MATERIALS, PALETTE, colorForMaterial, DEFAULT_GREY, cloneNode, findNode, findParent, geometryKey, makeNode, newId, nextTestName, topLevelOf, uniqueName, containsKind, sanitizeDoc,
 } from "./model.ts";
 import { Kernel } from "./kernel/client.ts";
 import { Viewport } from "./viewport/viewport.ts";
@@ -201,6 +201,19 @@ export class App {
       stressTest: async (spec) => {
         if (!this.sim?.isOpen) this.openSim("test");
         return this.sim!.runScripted(spec);
+      },
+      // The AI sets up a motion test: it is saved with the design as a tab, checked out of sight, then played
+      motionTest: async (spec) => {
+        const id = newId();
+        this.motion?.close();
+        this.store.commit((d) => {
+          d.tests = [...(d.tests ?? []), { id, name: spec.name?.trim().slice(0, 40) || nextTestName(d, "motion"), kind: "motion", motion: { anchored: spec.fixed, joints: spec.joints.map((j) => ({ ...j, id: newId() })), gravity: spec.gravity, ground: spec.floor } }];
+        });
+        this.openMotion(id);
+        if (spec.findJoints) this.motion!.findJoints(true);
+        const out = await this.motion!.dryRun(spec.seconds);
+        if (out.ok) await this.motion!.restart();
+        return out;
       },
     });
     host.append(toolbar, topRight, hint, loading, this.demoPanel, h("div", { class: "drop-zone" }, h("div", {}, icon("import"), h("span", {}, "Drop STEP, STL, 3MF, OBJ or a project file"))));
@@ -735,6 +748,7 @@ export class App {
     this.renderInspector();
     if (this.sim?.isOpen) this.sim.docChanged();
     if (this.motion?.isOpen) this.motion.docChanged();
+    this.renderTests();
   }
 
   private scheduleBuild() {
@@ -1410,15 +1424,57 @@ export class App {
   private sim: SimPanel | null = null;
   private motion: MotionPanel | null = null;
 
-  /** Motion simulation: fixed parts, joints, gravity, play. */
-  openMotion() {
-    if (this.motion?.isOpen) return;
+  /** Motion simulation: fixed parts, joints, gravity, play. Opens on a saved motion test if one is named. */
+  openMotion(testId: string | null = null) {
+    if (this.motion?.isOpen) { if (testId) this.motion.showTest(testId); return; }
     if (this.sim?.isOpen) this.sim.close();
     this.pattern?.close();
     this.motion = new MotionPanel({
       vp: this.vp, host: this.vp.renderer.domElement.parentElement!, store: this.store,
       openSim: (mode) => this.openSim(mode),
-    });
+      setActiveTest: (id) => this.setActiveTest(id),
+    }, testId);
+  }
+
+  // ---------------------------------------------------------------- saved tests (tabs above the view)
+
+  private activeTest: string | null = null;
+  private testsBar: HTMLElement | null = null;
+
+  private setActiveTest(id: string | null) {
+    this.activeTest = id;
+    this.renderTests();
+  }
+
+  /** Open a saved test: set it up as it was and run it. */
+  async openTest(id: string) {
+    const t = this.store.doc.tests?.find((x) => x.id === id);
+    if (!t) return;
+    if (t.kind === "motion") {
+      this.openMotion(id);
+      await this.motion?.restart();
+    } else {
+      if (!this.store.doc.nodes.some((n) => n.id === t.fea?.partId)) { toast("The part this test was run on has been deleted.", "error"); return; }
+      this.openSim("test");
+      await this.sim?.openSaved(t);
+    }
+  }
+
+  private deleteTest(id: string) {
+    if (this.activeTest === id) { this.motion?.close(); this.sim?.close(); }
+    this.store.commit((d) => { d.tests = (d.tests ?? []).filter((t) => t.id !== id); if (!d.tests.length) delete d.tests; });
+  }
+
+  /** The row of saved tests at the top of the view: click one to open and run it. */
+  private renderTests() {
+    const host = this.vp.renderer.domElement.parentElement!;
+    if (!this.testsBar) { this.testsBar = h("div", { class: "tests-bar", role: "tablist", "aria-label": "Saved simulations" }); host.appendChild(this.testsBar); }
+    const tests = this.store.doc.tests ?? [];
+    this.testsBar.hidden = !tests.length;
+    this.testsBar.replaceChildren(...tests.map((t) => h("div", { class: "test-tab" + (t.id === this.activeTest ? " active" : "") + ` ${t.kind}`, role: "tab", "aria-selected": String(t.id === this.activeTest) },
+      h("button", { class: "test-open", title: t.kind === "fea" ? "Open this stress test and run it again" : "Open this motion test and play it", onclick: () => this.openTest(t.id) },
+        icon(t.kind === "fea" ? "simulate" : "play"), h("span", {}, t.name)),
+      h("button", { class: "test-x", title: "Delete this test", "aria-label": `Delete ${t.name}`, onclick: () => this.deleteTest(t.id) }, "×"))));
   }
 
   /** Open the simulation panel (stress test or generative design) for the selected part. */
@@ -1428,6 +1484,18 @@ export class App {
     this.pattern?.close();
     this.sim = new SimPanel({
       openMotion: () => this.openMotion(),
+      setActiveTest: (id) => this.setActiveTest(id),
+      saveFea: (setup, testId) => {
+        let id = testId;
+        this.store.commit((d) => {
+          const tests = [...(d.tests ?? [])];
+          const at = tests.findIndex((t) => t.id === id);
+          if (at >= 0) tests[at] = { ...tests[at], fea: setup };
+          else { id = newId(); tests.push({ id, name: nextTestName(d, "fea"), kind: "fea", fea: setup }); }
+          d.tests = tests;
+        });
+        return id!;
+      },
       vp: this.vp,
       host: this.vp.renderer.domElement.parentElement!,
       selectedPart: () => {

@@ -449,6 +449,7 @@ export class AiPanel {
     showLive();
     let lastPaint = 0;
     let changed = false, autoChecks = 0, checkedOk = false, toolsRun = 0, nudges = 0;
+    const wantsTest = /\b(test|demo|simulat|motion|mov(e|es|ing)|swing|rotat|spin|turn|strong|strength|stress|fea|load)\w*/i.test(text);
     let raw = ""; // what a smaller model has written this turn, tool calls and all
     try {
       // After a page reload the in-browser model has to start up again (from the browser's own copy)
@@ -497,12 +498,12 @@ export class AiPanel {
             label = call.name === "check_design" ? "Waiting for the CAD kernel to finish" : stepLabel(call.name, call.input); detail = ""; paint();
             const step = this.bubble("step", stepLabel(call.name, call.input));
             // Smaller models get every call checked first, with a plain message saying what to fix
-            if (call.name !== "check_design" && call.name !== "get_design" && call.name !== "run_stress_test") changed = true; else if (call.name === "check_design") changed = false;
+            if (call.name !== "check_design" && call.name !== "get_design" && call.name !== "run_stress_test" && call.name !== "run_motion_test") changed = true; else if (call.name === "check_design") changed = false;
             const r = await (simple
               ? runSimpleTool(this.host, (n, i) => runTool(this.host, n, i), call.name, call.input)
               : runTool(this.host, call.name, call.input)).catch((e) => ({ content: String(e?.message ?? e), is_error: true, added: undefined }));
             if (r.is_error) step.classList.add("is-error");
-            if (call.name === "check_design") { try { checkedOk = JSON.parse(r.content).ok === true; } catch { checkedOk = false; } } else if (call.name !== "get_design" && call.name !== "run_stress_test") checkedOk = false;
+            if (call.name === "check_design") { try { checkedOk = JSON.parse(r.content).ok === true; } catch { checkedOk = false; } } else if (call.name !== "get_design" && call.name !== "run_stress_test" && call.name !== "run_motion_test") checkedOk = false;
             if ((r as any).added?.length && performance.now() - this.lastFocus > 1200) { this.lastFocus = performance.now(); this.host.focus(); }
             steps++;
             label = "Thinking about the next step"; detail = "";
@@ -515,7 +516,8 @@ export class AiPanel {
         if (stop === "tool_use" && results.length) {
           this.messages.push({ role: "user", content: results });
           // A smaller model tends to keep checking a part that has already passed: once it's clean, that's the end
-          if (simple && checkedOk) { this.bubble("status", this.builtSummary()); break; }
+          // …unless a test or demo was asked for, which comes after the check
+          if (simple && checkedOk && !wantsTest) { this.bubble("status", this.builtSummary()); break; }
           if (simple && turn >= 11) { this.bubble("status", "Stopped after a dozen steps. Ask again in simpler words, or fix it by hand."); break; }
           continue;
         }
@@ -574,7 +576,7 @@ export class AiPanel {
 }
 
 /** Where a tool call written as text begins: a code fence, a tool's name before a brace, or a bare JSON object. */
-const TOOL_TEXT = /```|<tool_call>|\b(?:build_part|add_group|add_shapes|update_part|copy_part|delete_parts|get_design|check_design|run_stress_test)\s*[:(]?\s*\{|^\s*\{/m;
+const TOOL_TEXT = /```|<tool_call>|\b(?:build_part|add_group|add_shapes|update_part|copy_part|delete_parts|get_design|check_design|run_stress_test|run_motion_test)\s*[:(]?\s*\{|^\s*\{/m;
 
 const TOOL_WORDS: Record<string, string> = {
   get_design: "Reading your design",
@@ -587,6 +589,7 @@ const TOOL_WORDS: Record<string, string> = {
   set_design_name: "Naming the design",
   check_design: "Checking the build",
   run_stress_test: "Running a stress test",
+  run_motion_test: "Setting up the motion",
 };
 
 function stepLabel(name: string, input: any): string {
@@ -594,6 +597,7 @@ function stepLabel(name: string, input: any): string {
   switch (name) {
     case "get_design": return "Looking at the design";
     case "run_stress_test": return "Ran a stress test";
+    case "run_motion_test": return "Set up and played the motion";
     case "check_design": return "Checking the build";
     case "set_design_name": return `Named it “${n(input?.name)}”`;
     case "build_part": return `Built ${n(input?.name) || "a part"}`;
