@@ -9,12 +9,12 @@
   <meta name="theme-color" content="#fafcf9">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=Cormorant+Garamond:wght@600;700&family=Caveat:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=Libre+Caslon+Text&family=Caveat:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="builder.css?v=20261222013000">
+  <link rel="stylesheet" href="builder.css?v=20261224234031">
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
-  <script src="config.js?v=20261222013000"></script>
+  <script src="config.js?v=20261224234031"></script>
 </head>
 <body>
   <main class="stage" id="stage" aria-label="Your map">
@@ -89,6 +89,7 @@
         </div>
         <h3>Also show</h3>
         <div class="checks">
+          <label><input type="checkbox" data-check="show.fourwd"> 4WD access</label>
           <label><input type="checkbox" data-check="trails.names"> Trail names</label>
           <label><input type="checkbox" data-check="show.places"> Place names</label>
           <label><input type="checkbox" data-check="show.peaks"> Peaks</label>
@@ -114,12 +115,15 @@
       </section>
 
       <section role="tabpanel" id="s-words" aria-labelledby="t-words" hidden>
-        <h2>What should it say?</h2>
+        <h2>Want any words on it?</h2>
+        <p class="note">Small, in the top corner. Empty the boxes and it’s just the map.</p>
         <label class="field">Title <input id="title" type="text" maxlength="40"></label>
         <label class="field">Line underneath <input id="subtitle" type="text" maxlength="80"></label>
-        <h3>Lettering</h3>
-        <div class="seg fonts" data-group="font">
-          <button type="button" data-v="bold" style="font-family:'Barlow Condensed'">TRAIL</button><button type="button" data-v="classic" style="font-family:'Cormorant Garamond'">Trail</button><button type="button" data-v="hand" style="font-family:Caveat">Trail</button>
+        <div id="lettering" hidden>
+          <h3>Lettering</h3>
+          <div class="seg fonts" data-group="font">
+            <button type="button" data-v="classic" style="font-family:'Libre Caslon Text'">Trail</button><button type="button" data-v="bold" style="font-family:'Barlow Condensed'">TRAIL</button><button type="button" data-v="hand" style="font-family:Caveat">Trail</button>
+          </div>
         </div>
         <div class="checks"><label><input type="checkbox" data-check="key"> Colour key and scale</label></div>
       </section>
@@ -127,7 +131,7 @@
       <section role="tabpanel" id="s-order" aria-labelledby="t-order" hidden>
         <h2>Pick a size</h2>
         <div class="sizes" id="sizes" role="radiogroup" aria-label="Size"></div>
-        <p class="note">It prints just as you see it here, so check the spelling and that nothing you love is hiding behind the title.</p>
+        <p class="note">It prints just as you see it here, so give it one last look. It’s made for walls, not for finding your way.</p>
         <button type="button" class="btn primary wide" id="order">Order this print</button>
         <p class="msg" id="order-msg" role="alert" hidden></p>
         <button type="button" class="btn wide" id="share">Copy a link to this design</button>
@@ -150,19 +154,19 @@
   <script type="importmap">
   {
     "imports": {
-      "../js/data.js": "../js/data.js?v=20261222013000",
-      "../js/design.js": "../js/design.js?v=20261222013000",
-      "../js/export.js": "../js/export.js?v=20261222013000",
-      "../js/linz.js": "../js/linz.js?v=20261222013000",
-      "../js/looks.js": "../js/looks.js?v=20261222013000",
-      "../js/main.js": "../js/main.js?v=20261222013000",
-      "../js/net.js": "../js/net.js?v=20261222013000",
-      "../js/sources.js": "../js/sources.js?v=20261222013000",
-      "../js/style.js": "../js/style.js?v=20261222013000",
-      "../js/surveys.js": "../js/surveys.js?v=20261222013000"
+      "../js/data.js": "../js/data.js?v=20261224234031",
+      "../js/design.js": "../js/design.js?v=20261224234031",
+      "../js/export.js": "../js/export.js?v=20261224234031",
+      "../js/linz.js": "../js/linz.js?v=20261224234031",
+      "../js/looks.js": "../js/looks.js?v=20261224234031",
+      "../js/main.js": "../js/main.js?v=20261224234031",
+      "../js/net.js": "../js/net.js?v=20261224234031",
+      "../js/sources.js": "../js/sources.js?v=20261224234031",
+      "../js/style.js": "../js/style.js?v=20261224234031",
+      "../js/surveys.js": "../js/surveys.js?v=20261224234031"
     }
   }
   </script>
-  <script type="module" src="builder.js?v=20261222013000"></script>
+  <script type="module" src="builder.js?v=20261224234031"></script>
 </body>
 </html>

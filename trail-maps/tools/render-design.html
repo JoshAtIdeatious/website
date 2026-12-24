@@ -6,7 +6,7 @@
   <title>Print a customer design</title>
   <!-- Turns a paid order's design into its print file. For our own use: don't put this page on the public shop.
        tools/render-design.cjs drives it without a screen; opened by hand, it takes a design's link or JSON. -->
-  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=Cormorant+Garamond:wght@600;700&family=Caveat:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=Libre+Caslon+Text&family=Caveat:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
@@ -33,7 +33,7 @@
   <button id="go" type="button">Make the print file</button>
   <p id="msg" role="status"></p>
   <script type="module">
-    import { SIZES, BLEED, cleanDesign, unpackDesign, designGeometry, designToState, designTopo, drawDesign, loadDesignFonts } from '../js/design.js';
+    import { SIZES, BLEED, cleanDesign, unpackDesign, designGeometry, designToState, designTopo, drawDesign, loadDesignFonts, loadFourwd } from '../js/design.js';
     import { renderPrint, pdfWriter, encode, download, paperGrain } from '../js/export.js';
     import { getKey, loadTopoStyle } from '../js/linz.js';
     import { register } from '../js/data.js';
@@ -45,7 +45,9 @@
 
     // Resolves to { blob, ext, incomplete }. incomplete means some map tiles never arrived: don't print it.
     async function renderDesign(input, { size = 'A1', dpi = 300, bleed = BLEED, format = 'pdf', onProgress } = {}) {
-      const design = cleanDesign(input), state = designToState(design, { dpi, format });
+      const design = cleanDesign(input);
+      if (design.show.fourwd) await loadFourwd();
+      const state = designToState(design, { dpi, format });
       const geo = designGeometry(design, { size, dpi, bleed });
       const topo = state.terrain.contours ? designTopo(await loadTopoStyle()) : null;
       await loadDesignFonts(design);

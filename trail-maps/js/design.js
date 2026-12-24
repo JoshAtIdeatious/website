@@ -18,7 +18,7 @@ export const LIMITS = { bytes: 200_000, title: 40, subtitle: 80, name: 40, route
 export const LOOKS = {
   photo: 'Aerial photo', illustrated: 'Illustrated', poster: 'Poster', watercolour: 'Watercolour',
 };
-export const TITLE_FONTS = { bold: 'Barlow Condensed', classic: 'Cormorant Garamond', hand: 'Caveat' };
+export const TITLE_FONTS = { bold: 'Barlow Condensed', classic: 'Libre Caslon Text', hand: 'Caveat' };
 // [walking, bike-friendly, casing]: the pair has to stay apart for colour-blind eyes too.
 export const TRAIL_COLOURS = {
   ember: { label: 'Ember', walk: '#ff5a36', bike: '#ffd21f', casing: '#3a1a10' },
@@ -27,14 +27,15 @@ export const TRAIL_COLOURS = {
   ink: { label: 'Ink', walk: '#22362c', bike: '#2f86b5', casing: '#ffffff' },
 };
 export const WEIGHTS = { fine: 0.7, regular: 1, bold: 1.45 };
-export const ROUTE_COLOURS = ['#d6336c', '#7b3fe4', '#1477d4', '#e8590c', '#12805c', '#111111'];
+// No pink here: magenta means 4WD.
+export const ROUTE_COLOURS = ['#1477d4', '#7b3fe4', '#e8590c', '#12805c', '#111111'];
 export const PIN_ICONS = ['heart', 'star', 'flag', 'dot'];
 
 export const DEFAULT_DESIGN = {
   v: 1, at: [168.6626, -45.0112], km: 16, shape: 'portrait', look: 'photo', photo: 'otago-2017-2019-0.3m',
   trails: { show: 'all', colour: 'ember', weight: 'regular', names: true },
-  show: { places: true, peaks: true, huts: false, roads: false, contours: false },
-  title: 'Queenstown', subtitle: '', font: 'bold', key: true, routes: [], pins: [],
+  show: { places: true, peaks: true, huts: false, roads: false, contours: false, fourwd: true },
+  title: 'Adventure Trails', subtitle: '', font: 'classic', key: false, routes: [], pins: [],
 };
 
 // ---- Validation ---------------------------------------------------------------------------
@@ -176,6 +177,29 @@ const WIDE = 150;                                  // km: from here on, use coun
 export const MOSAIC = 45;
 export const AERIAL_MIN_ZOOM = 13;
 
+// Roads the public can really drive, from a checked list. OpenStreetMap's tracks can't tell us: many
+// cross private farms or are closed to vehicles. Load it before designToState; without it they're left off.
+export const FOURWD_COLOUR = '#e23fbf';
+let fourwd = null;
+export async function loadFourwd() {
+  if (fourwd) return;
+  const r = await fetch(new URL('../data/4wd.geojson', import.meta.url));
+  if (!r.ok) throw new Error('The 4WD roads didn’t load');
+  fourwd = (await r.json()).features.map(f => (f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates));
+}
+
+// One label spot for each 4WD road that crosses the sheet: the middle of the part you can see.
+// The roads twist too much for a name to follow them.
+export function fourwdLabels(design) {
+  if (!fourwd || !design.show.fourwd || design.km > WIDE) return [];
+  const { w, h } = sheetLayout(design), [lng, lat] = design.at, reach = design.km / SHEET / 2 * 0.9;
+  const dx = reach * w / (111.32 * Math.cos(lat * RAD)), dy = reach * h / 111.2;
+  return fourwd.map(lines => {
+    const seen = lines.flat().filter(([x, y]) => Math.abs(x - lng) < dx && Math.abs(y - lat) < dy);
+    return seen[seen.length >> 1];
+  }).filter(Boolean);
+}
+
 export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
   const { km, look, trails: T, show } = design;
   const wide = km > WIDE, photo = look === 'photo', mosaic = km > MOSAIC && look !== 'illustrated';
@@ -201,6 +225,14 @@ export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
       ...[r.lines[0][0], r.lines.at(-1).at(-1)].map(c => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } })),
     ] },
   }));
+  const fourwdAt = fourwdLabels(design);
+  if (fourwdAt.length) add('file', '4WD access', {
+    color: FOURWD_COLOUR, width: weight * 1.15, casing: true, casingColor: col.casing, casingWidth: Math.max(0.25, weight * 0.32), bike: 'none',
+    size: weight / 2, labels: true, labelSize: 9.5, labelColor: '#8f1b77', labelFont: 'Open Sans Bold',
+  }, { mode: undefined, data: { type: 'FeatureCollection', features: [
+    ...fourwd.map(lines => ({ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: lines } })),
+    ...fourwdAt.map(c => ({ type: 'Feature', properties: { name: '4WD access' }, geometry: { type: 'Point', coordinates: c } })),
+  ] } });
   if (T.show !== 'none') add('osm-all', 'Trails', {
     color: col.walk, bikeColor: col.bike, bike: T.show === 'all' ? 'color' : 'none', show: T.show,
     hideRoads: T.show !== 'bike', hideTracks: true, width: weight,
@@ -240,30 +272,25 @@ export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
 // LINZ's contour styling without the height labels, which turn into pale blobs over a photo.
 export const designTopo = topo => topo && { ...topo, layers: topo.layers.filter(l => l.id !== 'Contours-Label') };
 
-// Every source on the sheet, its licence, and that it was changed: CC BY and the ODbL ask for
-// all three, so the builder never lets this be turned off.
+// Every source on the sheet, its licence, and that it was changed. CC BY and the ODbL ask for all
+// three, and OpenStreetMap wants its web address on printed maps, so the builder never lets this go.
 export function designCredits(design) {
-  const st = designToState(design), linzData = 'Toitū Te Whenua LINZ, CC BY 4.0';
-  const parts = [];
-  if (st.imagery.base.startsWith('eox')) {
-    parts.push('Imagery: Sentinel-2 cloudless 2016 by EOX (contains modified Copernicus Sentinel data 2016), CC BY 4.0', `Map data: ${linzData}`);
-  } else if (design.look === 'illustrated') parts.push(`Map data: ${linzData}`);
-  else {
-    // "otago-2017-2019-0.3m" → "Otago 2017–2019". Councils co-fund the surveys, hence "partners".
-    const survey = design.photo.replace(/^mix$/, '').replace(/-[\d.]+m$/, '').replace(/(\d{4})-(\d{4})$/, '$1–$2').replace(/-/g, ' ').replace(/\b[a-z]/g, c => c.toUpperCase());
-    parts.push(`Imagery${survey ? ` (${survey})` : ''} and map data: Toitū Te Whenua LINZ and partners, CC BY 4.0`);
-  }
-  if (st.layers.some(l => l.source === 'osm')) parts.push('Trails and places: © OpenStreetMap contributors, ODbL');
-  if (st.layers.some(l => l.source === 'doc')) parts.push('Huts: Department of Conservation, CC BY 4.0');
-  return `${parts.join(' · ')} · Adapted from these sources, who don’t endorse it. Wall art, not for navigation.`;
+  const st = designToState(design), uses = src => st.layers.some(l => l.source === src), eox = st.imagery.base.startsWith('eox');
+  const linz = design.look === 'illustrated' || eox ? 'LINZ' : 'LINZ and partners';     // councils co-fund the aerial surveys
+  return [
+    eox && 'Sentinel-2 cloudless 2016 by EOX, s2maps.eu (modified Copernicus Sentinel data 2016), CC BY 4.0',
+    `© ${linz}${uses('doc') ? ', DOC' : ''}, CC BY 4.0`,
+    uses('osm') && '© OpenStreetMap contributors, ODbL, openstreetmap.org/copyright',
+    'Modified',
+  ].filter(Boolean).join(' · ');
 }
 
 export const coordText = ([lng, lat]) => `${Math.abs(lat).toFixed(3)}° ${lat < 0 ? 'S' : 'N'}   ${Math.abs(lng).toFixed(3)}° ${lng < 0 ? 'W' : 'E'}`;
 
-// ---- The words and frame around the map -----------------------------------------------------------
+// ---- What goes on top of the map -----------------------------------------------------------
 
 export async function loadDesignFonts(design) {
-  const want = [`700 40px "${TITLE_FONTS[design.font]}"`, '500 20px "Barlow"', '600 20px "Barlow"',
+  const want = [`${design.font === 'classic' ? 400 : 700} 40px "${TITLE_FONTS[design.font]}"`, '500 20px "Barlow"', '600 20px "Barlow"',
     ...(design.look === 'watercolour' ? ['500 20px "Caveat"', '600 20px "Caveat"'] : [])];
   // Pass the text: Google serves macrons (ā ō ū) in a separate file, fetched only when asked for.
   const sample = `${design.title}${design.subtitle}${design.pins.map(p => p.label).join('')}${design.routes.map(r => r.name).join('')}Aūā°©·`;
@@ -298,14 +325,15 @@ function wrap(ctx, str, maxW) {
   return cur ? [...out, cur] : out;
 }
 
-// Draws the title, key, pins and credits. Same signature as the studio's drawFurniture,
-// so renderPrint can use either. Call loadDesignFonts first. geo comes from designGeometry.
+// Draws the pins, a small title top left and small credits bottom right. This is the whole layout,
+// so a new one only has to replace this function. Same signature as the studio's drawFurniture, so
+// renderPrint can use either. Call loadDesignFonts first. geo comes from designGeometry.
 export function drawDesign(ctx, state, geo, grain) {
   const d = state.design, { bleed, w, h } = geo.paper;
   const mm = v => v / 25.4 * geo.dpi, u = mm(Math.min(w, h) / 100);      // 1% of the short side
   const X = mm(bleed), Y = mm(bleed), tw = mm(w), th = mm(h), k = geo.pr;
   const wc = d.look === 'watercolour', ink = wc ? INK : '#22362c';
-  const body = wc ? 'Caveat' : 'Barlow', titleFont = TITLE_FONTS[d.font];
+  const body = wc ? 'Caveat' : 'Barlow';
   ctx.save();
   ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
 
@@ -323,44 +351,41 @@ export function drawDesign(ctx, state, geo, grain) {
     }
   }
 
-  const light = d.look !== 'photo';                 // pale maps take ink text, photos take white
-  const fg = light ? ink : '#ffffff';
-  const rgb = light ? (wc ? '244,236,220' : '251,248,241') : '16,28,22', top = Y + th - u * 34;
-  const g = ctx.createLinearGradient(0, top, 0, geo.devH);
-  g.addColorStop(0, `rgba(${rgb},0)`); g.addColorStop(0.55, `rgba(${rgb},${light ? 0.82 : 0.5})`); g.addColorStop(1, `rgba(${rgb},${light ? 0.96 : 0.82})`);
-  ctx.fillStyle = g; ctx.fillRect(0, top, geo.devW, geo.devH - top);
   if (wc && grain) grain(ctx, geo.devW, geo.devH, u);
 
-  const cx = X + tw / 2, maxW = tw - u * 14;
-  ctx.textAlign = 'center'; ctx.fillStyle = fg;
-  // Laid out upwards from the bottom edge, so leaving something out closes the gap.
-  let y = Y + th - u * 3.1;
+  // Straight onto the map with a soft halo, no boxes: white on photos, ink on pale maps.
+  const light = d.look !== 'photo', fg = light ? ink : '#ffffff', edge = u * 3;
+  const halo = size => { ctx.shadowColor = light ? 'rgba(251,248,241,0.95)' : 'rgba(10,18,14,0.85)'; ctx.shadowBlur = size * 0.5; };
+  ctx.fillStyle = fg; ctx.globalAlpha = light ? 0.8 : 0.85;
+
   const cs = u * 0.62;
-  ctx.font = `500 ${cs}px "Barlow", sans-serif`; ctx.globalAlpha = 0.78;
-  for (const line of wrap(ctx, designCredits(d), tw - u * 12).reverse()) { ctx.fillText(line, cx, y); y -= cs * 1.35; }
-  ctx.globalAlpha = 1;
+  let y = Y + th - edge;
+  ctx.font = `500 ${cs}px "Barlow", sans-serif`; ctx.textAlign = 'right'; halo(cs);
+  for (const line of wrap(ctx, designCredits(d), u * 46).reverse()) { ctx.fillText(line, X + tw - edge, y); y -= cs * 1.35; }
 
-  if (d.key) { y -= u * 0.9; drawKey(ctx, state, geo, { cx, y, u, fg, body, maxW }); y -= u * 2.3; } else y -= u * 1.4;
-
-  const sub = d.subtitle.trim(), title = d.title.trim();
-  if (sub) {
-    const s = fitFont(ctx, sub, 500, body, u * (wc ? 2.8 : 2), maxW, 0.06);
-    ctx.fillText(sub, cx, y - u * 0.3); y -= s + u * 1.3;
-  }
+  const left = X + edge, maxW = tw - edge * 2, sub = d.subtitle.trim(), title = d.title.trim();
+  ctx.textAlign = 'left'; ctx.globalAlpha = light ? 0.9 : 0.95;
+  y = Y + edge;
   if (title) {
     const caps = d.font === 'bold', str = caps ? title.toLocaleUpperCase('en-NZ') : title;
-    fitFont(ctx, str, 700, titleFont, u * (d.font === 'hand' ? 8.2 : 6.8), maxW, caps ? 0.09 : 0.01);
-    ctx.fillText(str, cx, y);
+    const s = fitFont(ctx, str, d.font === 'classic' ? 400 : 700, TITLE_FONTS[d.font], u * (d.font === 'hand' ? 3 : 2.2), maxW, caps ? 0.09 : 0.01);
+    halo(s); y += s * 0.75; ctx.fillText(str, left, y); y += u * 1.1;
+  }
+  if (sub) {
+    const s = fitFont(ctx, sub, 500, body, u * (wc ? 1.7 : 1.2), maxW, 0.03);
+    halo(s); y += s * 0.75; ctx.fillText(sub, left, y); y += u * 1.1;
   }
   spaced(ctx, 0);
+  if (d.key) { halo(u); drawKey(ctx, state, geo, { left, y: y + u, u, fg, body, maxW }); }
   ctx.restore();
 }
 
-// One centred row: what each line colour means, then a scale bar.
-function drawKey(ctx, state, geo, { cx, y, u, fg, body, maxW }) {
+// One row: what each line colour means, then a scale bar.
+function drawKey(ctx, state, geo, { left, y, u, fg, body, maxW }) {
   const d = state.design, col = TRAIL_COLOURS[d.trails.colour], items = [];
   if (d.trails.show === 'all') items.push({ label: 'Walking', c: col.walk, e: col.casing }, { label: 'Bike-friendly', c: col.bike, e: col.casing });
   else if (d.trails.show !== 'none') items.push({ label: d.trails.show === 'bike' ? 'Bike trails' : 'Walking trails', c: col.walk, e: col.casing });
+  if (fourwdLabels(d).length) items.push({ label: '4WD access', c: FOURWD_COLOUR, e: col.casing });
   for (const r of d.routes) items.push({ label: r.name || 'Our route', c: r.colour, e: '#ffffff', route: true });
   // Scale bar: a round distance close to 12% of the short side.
   const kmPerPx = d.km / (u * 100), target = kmPerPx * u * 12, pow = 10 ** Math.floor(Math.log10(target));
@@ -372,7 +397,8 @@ function drawKey(ctx, state, geo, { cx, y, u, fg, body, maxW }) {
   const width = () => { ctx.font = `600 ${s}px "${body}", sans-serif`; return items.reduce((n, i) => n + (i.bar || sw * s) + gap * s + ctx.measureText(i.label).width, 0) + sep * s * (items.length - 1); };
   spaced(ctx, 0);
   for (let i = 0; i < 20 && width() > maxW; i++) s *= 0.94;
-  let x = cx - width() / 2;
+  width();                                          // leaves the font at the size that fits
+  let x = left;
   const my = y - s * 0.33;
   ctx.save(); ctx.textAlign = 'left';
   for (const it of items) {

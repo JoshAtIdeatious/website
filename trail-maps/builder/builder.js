@@ -3,7 +3,7 @@
 // nominal size and shrunk to fit, so line widths, labels and names land in the same spots.
 import {
   SIZES, LIMITS, LOOKS, TRAIL_COLOURS, ROUTE_COLOURS, PIN_ICONS, DEFAULT_DESIGN, SHEET,
-  cleanDesign, designGeometry, designToState, designTopo, AERIAL_MIN_ZOOM, MOSAIC, drawDesign, loadDesignFonts, sheetLayout,
+  cleanDesign, designGeometry, designToState, designTopo, AERIAL_MIN_ZOOM, MOSAIC, loadFourwd, fourwdLabels, drawDesign, loadDesignFonts, sheetLayout,
   zoomForKm, kmForZoom, coordText, linesFromGeoJSON, boundsOfLines, packDesign, unpackDesign,
 } from '../js/design.js';
 import { buildStyle, attachIcons } from '../js/style.js';
@@ -33,8 +33,8 @@ const REGIONS = [
 // ---- State -----------------------------------------------------------------------------------
 
 let design = clone(DEFAULT_DESIGN);
-// Until someone types their own words, the title follows the place and the line under it follows the map.
-let auto = { title: true, subtitle: true };
+// The place's name is only offered as a hint in an empty title box: maps start with the shop's small title.
+let place = 'Queenstown';
 let size = 'A1';
 const params = new URLSearchParams(location.search);
 const from = (params.get('from') || sessionStorage.getItem('tm.from') || '').slice(0, 80);
@@ -43,21 +43,21 @@ if (from) sessionStorage.setItem('tm.from', from);
 async function startingDesign() {
   const linked = new URLSearchParams(location.hash.slice(1)).get('d');
   if (linked) {
-    try { design = await unpackDesign(linked); auto = { title: false, subtitle: false }; history.replaceState(null, '', location.pathname + location.search); return; }
+    try { design = await unpackDesign(linked); history.replaceState(null, '', location.pathname + location.search); return; }
     catch { toast('That link didn’t hold a design we could open, so here’s a fresh one.'); }
   }
   const want = (params.get('region') || '').toLowerCase();
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(STORE)); } catch { /* start fresh */ }
   if (saved && (!want || saved.region === want)) {
-    try { design = cleanDesign(saved.design); auto = { title: !!saved.auto?.title, subtitle: !!saved.auto?.subtitle }; return; } catch { /* start fresh */ }
+    try { design = cleanDesign(saved.design); place = saved.place || place; return; } catch { /* start fresh */ }
   }
   if (!want) return;
   const r = REGIONS.find(x => x[1] === want);
-  if (r) Object.assign(design, { title: r[0], at: r[2], km: r[3] });
+  if (r) Object.assign(design, { at: r[2], km: r[3] }), place = r[0];
   else {
     const p = (await loadPlaces()).find(x => fold(x[0]).replace(/[^a-z0-9]+/g, '-') === want);
-    if (p) Object.assign(design, { title: p[0].slice(0, LIMITS.title), at: [p[2], p[3]], km: kmFor(p) });
+    if (p) Object.assign(design, { at: [p[2], p[3]], km: kmFor(p) }), place = p[0];
   }
 }
 
@@ -65,7 +65,7 @@ let saveTimer;
 function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    try { localStorage.setItem(STORE, JSON.stringify({ design, auto, region: params.get('region')?.toLowerCase() })); } catch { /* private mode or full */ }
+    try { localStorage.setItem(STORE, JSON.stringify({ design, place, region: params.get('region')?.toLowerCase() })); } catch { /* private mode or full */ }
   }, 300);
 }
 
@@ -146,18 +146,18 @@ function startMap() {
   checkPhoto();
 }
 
-let shownKm = null;
+let shownKm = null, shown4wd = '';
 function readMap() {
   const c = map.getCenter();
   design.at = [+c.lng.toFixed(5), +c.lat.toFixed(5)];
   design.km = +kmForZoom(map.getZoom(), c.lat).toFixed(3);
-  if (auto.subtitle) design.subtitle = coordText(design.at);
-  if (shownKm !== design.km) restyle();             // widths and detail follow the area covered
+  // Line widths and detail follow the area covered; the 4WD labels follow what's in view.
+  if (shownKm !== design.km || shown4wd !== `${fourwdLabels(design)}`) restyle();
   syncControls(); drawOver(); save(); checkPhoto();
 }
 
 function restyle() {
-  shownKm = design.km;
+  shownKm = design.km; shown4wd = `${fourwdLabels(design)}`;
   if (!map) return;
   const st = designToState(design);
   if (st.terrain.contours && !topo) loadTopoStyle().then(s => { topo = designTopo(s); restyle(); }).catch(() => toast('Contours didn’t load. Try switching them off and on.'));
@@ -244,9 +244,11 @@ function syncControls() {
   $('#trail-style').hidden = design.trails.show === 'none';
   $('#contour-note').hidden = design.km <= 60;
   for (const k of ['title', 'subtitle']) if (document.activeElement !== $(`#${k}`)) $(`#${k}`).value = design[k];
+  $('#title').placeholder = place.slice(0, LIMITS.title); $('#subtitle').placeholder = coordText(design.at);
+  $('#lettering').hidden = !design.title.trim();
 }
 
-for (const k of ['title', 'subtitle']) $(`#${k}`).addEventListener('input', e => { auto[k] = false; design[k] = e.target.value; changed({ style: false }); });
+for (const k of ['title', 'subtitle']) $(`#${k}`).addEventListener('input', e => { design[k] = e.target.value; changed({ style: false }); });
 
 // ---- Which photo ------------------------------------------------------------------------------------
 // Offers the surveys that cover this spot. Keeps the current one while it still does, otherwise
@@ -334,7 +336,7 @@ function closeSearch() { searchNo++; $('#results').hidden = true; $('#q').setAtt
 function choose(i) { const p = found[i]; closeSearch(); $('#q').value = p[0]; $('#q').blur(); moveTo(p[0], [p[2], p[3]], kmFor(p)); }
 function moveTo(name, at, km) {
   Object.assign(design, { at, km });
-  if (auto.title) design.title = name.slice(0, LIMITS.title);
+  place = name;
   if (map) { frameMap(); readMap(); } else changed();
 }
 $('#q').onfocus = () => { loadPlaces().catch(() => {}); if ($('#q').value) search(); };
@@ -446,7 +448,7 @@ function itemRow(list, item, field, placeholder, options, onPick) {
   li.append(input, del, dots);
   return li;
 }
-const COLOUR_NAMES = ['Pink', 'Purple', 'Blue', 'Orange', 'Green', 'Black'];
+const COLOUR_NAMES = ['Blue', 'Purple', 'Orange', 'Green', 'Black'];
 function renderItems() {
   $('#routes').replaceChildren(...design.routes.map(r => itemRow('routes', r, 'name', 'Name this route',
     ROUTE_COLOURS.map((c, i) => [c, `<i style="background:${c}"></i>`, COLOUR_NAMES[i]]), (it, v) => (v ? (it.colour = v) : it.colour))));
@@ -511,21 +513,20 @@ $('#share').onclick = async () => {
 };
 $('#restart').onclick = () => {
   if (mode) endMode();
-  const before = { design, auto };
-  design = clone(DEFAULT_DESIGN); auto = { title: true, subtitle: true };
-  design.subtitle = coordText(design.at);
+  const before = { design, place };
+  design = clone(DEFAULT_DESIGN); place = 'Queenstown';
   renderItems(); changed({ layout: true }); go(0);
   // Undo beats an "are you sure?".
   const t = $('#toast'), b = document.createElement('button');
   toast('Started again. ', 9000);
   b.type = 'button'; b.className = 'link'; b.style.color = '#fff'; b.textContent = 'Bring mine back';
-  b.onclick = () => { ({ design, auto } = before); renderItems(); changed({ layout: true }); t.hidden = true; };
+  b.onclick = () => { ({ design, place } = before); renderItems(); changed({ layout: true }); t.hidden = true; };
   t.append(b);
 };
 
 // ---- Go --------------------------------------------------------------------------------------------------------------------
 
-if (auto.subtitle) design.subtitle = coordText(design.at);
 go(0); renderSizes(); renderItems(); syncControls();
 startMap();
+loadFourwd().then(restyle).catch(err => console.warn(err));
 window.__builder = { get design() { return design; }, get map() { return map; } };   // for tests
