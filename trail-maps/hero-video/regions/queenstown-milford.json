@@ -1,38 +1,36 @@
 {
   "name": "Queenstown to Milford Sound",
-  "imagery": "new-zealand-2025-2026-10m",
-  "flat": true,
-  "seconds": 44,
-  "fps": 30,
-  "loopFade": 1.2,
+  "seconds": 27,
+  "fps": 60,
+  "loopFade": 1,
+  "look": { "gamma": 0.74, "saturation": 0.88, "fill": 0.6, "detail": 0.8 },
   "path": [
-    { "t": 0,    "at": [168.45, -44.93],   "zoom": 9.0 },
-    { "t": 3.5,  "at": [168.47, -44.935],  "zoom": 9.25 },
-    { "t": 12,   "at": [168.715, -44.982], "zoom": 12.0 },
-    { "t": 18,   "at": [168.66, -44.985],   "zoom": 12.1 },
-    { "t": 27,   "at": [168.33, -44.82],   "zoom": 10.7 },
-    { "t": 33,   "at": [168.17, -44.76],   "zoom": 10.9 },
-    { "t": 39,   "at": [167.89, -44.68],   "zoom": 11.3 },
-    { "t": 44,   "at": [167.865, -44.67],  "zoom": 11.5 }
+    { "at": [168.735, -44.986], "zoom": 11.9 },
+    { "at": [168.560, -44.972], "zoom": 11.8 },
+    { "at": [168.390, -44.915], "zoom": 11.65 },
+    { "at": [168.190, -44.800], "zoom": 11.55 },
+    { "at": [167.985, -44.715], "zoom": 11.65 },
+    { "at": [167.812, -44.660], "zoom": 11.8 }
   ],
   "trails": [
-    { "name": "Twin Rivers Trail",  "at": [168.7854, -45.0109], "tag": "Bike-friendly",  "show": [8.6, 18.5] },
-    { "name": "Coronet Loop Trail", "at": [168.7196, -44.9437], "tag": "Bike-friendly",  "show": [9.2, 20] },
-    { "name": "Lake Hayes Trail",   "at": [168.8052, -44.9720], "tag": "Bike-friendly",  "show": [9.8, 18] },
-    { "name": "Frankton Track",     "at": [168.6891, -45.0287], "tag": "Bike-friendly",  "show": [11, 19] },
-    { "name": "Ben Lomond Track",   "at": [168.6332, -45.0075], "tag": "Day walk",       "show": [16.5, 23], "showTall": [14.5, 22] },
-    { "name": "Greenstone Track",   "at": [168.3123, -44.9436], "tag": "Multi-day hike", "show": [25.6, 32.5], "showTall": [23.5, 32] },
-    { "name": "Rees-Dart Track",    "at": [168.4620, -44.6788], "tag": "Multi-day hike", "show": [24.2, 31], "only": "wide" },
-    { "name": "Routeburn Track",    "at": [168.1938, -44.7297], "tag": "Great Walk",     "show": [25, 38] },
-    { "name": "Hollyford Track",    "at": [168.1281, -44.6895], "tag": "Multi-day hike", "show": [29, 37], "showTall": [33, 37.5] },
-    { "name": "Milford Track",      "at": [167.8429, -44.7221], "tag": "Great Walk",     "show": [38.6, 44], "showTall": [35.5, 44] }
+    { "name": "Twin Rivers Trail",  "at": [168.7854, -45.0109], "from": [168.870, -45.010], "tag": "Bike-friendly",  "draw": [0.3, 3.4] },
+    { "name": "Lake Hayes Trail",   "at": [168.8052, -44.9720], "from": [168.812, -44.992], "tag": "Bike-friendly",  "draw": [-0.6, 1.8] },
+    { "name": "Coronet Loop Trail", "at": [168.7196, -44.9437], "from": [168.835, -44.938], "tag": "Bike-friendly",  "draw": [0, 4.6] },
+    { "name": "Frankton Track",     "at": [168.6891, -45.0287], "from": [168.735, -45.020], "tag": "Bike-friendly",  "draw": [1.4, 4] },
+    { "name": "Ben Lomond Track",   "at": [168.6332, -45.0075], "from": [168.655, -45.025], "tag": "Day walk",       "draw": [3, 5.6], "until": 7.3 },
+    { "name": "Moke Lake Loop Track", "at": [168.5713, -44.9975], "from": [168.574, -45.010], "tag": "Day walk", "draw": [5.2, 8] },
+    { "name": "Mount McIntosh Loop Track", "at": [168.430, -44.832], "from": [168.403, -44.863], "tag": "Day walk", "draw": [8.4, 12.5] },
+    { "name": "Greenstone Track",   "at": [168.3123, -44.9436], "from": [168.340, -44.940], "tag": "Multi-day hike", "draw": [10, 15] },
+    { "name": "Caples Track",       "at": [168.2695, -44.8893], "from": [168.320, -44.930], "tag": "Multi-day hike", "draw": [10.4, 15] },
+    { "name": "Routeburn Track",    "at": [168.1938, -44.7297], "from": [168.275, -44.718], "tag": "Great Walk",     "draw": [14, 18.6] },
+    { "name": "Hollyford Track",    "at": [168.1281, -44.6895], "from": [168.130, -44.720], "tag": "Multi-day hike", "draw": [16.8, 21] },
+    { "name": "Milford Track",      "at": [167.8879, -44.6911], "from": [167.900, -44.660], "tag": "Great Walk",     "draw": [19.5, 27] }
   ],
   "places": [
-    { "name": "Queenstown",    "at": [168.6626, -45.0312], "show": [1, 10.8] },
-    { "name": "Lake Wakatipu", "at": [168.50, -45.075],    "show": [1.6, 7.6], "water": true },
-    { "name": "Arrowtown",     "at": [168.8330, -44.9420], "show": [6, 18] },
-    { "name": "Glenorchy",     "at": [168.3860, -44.8505], "show": [1.6, 33] },
-    { "name": "Milford Sound / Piopiotahi", "at": [167.8620, -44.6100], "show": [33.5, 44], "water": true },
-    { "name": "Mitre Peak",    "at": [167.8557, -44.6325], "show": [36, 44], "peak": true }
+    { "name": "Queenstown",    "at": [168.6626, -45.0312], "below": true },
+    { "name": "Arrowtown",     "at": [168.8330, -44.9420] },
+    { "name": "Glenorchy",     "at": [168.3860, -44.8505] },
+    { "name": "Milford Sound / Piopiotahi", "at": [167.8620, -44.6100], "water": true },
+    { "name": "Mitre Peak",    "at": [167.8557, -44.6325], "peak": true }
   ]
 }

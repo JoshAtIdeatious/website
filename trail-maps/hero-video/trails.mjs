@@ -73,7 +73,7 @@ function decode(buf, wanted) {
 }
 
 export async function readArea([w, s, e, n], layers = ['trails', 'routes', 'pois', 'doc_tracks', 'doc_huts'], z = 11) {
-  const pm = new PMTiles(new FileSource(new URL('.cache/nz-trails.pmtiles', here)));
+  const file = new FileSource(new URL('.cache/nz-trails.pmtiles', here)), pm = new PMTiles(file);
   const X = lon => (lon + 180) / 360 * 2 ** z;
   const Y = lat => (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * 2 ** z;
   const out = [];
@@ -83,9 +83,11 @@ export async function readArea([w, s, e, n], layers = ['trails', 'routes', 'pois
     let b = Buffer.from(t.data); if (b[0] === 0x1f) b = gunzipSync(b);
     for (const f of decode(b, layers)) {
       f.lines = f.lines.map(l => l.map(([u, v]) => [(x + u) / 2 ** z * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + v) / 2 ** z))) * 180 / Math.PI]));
+      f.tile = [x, y];
       out.push(f);
     }
   }
+  await file.fh?.close();
   return out;
 }
 export const metres = (a, b) => Math.hypot((b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), b[1] - a[1]) * 111200;

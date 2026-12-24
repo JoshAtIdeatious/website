@@ -1,153 +1,155 @@
 // Draws the flight one frame at a time and posts each finished frame to studio.mjs.
 // ?region=…&w=…&h=…&frames=0,30,60 (or from-to) &scale=supersampling &layout=wide|tall
-import { cameraAt, frameCount } from './flight.js';
+import { cameraAt, frameCount, frame, project, toWorld } from './flight.js';
 const Q = new URLSearchParams(location.search);
 const say = m => fetch('/log', { method: 'POST', body: JSON.stringify(m) });
 addEventListener('error', e => say({ error: e.message }));
 addEventListener('unhandledrejection', e => say({ error: String(e.reason?.stack || e.reason) }));
 
 const R = await (await fetch(`regions/${Q.get('region')}.json`)).json();
+const routes = await (await fetch(`.cache/routes-${Q.get('region')}.json`)).json();
 const layout = Q.get('layout') || 'wide', W = +Q.get('w'), H = +Q.get('h'), S = +(Q.get('scale') || 2);
-// Everything is laid out in a 1080p-tall frame, so any output size looks the same.
-const VH = layout === 'tall' ? 1000 : 1080, VW = Math.round(VH * W / H), U = H / VH;
+const F = frame(layout, W / H), VW = F.w, VH = F.h, U = H / VH;
 const C = { bike: '#f08a4b', walk: '#fdf6e3', ink: '#22362c', paper: '#fafcf9', blue: '#cfe1ea' };
+const ease = v => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
 
-// ---- Imagery: colour from the 10 m satellite mosaic, fine detail from LINZ aerial photos.
-// Only the aerial's texture is used (each pixel minus its blurred surroundings), so its
-// survey-to-survey colour patches never show.
-const N = 256, DETAIL_FROM = 13, SAT_MAX = 14;
+// ---- Imagery: natural-colour satellite, with fine texture from LINZ aerial photos. Only the
+// aerial's texture is used (each pixel minus its blurred surroundings), so its
+// survey-to-survey colour patches never show. Deep shadow is lifted with a second,
+// muted satellite mosaic, or whole valleys would be black.
+const N = 256, TILE_Z = 13;
 const img = async (layer, z, x, y) => {
   const r = await fetch(`/tiles/${layer}/${z}/${x}/${y}`);
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`${layer} ${z}/${x}/${y}: ${r.status}`);
   return createImageBitmap(await r.blob());
 };
-const cv = (w, h = w) => { const c = new OffscreenCanvas(w, h); return c.getContext('2d', { willReadFrequently: true }); };
+const cv = (w, h = w) => new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+const pixels = b => { const c = cv(N); if (b) c.drawImage(b, 0, 0, N, N); return c.getImageData(0, 0, N, N); };
 maplibregl.addProtocol('sat', async ({ url }) => {
-  const [z, x, y] = url.slice(6).split('/').map(Number);
-  const c = cv(N), k = Math.max(0, z - SAT_MAX), n = 2 ** k;
-  const base = await img(R.imagery, z - k, x >> k, y >> k);
-  if (base) { c.imageSmoothingQuality = 'high'; const s = base.width / n; c.drawImage(base, (x % n) * s, (y % n) * s, s, s, 0, 0, N, N); }
-  if (z >= DETAIL_FROM && base) {
-    const a = cv(N * 3), jobs = [];
-    for (let i = 0; i < 9; i++) jobs.push(img('aerial', z, x + i % 3 - 1, y + (i / 3 | 0) - 1).then(b => b && a.drawImage(b, (i % 3) * N, (i / 3 | 0) * N, N, N)));
-    await Promise.all(jobs);
-    const b = cv(N * 3); b.filter = `blur(${2.2 * 2 ** (z - 13)}px)`; b.drawImage(a.canvas, 0, 0);
-    const o = c.getImageData(0, 0, N, N), hi = a.getImageData(N, N, N, N).data, lo = b.getImageData(N, N, N, N).data, d = o.data;
-    const gain = z === DETAIL_FROM ? .7 : 1;
-    for (let i = 0; i < d.length; i += 4) {
-      const v = (.3 * (hi[i] - lo[i]) + .59 * (hi[i + 1] - lo[i + 1]) + .11 * (hi[i + 2] - lo[i + 2])) * gain;
-      const e = Math.max(-34, Math.min(34, v));
-      d[i] += e; d[i + 1] += e; d[i + 2] += e;
+  const [z, x, y] = url.slice(6).split('/').map(Number), a = cv(N * 3), jobs = [];
+  for (let i = 0; i < 9; i++) jobs.push(img('aerial', z, x + i % 3 - 1, y + (i / 3 | 0) - 1).then(b => b && a.drawImage(b, (i % 3) * N, (i / 3 | 0) * N, N, N)));
+  const [base, fill] = (await Promise.all([img('eox-s2-2016', z, x, y), img('new-zealand-2025-2026-10m', z, x, y), ...jobs])).map((b, i) => (i < 2 ? pixels(b) : 0));
+  const b = cv(N * 3); b.filter = 'blur(2.2px)'; b.drawImage(a.canvas, 0, 0);
+  const hi = a.getImageData(N, N, N, N).data, lo = b.getImageData(N, N, N, N).data, d = base.data, g = fill.data;
+  const lum = (p, i) => .3 * p[i] + .59 * p[i + 1] + .11 * p[i + 2];
+  const L = R.look;
+  for (let i = 0; i < d.length; i += 4) {
+    const l0 = lum(d, i), fl = lum(g, i), k = L.fill * (1 - ease((l0 - 12) / 75)), detail = Math.max(-26, Math.min(26, (lum(hi, i) - lum(lo, i)) * L.detail));
+    for (let j = 0; j < 3; j++) {
+      const muted = fl + (g[i + j] - fl) * .35, v = d[i + j] * (1 - k) + muted * .8 * k;
+      d[i + j] = v;
     }
-    c.putImageData(o, 0, 0);
+    const l1 = lum(d, i), up = 255 * (l1 / 255) ** L.gamma, gain = l1 > 1 ? up / l1 : 1;
+    for (let j = 0; j < 3; j++) d[i + j] = up + (d[i + j] * gain - up) * L.saturation + detail;
   }
-  if (base) {                                   // calm the neon greens and blues in steep shadow
-    const o = c.getImageData(0, 0, N, N), d = o.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const hi = Math.max(d[i], d[i + 1], d[i + 2]), sat = hi - Math.min(d[i], d[i + 1], d[i + 2]);
-      if (sat <= 55) continue;
-      const k = (55 + (sat - 55) * .35) / sat, m = .3 * d[i] + .59 * d[i + 1] + .11 * d[i + 2];
-      for (let j = 0; j < 3; j++) d[i + j] = m + (d[i + j] - m) * k;
-    }
-    c.putImageData(o, 0, 0);
-  }
+  const c = cv(N); c.putImageData(base, 0, 0);
   return { data: await (await c.canvas.convertToBlob({ type: 'image/png' })).arrayBuffer() };
 });
-maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile);
 maplibregl.setMaxParallelImageRequests(32);
 
-// ---- Map
-const names = R.trails.map(t => t.name);
-const bikeNames = R.trails.filter(t => /bike/i.test(t.tag)).map(t => t.name);
-const major = ['any', ['in', ['get', 'name'], ['literal', names]], ...names.map(n => ['in', n, ['coalesce', ['get', '_routes'], '']])];
-const colour = ['case', ['any', ['in', ['get', 'name'], ['literal', bikeNames]], ...bikeNames.map(n => ['in', n, ['coalesce', ['get', '_routes'], '']])], C.bike, C.walk];
-const w = (a, b, c) => ['interpolate', ['linear'], ['zoom'], 9, a, 11, b, 13, c];
-const line = (id, filter, paint) => ({ id, type: 'line', source: 'nz', 'source-layer': 'trails', filter, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint });
+// One tile level for the whole flight: a change of level mid-flight shows as a flicker.
 const box = document.getElementById('map'); box.style.width = VW + 'px'; box.style.height = VH + 'px';
 const map = new maplibregl.Map({
-  container: 'map', interactive: false, attributionControl: false, fadeDuration: 0, maxPitch: 80, pixelRatio: U * S,
-  maxCanvasSize: [8192, 8192], canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true }, centerClampedToGround: false, maxTileCacheSize: 400,
-  style: {
-    version: 8,
-    sources: {
-      sat: { type: 'raster', tiles: ['sat://{z}/{x}/{y}'], tileSize: 256, maxzoom: 15 },
-      dem: { type: 'raster-dem', tiles: [location.origin + '/tiles/elevation/{z}/{x}/{y}'], tileSize: 256, maxzoom: 13, encoding: 'mapbox' },
-      nz: { type: 'vector', url: `pmtiles://${location.origin}/.cache/nz-trails.pmtiles` },
-    },
-    ...(R.flat ? {} : { terrain: { source: 'dem', exaggeration: R.exaggeration } }),
-    layers: [
-      { id: 'bg', type: 'background', paint: { 'background-color': '#12303f' } },
-      { id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-fade-duration': 0, 'raster-brightness-min': .045, 'raster-saturation': .02, 'raster-resampling': 'linear' } },
-      line('minor', ['all', ['!', major], ['!=', ['get', '_road'], true], ['any', ['!=', ['get', 'highway'], 'track'], ['has', 'name']]],
-        { 'line-color': ['case', ['==', ['get', '_bike'], true], '#f6b98f', '#f4efe0'], 'line-width': w(.5, 1, 1.8), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 9.3, 0, 10.6, .45, 12, .6] }),
-      line('major-case', major, { 'line-color': C.ink, 'line-width': w(3.4, 6, 8.5), 'line-opacity': .5, 'line-blur': 1.5 }),
-      line('major', major, { 'line-color': colour, 'line-width': w(1.9, 3.4, 5) }),
-    ],
-  },
+  container: 'map', interactive: false, attributionControl: false, fadeDuration: 0, pixelRatio: U * S,
+  maxCanvasSize: [8192, 8192], canvasContextAttributes: { preserveDrawingBuffer: true }, maxTileCacheSize: 600,
+  style: { version: 8,
+    sources: { sat: { type: 'raster', tiles: ['sat://{z}/{x}/{y}'], tileSize: layout === 'tall' ? 128 : 256, maxzoom: TILE_Z } },
+    layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#1b3543' } }, { id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-fade-duration': 0 } }] },
 });
-const ready = new Promise(r => map.once('load', r));      // now, not later: it can fire while labels are measured
+const ready = new Promise(r => map.once('load', r));
 map.on('error', e => say({ error: 'map: ' + (e.error?.message || e) }));
 
-// ---- Labels, drawn over the finished map. Heights are fixed up front so nothing jitters.
-async function ground([lon, lat]) {
-  const z = 13, X = (lon + 180) / 360 * 2 ** z, Y = (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * 2 ** z;
-  const b = await img('elevation', z, X | 0, Y | 0); if (!b) return 0;
-  const c = cv(b.width); c.drawImage(b, 0, 0);
-  const [r, g, bl] = c.getImageData((X % 1) * b.width | 0, (Y % 1) * b.width | 0, 1, 1).data;
-  return (r * 6553.6 + g * 25.6 + bl * .1 - 10000) * R.exaggeration;
+// ---- Trails, drawn end to end
+const cams = Array.from({ length: Math.ceil(R.seconds * 10) + 1 }, (_, i) => cameraAt(R, i / 10));
+const trails = R.trails.map((t, i) => ({ ...t, draw: (layout === 'tall' && t.drawTall) || t.draw, bike: /bike/i.test(t.tag), length: routes.trails[i].length, lines: routes.trails[i].lines.map(l => l.map(([x, y, d]) => [...toWorld([x, y]), d])) }));
+for (const t of trails) {          // when the growing line reaches the label's spot
+  const [x, y] = toWorld(t.at); let best = [Infinity, 0];
+  for (const l of t.lines) for (const p of l) { const d = Math.hypot(p[0] - x, p[1] - y); if (d < best[0]) best = [d, p[2]]; }
+  t.reach = best[1] / t.length;
 }
-const here = l => !l.only || l.only === layout;           // "only": "wide" or "tall" keeps a label to one shape
-const labels = [...R.places.map(p => ({ ...p, kind: p.water ? 'water' : 'place' })), ...R.trails.map(t => ({ ...t, kind: 'trail' }))].filter(here).map(l => ({ ...l, show: (layout === 'tall' && l.showTall) || l.show }));
-for (const l of labels) l.up = R.flat ? 0 : await ground(l.at);
-const project = l => R.flat ? map.project(l.at) : map.transform.locationToScreenPoint(new maplibregl.LngLat(...l.at), { getElevationForLngLat: () => l.up, getElevationForLngLatZoom: () => l.up });
-const ease = v => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
-const F = "'Avenir Next', 'Helvetica Neue', sans-serif";
+const grown = (t, time) => { const v = Math.max(0, Math.min(1, (time - t.draw[0]) / (t.draw[1] - t.draw[0]))); return v < .5 ? 2 * v * v * (1.5 - v) + v * (1 - v) * .5 : 1 - (2 * (1 - v) ** 2 * (.5 + v) + v * (1 - v) * .5); };
+// Smaller trails draw themselves too, each starting as it comes well into the picture.
+const minor = routes.minor.map((m, i) => {
+  const line = m.line.map(toWorld), mid = line[line.length >> 1], len = [0];
+  for (let k = 1; k < line.length; k++) len.push(len[k - 1] + Math.hypot(line[k][0] - line[k - 1][0], line[k][1] - line[k - 1][1]));
+  const k = cams.findIndex(c => { const [x, y] = project(c, F, mid); return x > VW * .04 && x < VW * .97 && y > VH * .04 && y < VH * .97; });
+  return { ...m, line, len, start: k < 0 ? Infinity : k / 10 + ((i * 7919) % 97) / 97 * (k === 0 ? 2.6 : 1) };
+}).filter(m => m.start < Infinity);
 
-// Distance haze: thicker the further each row of the picture is from the camera.
-function drawHaze(c, cam, padding) {
-  const rad = Math.PI / 180, f = VH / 2 / Math.tan(map.getVerticalFieldOfView() / 2 * rad), cy = (padding.top + VH - padding.bottom) / 2;
-  const g = c.createLinearGradient(0, 0, 0, VH), cosP = Math.cos(cam.pitch * rad);
-  for (let i = 0; i <= 60; i++) {
-    const below = 90 - cam.pitch + Math.atan((i / 60 * VH - cy) / f) / rad;
-    const far = below > .5 ? cosP / Math.sin(below * rad) : 99;        // 1 = as far as the point we look at
-    g.addColorStop(i / 60, `rgba(214,227,232,${(.88 * (1 - Math.exp(-((Math.max(0, far - 1.15) / 1.5) ** 1.35)))).toFixed(3)})`);
+function drawTrails(c, cam, t) {
+  c.lineCap = c.lineJoin = 'round';
+  for (const bike of [false, true]) {
+    c.beginPath();
+    for (const m of minor) {
+      if (m.bike !== bike || t < m.start) continue;
+      const p = m.line.map(v => project(cam, F, v));
+      if (p.every(q => q[0] < 0) || p.every(q => q[0] > VW) || p.every(q => q[1] < 0) || p.every(q => q[1] > VH)) continue;
+      const reach = Math.min(1, (t - m.start) / 1.4) * m.len.at(-1);
+      c.moveTo(...p[0]);
+      for (let i = 1; i < p.length && m.len[i - 1] < reach; i++) { const f = Math.min(1, (reach - m.len[i - 1]) / (m.len[i] - m.len[i - 1] || 1)); c.lineTo(p[i - 1][0] + (p[i][0] - p[i - 1][0]) * f, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * f); }
+    }
+    c.strokeStyle = bike ? '#f6b98f' : '#f4efe0'; c.lineWidth = 1.7; c.globalAlpha = .72; c.stroke(); c.globalAlpha = 1;
   }
-  c.fillStyle = g; c.fillRect(0, 0, VW, VH);
+  for (const pass of ['case', 'line']) for (const tr of trails) {
+    if (t <= tr.draw[0]) continue;
+    const far = grown(tr, t) * tr.length;
+    c.beginPath();
+    for (const l of tr.lines) {
+      let pen = false;
+      for (let i = 1; i < l.length; i++) {
+        let [a, b] = [l[i - 1], l[i]], back = a[2] > b[2]; if (back) [a, b] = [b, a];
+        if (a[2] >= far) { pen = false; continue; }
+        const p = project(cam, F, a), q0 = project(cam, F, b), f = Math.min(1, (far - a[2]) / Math.max(1, b[2] - a[2])), q = [p[0] + (q0[0] - p[0]) * f, p[1] + (q0[1] - p[1]) * f];
+        if (f === 1) { const [s, e] = back ? [q, p] : [p, q]; if (!pen) c.moveTo(...s); c.lineTo(...e); pen = true; }
+        else { c.moveTo(...p); c.lineTo(...q); pen = false; }
+      }
+    }
+    if (pass === 'case') { c.strokeStyle = C.ink; c.lineWidth = 8.5; c.globalAlpha = .45; } else { c.strokeStyle = tr.bike ? C.bike : C.walk; c.lineWidth = 4.4; }
+    c.stroke(); c.globalAlpha = 1;
+  }
 }
 
-function drawLabels(c, t) {
+// ---- Labels. Each is painted once and then slid over the map as a picture: text drawn
+// afresh every frame snaps to whole pixels, which makes it shiver.
+const FONT = "'Avenir Next', 'Helvetica Neue', sans-serif", K = 3;
+function picture(l) {
+  const m = cv(8); m.font = `600 25px ${FONT}`; const nw = m.measureText(l.name).width; m.font = `600 17px ${FONT}`; const tw = l.tag ? m.measureText(l.tag).width + 20 : 0;
+  m.font = `${l.water ? 'italic 500 27px' : '700 28px'} ${FONT}`; const pw = m.measureText(l.name).width;
+  const w = l.tag ? 15 + nw + 12 + tw + 9 : pw, h = l.tag ? 44 : 34, pad = 24, c = cv(Math.ceil((w + 2 * pad) * K), (h + 2 * pad) * K);
+  c.scale(K, K); c.translate(pad, pad); c.textBaseline = 'middle';
+  if (l.tag) {
+    c.shadowColor = '#22362c66'; c.shadowBlur = 14 * K; c.shadowOffsetY = 3 * K; c.fillStyle = C.paper; c.beginPath(); c.roundRect(0, 0, w, h, 10); c.fill(); c.shadowColor = 'transparent';
+    c.fillStyle = C.ink; c.font = `600 25px ${FONT}`; c.fillText(l.name, 15, h / 2 + 1);
+    c.fillStyle = l.bike ? C.bike : C.blue; c.beginPath(); c.roundRect(27 + nw, 8, tw, h - 16, 7); c.fill();
+    c.fillStyle = C.ink; c.font = `600 17px ${FONT}`; c.fillText(l.tag, 37 + nw, h / 2 + 1);
+  } else {
+    c.shadowColor = '#0f211acc'; c.shadowBlur = 8 * K; c.fillStyle = l.water ? C.blue : '#fff'; c.font = m.font;
+    for (let i = 0; i < 2; i++) c.fillText(l.name, 0, h / 2);
+  }
+  return { w, h, pad, image: c.canvas.transferToImageBitmap() };
+}
+const labels = [...R.places, ...trails].map(l => ({ ...l, world: toWorld(l.at), pic: picture(l) }));
+for (const l of labels) if (l.tag) {
+  let t = l.draw[0]; while (t < R.seconds && grown(l, t) < l.reach) t += .02;
+  l.show = [Math.min(t, l.draw[1]), (layout === 'tall' && l.untilTall) || l.until || R.seconds + 9];
+} else l.show = (layout === 'tall' && l.showTall) || l.show || [-9, R.seconds + 9];
+
+function drawLabels(c, cam, t) {
   const drawn = [];
   for (const l of labels) {
-    const [on, off] = l.show, end = off >= R.seconds ? Infinity : off;
-    const p = project(l);
-    // Labels fade as their spot nears the edge of the picture, and never hang off it.
-    const alpha = ease((t - on) / .7) * ease((end - t) / .7) * ease(p.x / 70) * ease((VW - p.x) / 70) * ease((p.y - (l.kind === 'trail' ? 112 : 40)) / 50);
+    const [px, py] = project(cam, F, l.world), [on, off] = l.show, { w, h, pad, image } = l.pic, lift = l.tag ? 62 * ease((t - on) / .6) : 0;
+    const alpha = ease((t - on) / .5) * ease((off - t) / .5) * ease(px / 70) * ease((VW - px) / 70) * ease((py - (l.tag ? 112 : 40)) / 50) * ease((VH - py) / 40);
     if (alpha <= 0) continue;
-    c.save(); c.globalAlpha = alpha; c.textBaseline = 'middle';
-    if (l.kind === 'trail') {
-      const bike = /bike/i.test(l.tag), up = (l.lift || 62) * ease((t - on) / .7);
-      c.font = `600 25px ${F}`; const nw = c.measureText(l.name).width;
-      c.font = `600 17px ${F}`; const tw = c.measureText(l.tag).width + 20;
-      const pad = 15, bw = pad + nw + 12 + tw + 9, bh = 44, x = Math.max(16, Math.min(VW - bw - 16, p.x - bw / 2)), y = p.y - up - bh;
-      c.strokeStyle = C.paper; c.lineWidth = 2; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x, y + bh); c.stroke();
-      c.fillStyle = bike ? C.bike : C.walk; c.strokeStyle = C.ink; c.beginPath(); c.arc(p.x, p.y, 6, 0, 7); c.fill(); c.stroke();
-      c.shadowColor = '#22362c66'; c.shadowBlur = 14; c.shadowOffsetY = 3;
-      c.fillStyle = C.paper; c.beginPath(); c.roundRect(x, y, bw, bh, 10); c.fill(); c.shadowColor = 'transparent';
-      c.fillStyle = C.ink; c.font = `600 25px ${F}`; c.fillText(l.name, x + pad, y + bh / 2 + 1);
-      c.fillStyle = bike ? C.bike : C.blue; c.beginPath(); c.roundRect(x + pad + nw + 12, y + 8, tw, bh - 16, 7); c.fill();
-      c.fillStyle = C.ink; c.font = `600 17px ${F}`; c.fillText(l.tag, x + pad + nw + 22, y + bh / 2 + 1);
-      drawn.push([l.name, x, y, x + bw, y + bh]);
-    } else {
-      const water = l.kind === 'water', y = water ? p.y : p.y - 22;
-      c.textAlign = 'center'; c.font = `${water ? 'italic 500' : '700'} ${water ? 27 : 28}px ${F}`;
-      const half = c.measureText(l.name).width / 2, tx = Math.max(16 + half, Math.min(VW - 16 - half, p.x));
-      c.shadowColor = '#0f211acc'; c.shadowBlur = 8; c.fillStyle = water ? C.blue : '#fff';
-      for (let i = 0; i < 2; i++) c.fillText(l.name, tx, y);
-      if (!water) { c.beginPath(); if (l.peak) { c.moveTo(p.x, p.y - 8); c.lineTo(p.x + 7, p.y + 4); c.lineTo(p.x - 7, p.y + 4); } else c.arc(p.x, p.y, 5, 0, 7); c.fill(); }
-      drawn.push([l.name, tx - half, y - 15, tx + half, y + 15]);
-    }
+    const x = Math.max(16, Math.min(VW - w - 16, px - w / 2)), y = l.tag ? py - lift - h : l.water ? py - h / 2 : py + (l.below ? 24 : -22) - h / 2;
+    c.save(); c.globalAlpha = alpha;
+    if (l.tag) {
+      c.strokeStyle = C.paper; c.lineWidth = 2; c.beginPath(); c.moveTo(px, py); c.lineTo(px, y + h); c.stroke();
+      c.fillStyle = l.bike ? C.bike : C.walk; c.strokeStyle = C.ink; c.beginPath(); c.arc(px, py, 6, 0, 7); c.fill(); c.stroke();
+    } else if (!l.water) { c.fillStyle = '#fff'; c.beginPath(); if (l.peak) { c.moveTo(px, py - 8); c.lineTo(px + 7, py + 4); c.lineTo(px - 7, py + 4); } else c.arc(px, py, 5, 0, 7); c.fill(); }
+    c.drawImage(image, x - pad, y - pad, image.width / K, image.height / K);
     c.restore();
+    if (alpha > .15) drawn.push([l.name, x, y, x + w, y + h]);
   }
   return drawn;
 }
@@ -162,16 +164,17 @@ await ready;
 // A still map gets its imagery snapped to whole pixels, which stutters from frame to frame.
 const paint = map.painter.render.bind(map.painter);
 map.painter.render = (style, options) => paint(style, { ...options, moving: true });
+const padding = { left: Math.max(0, 2 * F.cx - VW), right: Math.max(0, VW - 2 * F.cx), top: Math.max(0, 2 * F.cy - VH), bottom: Math.max(0, VH - 2 * F.cy) };
 for (const f of list) {
   const t = f / R.fps, cam = cameraAt(R, t);
-  const padding = layout === 'tall' ? { top: 0, left: 0, right: 0, bottom: VH * .3 } : { top: VH * .06, left: VW * .2, right: 0, bottom: 0 };
-  map.jumpTo({ center: cam.at, elevation: R.flat ? 0 : cam.height * R.exaggeration, zoom: cam.zoom + (layout === 'tall' ? -.75 : 0), pitch: cam.pitch, bearing: cam.bearing, padding });
+  map.jumpTo({ center: cam.at, zoom: cam.zoom + F.zoom, padding });
   await settled();
   o.drawImage(map.getCanvas(), 0, 0, W, H);
-  o.save(); o.scale(U, U); if (!R.flat) drawHaze(o, cam, padding); const drawn = drawLabels(o, t); o.restore();
+  o.save(); o.scale(U, U); drawTrails(o, cam, t); const drawn = drawLabels(o, cam, t); o.restore();
   const clash = [];
   for (let i = 0; i < drawn.length; i++) for (let j = 0; j < i; j++) { const [a, ax, ay, bx, by] = drawn[i], [b, cx, cy, dx, dy] = drawn[j]; if (ax < dx && bx > cx && ay < dy && by > cy) clash.push(`${a} / ${b}`); }
   await fetch(`/frame/${f}`, { method: 'POST', body: await new Promise(r => out.toBlob(r, 'image/jpeg', .96)) });
   say({ frame: f, t: +t.toFixed(2), clash });
 }
-say({ done: true });
+const c0 = map.project(R.trails[0].at), c1 = project(cameraAt(R, list.at(-1) / R.fps), F, toWorld(R.trails[0].at));
+say({ done: true, offset: Math.hypot(c0.x - c1[0], c0.y - c1[1]) });

@@ -25,12 +25,12 @@ export async function startStudio({ onFrame, onMessage } = {}) {
     try { return await readFile(file); } catch { /* not cached yet */ }
     if (pending.has(file)) return pending.get(file);
     const job = (async () => {
-      const url = `https://basemaps.linz.govt.nz/v1/tiles/${layer}/WebMercatorQuad/${z}/${x}/${y}.${layer === 'elevation' ? 'png?pipeline=terrain-rgb&' : 'webp?'}api=${key}`;
+      const url = layer === 'eox-s2-2016' ? `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/${z}/${y}/${x}.jpg` : `https://basemaps.linz.govt.nz/v1/tiles/${layer}/WebMercatorQuad/${z}/${x}/${y}.${layer === 'elevation' ? 'png?pipeline=terrain-rgb&' : 'webp?'}api=${key}`;
       for (let n = 0; ; n++) {
         try {
           const r = await fetch(url, { signal: AbortSignal.timeout(30000) });
           if (r.status === 404 || r.status === 204) return null;
-          if (!r.ok) throw new Error(`LINZ ${r.status}`);
+          if (!r.ok) throw new Error(`${layer} tile ${r.status}`);
           const b = Buffer.from(await r.arrayBuffer());
           await mkdir(dirname(file), { recursive: true });
           await writeFile(file + '.part', b); await rename(file + '.part', file);
