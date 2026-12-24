@@ -12,6 +12,8 @@ Sells printed maps made in Trail Map Studio (`../trail-maps`). A Next.js site; G
 3. `npm run maps` renders the pictures the page shows, including the map hanging in each room. Visitors can see a replaced picture for a few hours, until the site's image cache catches up.
 4. `node tools/render.cjs master <config> <out.pdf>` renders the 300 dpi print file (`PAPER=A0` for A0). It runs edge to edge with 3 mm of bleed on every side, so an A1 file is 600 × 847 mm and trims to A1. Keep these out of git: the repository is public.
 
+Every shop map is drawn clean, whatever its saved settings say: the map, its trails, a small "Adventure Trails" title and small see-through credits, with no legend, scale or north arrow. The title in the Studio only names the map in the shop. This is `CLEAN` in `tools/render.cjs`. Roads marked "4WD access" come from `trail-maps/data/4wd.geojson`, a short list checked by hand against official pages; don't add tracks from OpenStreetMap alone, because many are private.
+
 Each region page shows its first six maps by `order`. A map's `status` is `draft` until you change it to `live` (`existing` marks the three that were already on sale); a live Stripe key refuses drafts, and any size whose price in `content/prices.json` isn't `confirmed`.
 
 ## The rooms
