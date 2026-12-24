@@ -1,0 +1,69 @@
+import type Stripe from 'stripe'
+import { SIZES, type MapItem, type Price } from './catalogue.ts'
+
+/** Where the visitor came from, e.g. trailmap.nz/queenstown?from=cafe-name */
+export const cleanFrom = (v: unknown) => (typeof v === 'string' ? v.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 60) : '') || 'direct'
+
+/** Why this can't be sold for real money yet, or null when it can. */
+export function notForSale(map: MapItem, price: Price, secretKey: string): string | null {
+  if (!/^(sk|rk)_live_/.test(secretKey)) return null
+  if (map.status === 'draft') return `${map.title} is still a draft`
+  if (!price.confirmed) return `The ${price.size} price hasn’t been confirmed`
+  return null
+}
+
+export function checkoutParams(map: MapItem, price: Price, from: string, site: string): Stripe.Checkout.SessionCreateParams {
+  const { long, short } = SIZES[price.size]
+  const metadata = { region: map.region, map: map.slug, size: price.size, from }
+  return {
+    mode: 'payment',
+    line_items: [{
+      quantity: 1,
+      adjustable_quantity: { enabled: true, minimum: 1, maximum: 10 },
+      price_data: {
+        currency: 'nzd',
+        unit_amount: price.cents,
+        product_data: {
+          name: `${map.title}, ${price.size} print`,
+          description: `${long} × ${short} cm, printed to order. Delivery in New Zealand included.`,
+          ...(site.startsWith('https://') ? { images: [`${site}${map.image}`] } : {}),
+        },
+      },
+    }],
+    shipping_address_collection: { allowed_countries: ['NZ'] },
+    phone_number_collection: { enabled: true },         // couriers want one
+    metadata,
+    payment_intent_data: { metadata, description: `${map.title} (${price.size})` },
+    success_url: `${site}/thanks?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${site}/${map.region}?map=${map.slug}`,
+  }
+}
+
+export type Order = {
+  id: string
+  map: MapItem
+  size: Price['size']
+  quantity: number
+  paid: string
+  from: string
+  email: string
+  phone: string
+  name: string
+  address: { line1: string; line2: string; city: string; state: string; postcode: string; country: string }
+  printFile: string | null
+}
+
+export function toOrder(s: Stripe.Checkout.Session, map: MapItem, printFiles: Record<string, string>): Order {
+  const ship = s.collected_information?.shipping_details
+  if (!ship?.address) throw new Error(`Order ${s.id} has no delivery address`)
+  const a = ship.address, size = s.metadata!.size as Price['size']
+  return {
+    id: s.id, map, size,
+    quantity: s.line_items?.data[0]?.quantity ?? 1,
+    paid: `$${((s.amount_total ?? 0) / 100).toFixed(2)} ${(s.currency ?? 'nzd').toUpperCase()}`,
+    from: s.metadata?.from ?? 'direct',
+    email: s.customer_details?.email ?? '', phone: s.customer_details?.phone ?? '', name: ship.name,
+    address: { line1: a.line1 ?? '', line2: a.line2 ?? '', city: a.city ?? '', state: a.state ?? '', postcode: a.postal_code ?? '', country: a.country ?? 'NZ' },
+    printFile: printFiles[`${map.slug}-${size}`] ?? null,
+  }
+}

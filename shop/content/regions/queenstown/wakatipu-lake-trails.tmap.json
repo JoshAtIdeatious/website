@@ -1,0 +1,104 @@
+{
+ "app": "trail-map-studio",
+ "version": 1,
+ "shop": {
+  "region": "queenstown",
+  "slug": "wakatipu-lake-trails",
+  "order": 2,
+  "status": "existing",
+  "title": "Wakatipu Lake Trails",
+  "blurb": "The whole lake on one sheet, with every trail that climbs away from it.",
+  "detail": [
+   168.7,
+   -45.0
+  ]
+ },
+ "state": {
+  "view": {
+   "center": [
+    168.56,
+    -45.03
+   ],
+   "zoom": 10
+  },
+  "layers": [
+   {
+    "id": "h",
+    "preset": "doc-huts",
+    "name": "DOC huts",
+    "source": "doc",
+    "kind": "point",
+    "visible": true,
+    "style": {
+     "color": "#d9480f",
+     "size": 6,
+     "opacity": 1,
+     "casing": true,
+     "casingColor": "#ffffff",
+     "labels": true,
+     "labelSize": 11,
+     "labelColor": "#1b1b1b",
+     "icon": "hut",
+     "colorBy": "single",
+     "labelFont": "Open Sans Bold"
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   },
+   {
+    "id": "t",
+    "preset": "osm-all",
+    "name": "Trails",
+    "source": "osm",
+    "kind": "line",
+    "visible": true,
+    "style": {
+     "color": "#ff5a2b",
+     "width": 1.8,
+     "opacity": 1,
+     "dash": "solid",
+     "casing": true,
+     "casingColor": "#3a1a10",
+     "casingWidth": 0.6,
+     "labels": false,
+     "labelSize": 11,
+     "labelColor": "#1b1b1b",
+     "colorBy": "single",
+     "bike": "color",
+     "bikeColor": "#ffd21f",
+     "show": "all",
+     "hideRoads": false,
+     "labelFont": "Open Sans Bold",
+     "hideTracks": true
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   }
+  ],
+  "print": {
+   "paper": "A1",
+   "orientation": "portrait",
+   "dpi": 300,
+   "scaleMode": "fixed",
+   "scale": 110000,
+   "title": "Wakatipu Lake Trails",
+   "subtitle": "Queenstown, Arrowtown, Glenorchy and Kinloch",
+   "format": "pdf",
+   "quality": "target",
+   "targetMB": 150,
+   "legendScale": "0.75",
+   "creditsPlacement": "strip"
+  },
+  "terrain": {
+   "labels": true,
+   "hillshade": false,
+   "contours": false
+  }
+ }
+}

@@ -1,0 +1,20 @@
+import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
+import { getRegion, prices, regionSlugs } from '../../lib/catalogue.ts'
+import { RegionShop } from './region-shop.tsx'
+
+type Props = { params: Promise<{ region: string }> }
+
+export const generateStaticParams = () => regionSlugs().map(region => ({ region }))
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const region = getRegion((await params).region)
+  if (!region) return {}
+  return { title: `${region.name} trail maps`, description: region.intro, openGraph: { images: region.maps[0]?.image } }
+}
+
+export default async function RegionPage({ params }: Props) {
+  const region = getRegion((await params).region)
+  if (!region?.maps.length) notFound()
+  return <RegionShop region={region} prices={prices().map(({ size, cents }) => ({ size, cents }))} />
+}

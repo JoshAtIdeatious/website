@@ -1,0 +1,146 @@
+// The whole path from "Buy" to the printer, through the real route handlers and the real
+// Stripe library, with local stand-ins for Stripe's API, Resend and Gelato.
+import { test, before, beforeEach, after } from 'node:test'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import https from 'node:https'
+import { syncBuiltinESMExports } from 'node:module'
+import Stripe from 'stripe'
+
+const SECRET = 'whsec_test'
+let calls: { method: string; path: string; body: URLSearchParams }[] = []
+let outbox: { url: string; body: any }[] = []
+let paymentMeta: Record<string, string> = {}
+let session: any
+let mailStatus = 200
+const realRequest = https.request, realFetch = globalThis.fetch
+
+const server = http.createServer(async (req, res) => {
+  let raw = ''; for await (const c of req) raw += c
+  const body = new URLSearchParams(raw), path = req.url!.split('?')[0]
+  calls.push({ method: req.method!, path, body })
+  const send = (o: unknown) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(o)) }
+  if (req.method === 'POST' && path === '/v1/checkout/sessions') return send({ id: 'cs_test_1', url: 'https://checkout.stripe.com/c/pay/cs_test_1' })
+  if (path === '/v1/checkout/sessions/cs_test_1') return send({ ...session, payment_intent: { id: 'pi_1', metadata: paymentMeta } })
+  if (path === '/v1/payment_intents/pi_1') { paymentMeta = { ...paymentMeta, printer: body.get('metadata[printer]')! }; return send({ id: 'pi_1', metadata: paymentMeta }) }
+  res.statusCode = 404; send({ error: { message: 'not found' } })
+})
+
+before(async () => {
+  await new Promise<void>(r => server.listen(0, r))
+  const { port } = server.address() as any
+  ;(https as any).request = (o: any, cb: any) => { assert.equal(o.host, 'api.stripe.com'); return http.request({ ...o, host: '127.0.0.1', port, agent: undefined, ciphers: undefined }, cb) }
+  syncBuiltinESMExports()
+  globalThis.fetch = async (url: any, init: any) => {
+    outbox.push({ url: String(url), body: JSON.parse(init.body) })
+    if (String(url).includes('resend')) return new Response('{"id":"m1"}', { status: mailStatus })
+    return Response.json({ id: 'gel_1' })
+  }
+})
+after(() => { https.request = realRequest; syncBuiltinESMExports(); globalThis.fetch = realFetch; server.close() })
+
+beforeEach(() => {
+  calls = []; outbox = []; paymentMeta = {}; mailStatus = 200
+  Object.assign(process.env, {
+    SITE_URL: 'https://shop.test', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: SECRET, RESEND_API_KEY: 're_x', SHOP_EMAIL: 'owner@shop.test',
+    MAIL_FROM: 'shop@shop.test', PRINTER: 'email', PRINT_FILES: '{"queenstown-trails-A1":"https://files.test/q.pdf"}',
+  })
+  session = {
+    id: 'cs_test_1', object: 'checkout.session', payment_status: 'paid', amount_total: 15800, currency: 'nzd',
+    metadata: { region: 'queenstown', map: 'queenstown-trails', size: 'A1', from: 'cafe-name' },
+    line_items: { data: [{ quantity: 2 }] }, customer_details: { email: 'buyer@example.com', phone: '+6421000000' },
+    collected_information: { shipping_details: { name: 'Test Buyer', address: { line1: '1 Test St', line2: null, city: 'Queenstown', state: '', postal_code: '9300', country: 'NZ' } } },
+  }
+})
+
+const { POST: checkout } = await import('../app/api/checkout/route.ts')
+const { POST: webhook } = await import('../app/api/stripe-webhook/route.ts')
+const { POST: ask } = await import('../app/api/request/route.ts')
+
+const buy = (o = {}) => checkout(new Request('https://shop.test/api/checkout', { method: 'POST', body: JSON.stringify({ region: 'queenstown', map: 'queenstown-trails', size: 'A1', from: 'Cafe-Name', ...o }) }))
+const event = (type = 'checkout.session.completed', secret = SECRET) => {
+  const payload = JSON.stringify({ id: 'evt_1', object: 'event', type, data: { object: { id: 'cs_test_1' } } })
+  return webhook(new Request('https://shop.test/api/stripe-webhook', { method: 'POST', body: payload, headers: { 'stripe-signature': new Stripe('sk_test_x').webhooks.generateTestHeaderString({ payload, secret }) } }))
+}
+
+test('Buy opens a Stripe page with the shop’s own price, NZ delivery and the source', async () => {
+  const res = await buy({ cents: 1 })
+  assert.equal((await res.json()).url, 'https://checkout.stripe.com/c/pay/cs_test_1')
+  const b = calls[0].body
+  assert.equal(b.get('line_items[0][price_data][unit_amount]'), '7900')
+  assert.equal(b.get('line_items[0][price_data][currency]'), 'nzd')
+  assert.equal(b.get('shipping_address_collection[allowed_countries][0]'), 'NZ')
+  assert.equal(b.get('metadata[from]'), 'cafe-name')
+})
+
+test('Unknown maps, sizes and odd paths are refused', async () => {
+  for (const o of [{ map: 'nope' }, { size: 'A9' }, { region: '../..' }, { map: null }]) assert.equal((await buy(o)).status, 400)
+  assert.equal(calls.length, 0)
+})
+
+test('A live key can’t sell drafts or unconfirmed prices', async () => {
+  process.env.STRIPE_SECRET_KEY = 'sk_live_x'
+  assert.equal((await buy({ map: 'queenstown-watercolour' })).status, 409)
+  assert.equal((await buy({ size: 'A0' })).status, 409)
+  assert.equal((await buy()).status, 200)
+})
+
+test('A paid order is emailed once with the print file, address and quantity', async () => {
+  assert.equal(await (await event()).text(), 'Sent')
+  assert.equal(await (await event()).text(), 'Already sent')
+  assert.equal(outbox.length, 1)
+  const { subject, text, to } = outbox[0].body
+  assert.deepEqual(to, ['owner@shop.test'])
+  assert.match(subject, /Queenstown Trails A1 × 2/)
+  for (const s of ['https://files.test/q.pdf', '1 Test St', 'Queenstown 9300', 'cafe-name', '$158.00 NZD']) assert.ok(text.includes(s), s)
+})
+
+test('Forged and unpaid events send nothing', async () => {
+  assert.equal((await event(undefined, 'whsec_wrong')).status, 400)
+  session.payment_status = 'unpaid'
+  await event()
+  assert.equal(outbox.length, 0)
+})
+
+test('If the email fails, Stripe is told to try again and the order still goes out later', async () => {
+  mailStatus = 500
+  assert.equal((await event()).status, 500)
+  assert.deepEqual(paymentMeta, {})
+  mailStatus = 200
+  assert.equal(await (await event()).text(), 'Sent')
+})
+
+test('Gelato gets a draft, never a live print order', async () => {
+  Object.assign(process.env, { PRINTER: 'gelato', GELATO_API_KEY: 'k', GELATO_PRODUCTS: '{"A1-landscape":"poster_uid"}' })
+  assert.equal(await (await event()).text(), 'Sent')
+  const g = outbox.find(o => o.url.includes('gelato'))!.body
+  assert.equal(g.orderType, 'draft')
+  assert.equal(g.items[0].files[0].url, 'https://files.test/q.pdf')
+  assert.equal(g.items[0].quantity, 2)
+  assert.equal(paymentMeta.printer, 'gelato:gel_1')
+})
+
+test('With no Gelato product set, the order still reaches the owner, flagged', async () => {
+  Object.assign(process.env, { PRINTER: 'gelato', GELATO_API_KEY: 'k', GELATO_PRODUCTS: '{}' })
+  await event()
+  assert.match(outbox[0].body.subject, /^Needs a hand/)
+})
+
+const form = (o: Record<string, string | File>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return ask(new Request('https://shop.test/api/request', { method: 'POST', body: f })) }
+
+test('A custom request is emailed with its GPX, and replies go to the visitor', async () => {
+  const res = await form({ place: 'Moke Lake', email: 'a@b.nz', notes: 'For Mum', from: 'poster', file: new File(['<gpx/>'], 'ride.gpx') })
+  assert.equal(res.status, 200)
+  const m = outbox[0].body
+  assert.equal(m.reply_to, 'a@b.nz')
+  assert.match(m.text, /For Mum/)
+  assert.equal(Buffer.from(m.attachments[0].content, 'base64').toString(), '<gpx/>')
+})
+
+test('Bad requests and failed emails are never reported as sent', async () => {
+  assert.equal((await form({ place: '', email: 'a@b.nz' })).status, 400)
+  assert.equal((await form({ place: 'x', email: 'nope' })).status, 400)
+  assert.equal((await form({ place: 'x', email: 'a@b.nz', file: new File(['x'], 'a.exe') })).status, 400)
+  mailStatus = 500
+  assert.equal((await form({ place: 'x', email: 'a@b.nz' })).status, 502)
+})

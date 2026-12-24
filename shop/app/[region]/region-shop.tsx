@@ -1,0 +1,123 @@
+'use client'
+import Image from 'next/image'
+import Link from 'next/link'
+import { useEffect, useState } from 'react'
+import type { MapItem, Region, Size } from '../../lib/catalogue.ts'
+import { cameFrom } from '../from-tracker.tsx'
+
+const CM: Record<Size, [number, number]> = { A1: [84.1, 59.4], A0: [118.9, 84.1] }
+const ROOMS = {
+  hallway: 'Hallway', fireplace: 'Fireplace', 'living-room': 'Living room', 'front-hall': 'Front hall',
+} as const
+const VIEWS = { ...ROOMS, whole: 'Whole map', close: 'Up close' } as const
+type View = keyof typeof VIEWS
+
+export function RegionShop({ region, prices }: { region: Region; prices: { size: Size; cents: number }[] }) {
+  const [slug, setSlug] = useState(region.maps[0].slug)
+  const [size, setSize] = useState<Size>(prices[0].size)
+  const [view, setView] = useState<View>('hallway')
+  const [state, setState] = useState<{ busy?: boolean; error?: string }>({})
+  const map = region.maps.find(m => m.slug === slug)!
+  const price = prices.find(p => p.size === size)!
+
+  useEffect(() => {
+    const asked = new URLSearchParams(location.search).get('map')
+    if (region.maps.some(m => m.slug === asked)) setSlug(asked!)
+    const back = () => setState({})                      // coming back from Stripe with the Back button
+    addEventListener('pageshow', back)
+    return () => removeEventListener('pageshow', back)
+  }, [region])
+
+  function choose(next: string) {
+    setSlug(next); setState({})
+    const url = new URL(location.href)
+    url.searchParams.set('map', next)
+    history.replaceState(null, '', url)
+  }
+
+  async function buy() {
+    setState({ busy: true })
+    try {
+      const res = await fetch('/api/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ region: region.slug, map: slug, size, from: cameFrom() }) })
+      const { url, error } = await res.json()
+      if (url) { location.href = url; return }
+      setState({ error })
+    } catch { setState({ error: 'You seem to be offline. Try again when you’re back.' }) }
+  }
+
+  return (
+    <div className="shop">
+      <section className="stage" aria-label="Preview">
+        <div className={`stage__view stage__view--${view}`}>
+          {view in ROOMS && <Image key={map.slug} src={picture(map, view, size)} alt={`${map.title} at ${size} on the wall: ${VIEWS[view].toLowerCase()}`} fill sizes="(max-width: 900px) 100vw, 58vw" priority />}
+          {view === 'whole' && <Image key={map.slug} src={map.image} alt={`${map.title}, the whole sheet`} fill sizes="(max-width: 900px) 100vw, 58vw" />}
+          {view === 'close' && <Image key={map.slug} src={map.detail} alt={`A piece of ${map.title}, up close`} fill sizes="(max-width: 900px) 100vw, 58vw" />}
+        </div>
+        <div className="views" role="group" aria-label="See it in a room">
+          {(Object.keys(VIEWS) as View[]).map(v => (
+            <button key={v} type="button" aria-pressed={v === view} aria-label={VIEWS[v]} title={VIEWS[v]} onClick={() => setView(v)}>
+              <Image src={picture(map, v, size)} alt="" fill sizes="96px" />
+            </button>
+          ))}
+        </div>
+        <p className="stage__note">
+          {view in ROOMS && `${size} is ${dims(map, size)}, shown close to true size.`}
+          {view === 'whole' && `Scale 1:${map.scale.toLocaleString('en-NZ')} at A1.`}
+          {view === 'close' && 'A 16 cm wide piece of the A1 print. You might even spot your house (no promises).'}
+        </p>
+      </section>
+
+      <section className="choose">
+        <h1>{region.name} trail maps</h1>
+        <p className="lede">{region.intro}</p>
+
+        <fieldset className="maps">
+          <legend>Choose a map</legend>
+          {region.maps.map(m => (
+            <label key={m.slug}>
+              <input type="radio" name="map" value={m.slug} checked={m.slug === slug} onChange={() => choose(m.slug)} />
+              <span className="maps__pic"><Image src={m.image} alt="" fill sizes="200px" /></span>
+              <span className="maps__name">{m.title}</span>
+            </label>
+          ))}
+        </fieldset>
+
+        <p className="blurb" aria-live="polite">{map.blurb}</p>
+
+        <fieldset className="sizes">
+          <legend>Size</legend>
+          {prices.map(p => (
+            <label key={p.size}>
+              <input type="radio" name="size" checked={p.size === size} onChange={() => setSize(p.size)} />
+              <span><b>{p.size}</b> {dims(map, p.size)}</span>
+            </label>
+          ))}
+        </fieldset>
+
+        <div className="buy">
+          <p className="buy__price"><b>${price.cents / 100}</b> delivered anywhere in NZ</p>
+          <button type="button" className="button" onClick={buy} disabled={state.busy}>{state.busy ? 'Opening payment…' : 'Buy this map'}</button>
+        </div>
+        {state.error && <p className="error" role="alert">{state.error}</p>}
+        <p className="small">Printed to order, edge to edge, unframed. Pay by card through Stripe, no account needed.</p>
+
+        <aside className="custom">
+          <h2>Not quite your spot?</h2>
+          <p>We’ll make one centred on your place, your ride or your hut.</p>
+          <Link href={`/request?place=${encodeURIComponent(region.name)}`}>Request a custom map</Link>
+        </aside>
+      </section>
+    </div>
+  )
+}
+
+function picture(map: MapItem, view: View, size: Size) {
+  if (view === 'whole') return map.image
+  if (view === 'close') return map.detail
+  return map.image.replace('.webp', `-${view}-${size.toLowerCase()}.webp`)
+}
+
+function dims(map: MapItem, size: Size) {
+  const [long, short] = CM[size]
+  return map.orientation === 'portrait' ? `${short} × ${long} cm` : `${long} × ${short} cm`
+}
