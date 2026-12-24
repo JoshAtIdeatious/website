@@ -9,6 +9,7 @@
   },
   "type": "module",
   "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
     "@mlc-ai/web-llm": "^0.2.89",
     "fflate": "^0.8.3",
     "replicad": "^1.1.0",
