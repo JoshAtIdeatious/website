@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 
 const PHONE = '(max-width: 700px)'
 /** Raise the number when the files change, so nobody is shown an old copy. */
-const file = (name: string) => `/hero/${name}?v=2`
+const file = (name: string) => `/hero/${name}?v=3`
 
 /** The flyover behind the home page headline. The still shows first, and stays for people who ask for less motion or less data. */
 export function HeroVideo() {
@@ -33,7 +33,6 @@ export function HeroVideo() {
       {shape && (
         <video ref={video} className="hero__film" data-started={started || undefined} autoPlay muted loop playsInline aria-hidden="true"
           onPlaying={() => { setPlaying(true); setStarted(true) }} onPause={() => setPlaying(false)}>
-          <source src={file(`${shape}.av1.mp4`)} type='video/mp4; codecs="av01.0.08M.08"' />
           <source src={file(`${shape}.h264.mp4`)} type="video/mp4" />
         </video>
       )}
