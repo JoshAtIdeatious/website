@@ -319,7 +319,20 @@ export async function drawFurniture(ctx, state, geo) {
   const panel = wc ? 'rgba(244,236,220,0.9)' : 'rgba(255,255,255,0.9)';
   let topY = Y + margin;                            // next free spot in the top-left stack
 
-  if (p.showTitle && p.title) {
+  // Text straight on the map: light on photos, dark on drawn maps, with a soft halo.
+  const drawn = effectiveLook(state).mode !== 'photo';
+  const bare = size => {
+    ctx.fillStyle = drawn ? 'rgba(27,27,27,0.8)' : 'rgba(255,255,255,0.85)';
+    ctx.shadowColor = drawn ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.75)'; ctx.shadowBlur = size * 0.4;
+  };
+  if (p.showTitle && p.title && p.titleStyle === 'small') {
+    const ts = unit * 2.2, font = `400 ${ts}px "Libre Caslon Text", "Times New Roman", serif`;
+    try { await document.fonts.load(font); } catch { /* falls back to Times */ }
+    ctx.save(); bare(ts); ctx.font = font; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+    ctx.fillText(p.title, X + margin, Y + margin);
+    ctx.restore();
+    topY = Y + margin + ts * 1.5;
+  } else if (p.showTitle && p.title) {
     const ts = unit * 6, ss = unit * 2.6;
     ctx.font = `700 ${ts}px "${titleFont}", sans-serif`;
     const tW = ctx.measureText(p.title).width;
@@ -529,8 +542,20 @@ export async function drawFurniture(ctx, state, geo) {
 
   if (credit) {
     const bx = X + tw - margin - credit.w, by = Y + th - margin - credit.h;
-    ctx.fillStyle = panel; roundRect(ctx, bx, by, credit.w, credit.h, unit * 0.4); ctx.fill();
-    drawCreditLines(credit, bx + unit, by + attrSize * 0.3);
+    if (p.creditsPlacement === 'clear') {
+      ctx.save(); bare(attrSize);
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+      let y = by + credit.h;
+      const lines = [[credit.cl, 500, attrSize, credit.lh], [credit.fl, 400, fineSize, credit.flh]];
+      for (const [ls, weight, size, lh] of lines.reverse()) {
+        ctx.font = `${weight} ${size}px "Barlow", sans-serif`;
+        for (const l of [...ls].reverse()) { y -= lh; ctx.fillText(l, X + tw - margin, y + lh / 2); }
+      }
+      ctx.restore();
+    } else {
+      ctx.fillStyle = panel; roundRect(ctx, bx, by, credit.w, credit.h, unit * 0.4); ctx.fill();
+      drawCreditLines(credit, bx + unit, by + attrSize * 0.3);
+    }
   }
 
   if (p.showCropMarks && geo.paper.bleed > 0) {
