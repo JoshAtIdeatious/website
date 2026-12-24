@@ -30,7 +30,7 @@ const A1_TO_A0 = Math.SQRT2, BLEED = 3; // mm
     // A0 shows the same area as A1, so the scale shrinks with the paper growing.
     if (a0) Object.assign(pr, { paper: 'A0', scale: Math.round(pr.scale / a0) });
     if (mode === 'detail') {
-      Object.assign(pr, { paper: 'custom', customW: 160, customH: 110, orientation: 'landscape', dpi: 200, format: 'jpg', quality: '0.9', showAttribution: false });
+      Object.assign(pr, { paper: 'custom', customW: 160, customH: 110, orientation: 'landscape', dpi: 200, format: 'jpg', quality: '0.9', showTitle: false, showAttribution: false });
       __map.jumpTo({ center: detail });
     }
     const style = { color: fourwd, width: 2.2, opacity: 1, dash: 'solid', casing: true, casingColor: '#3a1a10', casingWidth: 0.6, colorBy: 'single', bike: 'none', show: 'all',

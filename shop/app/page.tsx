@@ -17,7 +17,7 @@ export default function Home() {
           <Link className="button" href="#regions">Find your region<Marker /></Link>
         </div>
       </section>
-      <p className="hero__credit"><a href="https://cloudless.eox.at">EOxCloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 &amp; 2017), CC BY 4.0. Imagery: Toitū Te Whenua LINZ, CC BY 4.0, contains modified Copernicus Sentinel data. Huts: Department of Conservation, CC BY 4.0. Trails © OpenStreetMap contributors.</p>
+      <p className="hero__credit"><a href="https://cloudless.eox.at">EOxCloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 &amp; 2017), CC BY 4.0. Imagery: Toitū Te Whenua LINZ, CC BY 4.0, contains modified Copernicus Sentinel data. Trails © OpenStreetMap contributors.</p>
 
       <section className="regions" id="regions">
         <h2>Pick your patch</h2>
