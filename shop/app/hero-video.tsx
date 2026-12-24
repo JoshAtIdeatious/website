@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 
 const PHONE = '(max-width: 700px)'
 /** Raise the number when the files change, so nobody is shown an old copy. */
-const file = (name: string) => `/hero/${name}?v=3`
+const file = (name: string) => `/hero/${name}?v=4`
 
 /** The flyover behind the home page headline. The still shows first, and stays for people who ask for less motion or less data. */
 export function HeroVideo() {
