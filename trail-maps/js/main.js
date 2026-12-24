@@ -985,15 +985,17 @@ function activeSources() {
 // One short line for sheets where the credits should stay out of the way (still names
 // every source and its licence, and says the data was modified, as CC BY and ODbL ask).
 function shortCredits(base) {
-  const srcs = activeSources(), names = [];
-  if (state.look.mode === 'illustrated') names.push('LINZ');
-  else if (base.licence === 'eox') names.push('Sentinel-2 cloudless 2016 by EOX (Copernicus data)', 'LINZ');
-  else if (base.licence === 'copernicus') names.push('Copernicus Sentinel data', 'LINZ');
-  else names.push('LINZ');
-  if (srcs.includes('osm')) names.push('© OpenStreetMap contributors');
+  const srcs = activeSources(), names = ['LINZ'], out = [];
+  if (state.look.mode !== 'illustrated') {
+    if (base.licence === 'eox') names.unshift('Sentinel-2 cloudless 2016 by EOX (Copernicus data)');
+    else if (base.licence === 'copernicus') out.push('Contains modified Copernicus Sentinel data');
+  }
   if (srcs.includes('doc')) names.push('DOC');
-  for (const L of state.layers) if (L.visible && L.source === 'file' && L.attribution) names.push(L.attribution);
-  return `Data: ${[...new Set(names)].join(', ')}. CC BY 4.0${srcs.includes('osm') ? ' / ODbL' : ''}, modified.`;
+  out.push(`© ${names.join(', ')} (CC BY 4.0)`);
+  // OpenStreetMap asks for its web address in full on anything printed.
+  if (srcs.includes('osm')) out.push('© OpenStreetMap contributors (ODbL, openstreetmap.org/copyright)');
+  for (const L of state.layers) if (L.visible && L.source === 'file' && L.attribution) out.push(L.attribution);
+  return [...new Set(out), 'Modified'].join(' · ');
 }
 
 async function buildCredits() {
