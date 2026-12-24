@@ -75,7 +75,7 @@ const map = new maplibregl.Map({
       dem: { type: 'raster-dem', tiles: [location.origin + '/tiles/elevation/{z}/{x}/{y}'], tileSize: 256, maxzoom: 13, encoding: 'mapbox' },
       nz: { type: 'vector', url: `pmtiles://${location.origin}/.cache/nz-trails.pmtiles` },
     },
-    terrain: { source: 'dem', exaggeration: R.exaggeration },
+    ...(R.flat ? {} : { terrain: { source: 'dem', exaggeration: R.exaggeration } }),
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': '#12303f' } },
       { id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-fade-duration': 0, 'raster-brightness-min': .045, 'raster-saturation': .02, 'raster-resampling': 'linear' } },
@@ -99,8 +99,8 @@ async function ground([lon, lat]) {
 }
 const here = l => !l.only || l.only === layout;           // "only": "wide" or "tall" keeps a label to one shape
 const labels = [...R.places.map(p => ({ ...p, kind: p.water ? 'water' : 'place' })), ...R.trails.map(t => ({ ...t, kind: 'trail' }))].filter(here).map(l => ({ ...l, show: (layout === 'tall' && l.showTall) || l.show }));
-for (const l of labels) l.up = await ground(l.at);
-const project = l => map.transform.locationToScreenPoint(new maplibregl.LngLat(...l.at), { getElevationForLngLat: () => l.up, getElevationForLngLatZoom: () => l.up });
+for (const l of labels) l.up = R.flat ? 0 : await ground(l.at);
+const project = l => R.flat ? map.project(l.at) : map.transform.locationToScreenPoint(new maplibregl.LngLat(...l.at), { getElevationForLngLat: () => l.up, getElevationForLngLatZoom: () => l.up });
 const ease = v => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
 const F = "'Avenir Next', 'Helvetica Neue', sans-serif";
 
@@ -122,7 +122,7 @@ function drawLabels(c, t) {
     const [on, off] = l.show, end = off >= R.seconds ? Infinity : off;
     const p = project(l);
     // Labels fade as their spot nears the edge of the picture, and never hang off it.
-    const alpha = ease((t - on) / .7) * ease((end - t) / .7) * ease(p.x / 70) * ease((VW - p.x) / 70) * ease((p.y - 20) / 60);
+    const alpha = ease((t - on) / .7) * ease((end - t) / .7) * ease(p.x / 70) * ease((VW - p.x) / 70) * ease((p.y - (l.kind === 'trail' ? 112 : 40)) / 50);
     if (alpha <= 0) continue;
     c.save(); c.globalAlpha = alpha; c.textBaseline = 'middle';
     if (l.kind === 'trail') {
@@ -139,13 +139,13 @@ function drawLabels(c, t) {
       c.fillStyle = C.ink; c.font = `600 17px ${F}`; c.fillText(l.tag, x + pad + nw + 22, y + bh / 2 + 1);
       drawn.push([l.name, x, y, x + bw, y + bh]);
     } else {
-      const px = p.x;
       const water = l.kind === 'water', y = water ? p.y : p.y - 22;
       c.textAlign = 'center'; c.font = `${water ? 'italic 500' : '700'} ${water ? 27 : 28}px ${F}`;
+      const half = c.measureText(l.name).width / 2, tx = Math.max(16 + half, Math.min(VW - 16 - half, p.x));
       c.shadowColor = '#0f211acc'; c.shadowBlur = 8; c.fillStyle = water ? C.blue : '#fff';
-      for (let i = 0; i < 2; i++) c.fillText(l.name, p.x, y);
+      for (let i = 0; i < 2; i++) c.fillText(l.name, tx, y);
       if (!water) { c.beginPath(); if (l.peak) { c.moveTo(p.x, p.y - 8); c.lineTo(p.x + 7, p.y + 4); c.lineTo(p.x - 7, p.y + 4); } else c.arc(p.x, p.y, 5, 0, 7); c.fill(); }
-      const m = c.measureText(l.name).width / 2; drawn.push([l.name, p.x - m, y - 15, p.x + m, y + 15]);
+      drawn.push([l.name, tx - half, y - 15, tx + half, y + 15]);
     }
     c.restore();
   }
@@ -159,13 +159,16 @@ const out = document.createElement('canvas'); out.width = W; out.height = H;
 const o = out.getContext('2d'); o.imageSmoothingQuality = 'high';
 const settled = () => new Promise(r => { map.once('idle', r); map.triggerRepaint(); });
 await ready;
+// A still map gets its imagery snapped to whole pixels, which stutters from frame to frame.
+const paint = map.painter.render.bind(map.painter);
+map.painter.render = (style, options) => paint(style, { ...options, moving: true });
 for (const f of list) {
   const t = f / R.fps, cam = cameraAt(R, t);
   const padding = layout === 'tall' ? { top: 0, left: 0, right: 0, bottom: VH * .3 } : { top: VH * .06, left: VW * .2, right: 0, bottom: 0 };
-  map.jumpTo({ center: cam.at, elevation: cam.height * R.exaggeration, zoom: cam.zoom + (layout === 'tall' ? -.75 : 0), pitch: cam.pitch, bearing: cam.bearing, padding });
+  map.jumpTo({ center: cam.at, elevation: R.flat ? 0 : cam.height * R.exaggeration, zoom: cam.zoom + (layout === 'tall' ? -.75 : 0), pitch: cam.pitch, bearing: cam.bearing, padding });
   await settled();
   o.drawImage(map.getCanvas(), 0, 0, W, H);
-  o.save(); o.scale(U, U); drawHaze(o, cam, padding); const drawn = drawLabels(o, t); o.restore();
+  o.save(); o.scale(U, U); if (!R.flat) drawHaze(o, cam, padding); const drawn = drawLabels(o, t); o.restore();
   const clash = [];
   for (let i = 0; i < drawn.length; i++) for (let j = 0; j < i; j++) { const [a, ax, ay, bx, by] = drawn[i], [b, cx, cy, dx, dy] = drawn[j]; if (ax < dx && bx > cx && ay < dy && by > cy) clash.push(`${a} / ${b}`); }
   await fetch(`/frame/${f}`, { method: 'POST', body: await new Promise(r => out.toBlob(r, 'image/jpeg', .96)) });

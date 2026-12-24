@@ -18,7 +18,7 @@ const made = new WeakMap();
 export function cameraAt(R, t) {
   if (!made.has(R)) {
     const K = R.path, T = K.map(k => k.t), f = g => curve(T, K.map(g));
-    made.set(R, [f(k => k.at[0]), f(k => LAT(k.at[1])), f(k => k.height), f(k => k.zoom), f(k => k.pitch), f(k => k.bearing)]);
+    made.set(R, [f(k => k.at[0]), f(k => LAT(k.at[1])), f(k => k.height || 0), f(k => k.zoom), f(k => k.pitch || 0), f(k => k.bearing || 0)]);
   }
   const soft = g => { let s = 0, w = 0; for (let i = -10; i <= 10; i++) { const k = Math.exp(-i * i / 40); s += k * g(t + i * .09); w += k; } return s / w; };
   const [x, y, height, zoom, pitch, bearing] = made.get(R).map(soft);

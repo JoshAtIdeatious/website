@@ -3,7 +3,7 @@ published: false   # GitHub Pages: don't publish this README as a web page
 ---
 # Hero video
 
-Renders a looping satellite flyover of a region's trails, with labels, for the shop's home page. It draws real terrain and imagery frame by frame in headless Chrome, so every run gives the same film.
+Renders a looping satellite flyover of a region's trails, with labels, for the shop's home page. The look is flat and north-up, like the printed maps. It draws the imagery and trails frame by frame in headless Chrome, so every run gives the same film.
 
 ```
 ./setup.sh                                                # once: map library + NZ trail data
@@ -20,7 +20,8 @@ Quick look first: `--size 960x540 --frames 0,240,480,720`. Needs Node 22+, ffmpe
 
 Copy `regions/queenstown-milford.json` and change:
 
-- `path`: camera keyframes. `t` seconds, `at` [lon, lat] looked at, `height` of the ground there in metres, `zoom`, `pitch` (0 = straight down), `bearing`.
+- `flat`: `true` for the 2D map look (what the shop uses). Without it the flight is 3D: give `exaggeration` for the terrain, and each keyframe a `height` (ground, in metres), `pitch` and `bearing`.
+- `path`: camera keyframes. `t` seconds, `at` [lon, lat] looked at, `zoom`.
 - `trails`: `name` exactly as in OpenStreetMap, `at` a point on the trail, `tag`, `show` [from, to] seconds. A tag containing "bike" turns the trail orange. `showTall` gives phones their own timing, `only` limits a label to `wide` or `tall`.
 - `places`: towns, water (`"water": true`) and peaks (`"peak": true`).
 
