@@ -490,6 +490,36 @@ export class Viewport {
     r.autoClear = true;
   }
 
+  /**
+   * Show parts moved from where the design has them, without changing the design: the motion simulation's
+   * frame-by-frame poses. Each pose is a turn (quaternion x, y, z, w) about the world origin, then a shift in mm.
+   * Pass null to put everything back.
+   */
+  private motionPosed = new Set<string>();
+  setMotionPoses(poses: Map<string, { p: [number, number, number]; q: [number, number, number, number] }> | null) {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), t = new THREE.Vector3();
+    for (const id of this.motionPosed) {
+      if (poses?.has(id)) continue;
+      const e = this.entries.get(id);
+      if (e) { e.root.matrixAutoUpdate = true; e.root.updateMatrix(); }
+      this.motionPosed.delete(id);
+    }
+    if (poses) for (const [id, pose] of poses) {
+      const e = this.entries.get(id);
+      if (!e) continue;
+      // The part's own placement first (as the design has it), then the simulation's movement on top
+      e.root.matrixAutoUpdate = true;
+      e.root.updateMatrix();
+      m.compose(t.set(pose.p[0], pose.p[1], pose.p[2]), q.set(pose.q[0], pose.q[1], pose.q[2], pose.q[3]), one);
+      e.root.matrix.premultiply(m);
+      e.root.matrixAutoUpdate = false;
+      e.root.matrixWorldNeedsUpdate = true;
+      this.motionPosed.add(id);
+    }
+    this.lastViewMove = performance.now(); // keep frames coming at the lighter interactive quality while things move
+    this.invalidate();
+  }
+
   /** Parts hidden while simulation results are drawn in their place. */
   private simHidden = new Set<string>();
   setSimHidden(ids: string[]) {

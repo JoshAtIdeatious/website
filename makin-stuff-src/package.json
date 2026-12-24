@@ -5,7 +5,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "app": "bash mac/make-app.sh",
-    "test": "node --experimental-strip-types scripts/test-sim.ts"
+    "test": "node --experimental-strip-types scripts/test-sim.ts && node --experimental-strip-types scripts/test-motion.ts"
   },
   "type": "module",
   "dependencies": {

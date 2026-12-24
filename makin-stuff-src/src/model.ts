@@ -71,6 +71,15 @@ export interface Doc {
   version: 1;
   name: string;
   nodes: SceneNode[];
+  /** How the parts move against each other, for the motion simulation: fixed parts, joints and settings. */
+  motion?: MotionSetup;
+}
+
+export interface MotionSetup {
+  anchored: string[]; // ids of top-level parts fixed in place
+  joints: import("./motion/world.ts").MotionJoint[];
+  gravity: boolean;
+  ground: boolean;
 }
 
 export interface ParamDef {
@@ -340,7 +349,18 @@ export function sanitizeDoc(raw: unknown): Doc | null {
     else delete out.children;
     return out;
   };
-  return { version: 1, name: typeof r.name === "string" && r.name.trim() ? r.name : "Untitled design", nodes: r.nodes.map(fix).filter((n): n is SceneNode => !!n) };
+  const doc: Doc = { version: 1, name: typeof r.name === "string" && r.name.trim() ? r.name : "Untitled design", nodes: r.nodes.map(fix).filter((n): n is SceneNode => !!n) };
+  const mo = (r as any).motion;
+  if (mo && typeof mo === "object") {
+    const ids = new Set(doc.nodes.map((n) => n.id));
+    doc.motion = {
+      anchored: (Array.isArray(mo.anchored) ? mo.anchored : []).filter((id: unknown) => typeof id === "string" && ids.has(id)),
+      joints: (Array.isArray(mo.joints) ? mo.joints : []).filter((j: any) => j && typeof j.id === "string" && ["hinge", "slider", "weld", "ball"].includes(j.kind) && ids.has(j.a) && (j.b === null || ids.has(j.b)) && Array.isArray(j.point) && Array.isArray(j.axis))
+        .map((j: any) => ({ id: j.id, kind: j.kind, a: j.a, b: j.b, point: v3(j.point), axis: v3(j.axis), ...(typeof j.motor === "number" && Number.isFinite(j.motor) ? { motor: j.motor } : {}), ...(Array.isArray(j.limits) ? { limits: [num(j.limits[0], 0), num(j.limits[1], 0)] as [number, number] } : {}) })),
+      gravity: mo.gravity !== false, ground: mo.ground !== false,
+    };
+  }
+  return doc;
 }
 
 export function cloneDoc(d: Doc): Doc {

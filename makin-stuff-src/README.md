@@ -71,6 +71,24 @@ Known weak spots (the panel warns about each): walls under about 4 cubes thick r
 1–2 cubes); a part held by a hole, or a force put on a hole, can read 2–3 times too low beside the hole, because
 a real pin presses on one side only; and stress right at a held face is not judged.
 
+## Motion
+
+**Simulate → Motion** makes the design move: pick the parts that stay still, join the others, press Play, and
+drag parts about while it runs. Joints are added by clicking where the part moves: a hole or pin for a hinge, a
+flat face or shaft for a slider. **Find joints** hinges every pin it finds sitting in a hole, and holes lined up
+for a shaft. Hinges and sliders can be driven by a motor.
+
+- `src/motion/world.ts`: rigid bodies, joints, gravity and contact on the Rapier physics engine (loaded only when
+  Play is pressed). Mass, balance point and inertia come from each part's real shape and material
+  (`mass.ts`); parts collide by their convex outline, so hollows and holes count as filled.
+- `src/motion/fit.ts`: finds round faces and their axes, and pairs of parts that share one.
+- Fixed parts, joints and settings are saved in the design (`doc.motion`).
+- `scripts/test-motion.ts` (part of `npm test`) checks free fall (½gt²), a pendulum's period (within 1% of
+  theory), a motor's speed, a slider and a part at rest.
+
+It shows how a mechanism moves. It is not a source of exact forces or speeds: friction is a typical guess, parts
+are perfectly rigid, and contact uses simplified shapes.
+
 ## Design with AI
 
 The AI panel builds in the open design with the app's own tools (`src/ai/tools.ts`), and can run a stress test on

@@ -29,6 +29,7 @@ import type { DemoDef } from "./demo.ts";
 import { shapeIcon } from "./ui/shapeIcons.ts";
 import { materialThumbnails } from "./viewport/materials.ts";
 import { SimPanel } from "./sim/panel.ts";
+import { MotionPanel } from "./motion/panel.ts";
 import type { SimMode } from "./sim/panel.ts";
 import { meshBounds } from "./sim/voxel.ts";
 import { MyParts, libraryNode, placeableNode, thumbnail } from "./catalog/myparts.ts";
@@ -733,6 +734,7 @@ export class App {
     this.renderTree();
     this.renderInspector();
     if (this.sim?.isOpen) this.sim.docChanged();
+    if (this.motion?.isOpen) this.motion.docChanged();
   }
 
   private scheduleBuild() {
@@ -1223,6 +1225,7 @@ export class App {
       ...(tops.length === 1 && tops[0].kind !== "plane" && tops[0].kind !== "curve" ? [
         { label: "Stress test…", icon: "simulate", hint: "T", action: () => this.openSim("test") },
         { label: "Generative design…", icon: "sparkle", action: () => this.openSim("design") },
+        { label: "Motion…", icon: "play", action: () => this.openMotion() },
         { label: "Save to My parts", icon: "save", action: () => this.saveToMyParts(tops[0].id) },
         { sep: true as const },
       ] : []),
@@ -1405,12 +1408,26 @@ export class App {
   }
 
   private sim: SimPanel | null = null;
+  private motion: MotionPanel | null = null;
+
+  /** Motion simulation: fixed parts, joints, gravity, play. */
+  openMotion() {
+    if (this.motion?.isOpen) return;
+    if (this.sim?.isOpen) this.sim.close();
+    this.pattern?.close();
+    this.motion = new MotionPanel({
+      vp: this.vp, host: this.vp.renderer.domElement.parentElement!, store: this.store,
+      openSim: (mode) => this.openSim(mode),
+    });
+  }
 
   /** Open the simulation panel (stress test or generative design) for the selected part. */
   openSim(mode: SimMode) {
     if (this.sim?.isOpen) { this.sim.setMode(mode); return; }
+    if (this.motion?.isOpen) this.motion.close();
     this.pattern?.close();
     this.sim = new SimPanel({
+      openMotion: () => this.openMotion(),
       vp: this.vp,
       host: this.vp.renderer.domElement.parentElement!,
       selectedPart: () => {
@@ -2352,7 +2369,7 @@ export class App {
       else if (mod && k === "a") { e.preventDefault(); this.store.select(this.store.doc.nodes.map((n) => n.id)); }
       else if (mod) return;
       else if (k === "delete" || k === "backspace") { e.preventDefault(); this.deleteSelected(); }
-      else if (k === "escape") { if (this.sim?.isOpen) this.sim.close(); else this.store.select([]); }
+      else if (k === "escape") { if (this.motion?.isOpen) this.motion.close(); else if (this.sim?.isOpen) this.sim.close(); else this.store.select([]); }
       else if (k === "t") this.openSim("test");
       else if (k === "w" || k === "m") this.vp.toggleGizmo("translate");
       else if (k === "e" || k === "r") this.vp.toggleGizmo("rotate");

@@ -28,6 +28,8 @@ export interface SimHost {
   partKey(id: string): string;
   /** Add a generated shape (world-space triangles) to the design, optionally hiding the original part. */
   addGenerated(name: string, tris: Float32Array, fromId: string, hideOriginal: boolean): void;
+  /** Switch to the motion simulation panel. */
+  openMotion?(): void;
 }
 
 type Dir = "push" | "pull" | "-z" | "+z" | "+x" | "-x" | "+y" | "-y";
@@ -748,7 +750,7 @@ export class SimPanel {
     this.el.replaceChildren();
     put(this.el,
       h("div", { class: "sim-head" },
-        segmented([{ value: "test", label: "Stress test" }, { value: "design", label: "Generative design" }], this.mode, (m) => this.setMode(m), "sim-modes"),
+        segmented([{ value: "test", label: "Stress test" }, { value: "design", label: "Generative" }, { value: "motion", label: "Motion" }], this.mode as string, (m) => { if (m === "motion") { if (!this.running) { this.close(); this.app.openMotion?.(); } } else this.setMode(m as SimMode); }, "sim-modes"),
         h("span", { class: "spacer" }),
         button(null, "x", () => this.close(), { cls: "ghost tiny", title: "Close (Esc)" })),
       h("div", { class: "sim-body" }, ...body),
