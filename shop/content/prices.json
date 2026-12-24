@@ -1,0 +1,7 @@
+{
+  "currency": "nzd",
+  "sizes": {
+    "A1": { "cents": 7900, "confirmed": true },
+    "A0": { "cents": 12900, "confirmed": false }
+  }
+}

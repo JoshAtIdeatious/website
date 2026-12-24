@@ -1,0 +1,108 @@
+{
+ "app": "trail-map-studio",
+ "version": 1,
+ "shop": {
+  "region": "queenstown",
+  "slug": "wakatipu-illustrated",
+  "order": 5,
+  "status": "draft",
+  "title": "Wakatipu Illustrated",
+  "blurb": "No photo: clean shapes for forest, rock, snow and water, with hill shading.",
+  "detail": [
+   168.7,
+   -45.0
+  ]
+ },
+ "state": {
+  "view": {
+   "center": [
+    168.56,
+    -45.03
+   ],
+   "zoom": 10
+  },
+  "layers": [
+   {
+    "id": "h",
+    "preset": "doc-huts",
+    "name": "DOC huts",
+    "source": "doc",
+    "kind": "point",
+    "visible": true,
+    "style": {
+     "color": "#d9480f",
+     "size": 6,
+     "opacity": 1,
+     "casing": true,
+     "casingColor": "#ffffff",
+     "labels": true,
+     "labelSize": 11,
+     "labelColor": "#1b1b1b",
+     "icon": "hut",
+     "colorBy": "single",
+     "labelFont": "Open Sans Bold"
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   },
+   {
+    "id": "t",
+    "preset": "osm-all",
+    "name": "Trails",
+    "source": "osm",
+    "kind": "line",
+    "visible": true,
+    "style": {
+     "color": "#ff5a2b",
+     "width": 1.8,
+     "opacity": 1,
+     "dash": "solid",
+     "casing": true,
+     "casingColor": "#3a1a10",
+     "casingWidth": 0.6,
+     "labels": false,
+     "labelSize": 11,
+     "labelColor": "#1b1b1b",
+     "colorBy": "single",
+     "bike": "none",
+     "bikeColor": "#ffd400",
+     "show": "all",
+     "hideRoads": false,
+     "labelFont": "Open Sans Bold",
+     "hideTracks": true
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   }
+  ],
+  "print": {
+   "paper": "A1",
+   "orientation": "portrait",
+   "dpi": 300,
+   "scaleMode": "fixed",
+   "scale": 110000,
+   "title": "Wakatipu Illustrated",
+   "subtitle": "Forest, tussock, rock and ice",
+   "format": "pdf",
+   "quality": "target",
+   "targetMB": 150,
+   "legendScale": "0.75",
+   "creditsPlacement": "strip"
+  },
+  "look": {
+   "mode": "illustrated",
+   "strength": 1
+  },
+  "terrain": {
+   "labels": true,
+   "hillshade": false,
+   "contours": false
+  }
+ }
+}

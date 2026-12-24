@@ -1,0 +1,105 @@
+{
+ "app": "trail-map-studio",
+ "version": 1,
+ "shop": {
+  "region": "queenstown",
+  "slug": "queenstown-trails",
+  "order": 1,
+  "status": "existing",
+  "title": "Queenstown Trails",
+  "blurb": "The trails around town, Arrowtown and the Remarkables, over the latest aerial photos.",
+  "detail": [
+   168.83,
+   -44.945
+  ]
+ },
+ "state": {
+  "view": {
+   "center": [
+    168.745,
+    -45.005
+   ],
+   "zoom": 11.6
+  },
+  "layers": [
+   {
+    "id": "p",
+    "preset": "osm-peaks",
+    "name": "Peaks",
+    "source": "osm",
+    "kind": "point",
+    "visible": true,
+    "style": {
+     "color": "#5b3a1a",
+     "size": 4,
+     "opacity": 1,
+     "casing": true,
+     "casingColor": "#ffffff",
+     "labels": true,
+     "labelSize": 9,
+     "labelColor": "#1b1b1b",
+     "icon": "peak",
+     "colorBy": "single",
+     "labelFont": "Open Sans Bold",
+     "labelField": "name_ele"
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   },
+   {
+    "id": "t",
+    "preset": "osm-all",
+    "name": "Trails",
+    "source": "osm",
+    "kind": "line",
+    "visible": true,
+    "style": {
+     "color": "#ff5a2b",
+     "width": 1.8,
+     "opacity": 1,
+     "dash": "solid",
+     "casing": true,
+     "casingColor": "#3a1a10",
+     "casingWidth": 0.6,
+     "labels": false,
+     "labelSize": 11,
+     "labelColor": "#1b1b1b",
+     "colorBy": "single",
+     "bike": "color",
+     "bikeColor": "#ffd21f",
+     "show": "all",
+     "hideRoads": false,
+     "labelFont": "Open Sans Bold",
+     "hideTracks": true
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   }
+  ],
+  "print": {
+   "paper": "A1",
+   "orientation": "landscape",
+   "dpi": 300,
+   "scaleMode": "fixed",
+   "scale": 40000,
+   "title": "Queenstown Trails",
+   "subtitle": "Walking and biking from town to Arrowtown",
+   "format": "pdf",
+   "quality": "target",
+   "targetMB": 150,
+   "legendScale": "0.75",
+   "creditsPlacement": "strip"
+  },
+  "terrain": {
+   "labels": true,
+   "hillshade": false,
+   "contours": false
+  }
+ }
+}
