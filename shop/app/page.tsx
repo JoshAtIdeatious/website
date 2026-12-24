@@ -1,6 +1,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { getRegion, money, prices, regionSlugs } from '../lib/catalogue.ts'
+import { HeroVideo } from './hero-video.tsx'
 import { Marker } from './layout.tsx'
 
 export default function Home() {
@@ -9,13 +10,14 @@ export default function Home() {
   return (
     <>
       <section className="hero">
-        <Image src="/hero.webp" alt="" fill priority sizes="100vw" />
+        <HeroVideo />
         <div className="hero__card">
           <h1>For your wall, your heart, and your next adventure.</h1>
           <p>Trail maps of your part of New Zealand, printed to order in very high resolution.</p>
           <Link className="button" href="#regions">Find your region<Marker /></Link>
         </div>
       </section>
+      <p className="hero__credit">Imagery and elevation: Toitū Te Whenua LINZ, CC BY 4.0. Contains modified Copernicus Sentinel data. Trails © OpenStreetMap contributors.</p>
 
       <section className="regions" id="regions">
         <h2>Pick your patch</h2>

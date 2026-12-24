@@ -44,8 +44,14 @@ legend { padding: 0; font-weight: 700; margin-bottom: .6rem; }
 .foot p { max-width: 70ch; }
 
 /* Home */
-.hero { position: relative; min-height: min(78vh, 760px); display: flex; align-items: flex-end; padding: clamp(1rem, 4vw, 3rem); overflow: hidden; background: var(--green-pale); }
-.hero img { object-fit: cover; object-position: 55% 50%; }
+.hero { position: relative; min-height: min(78vh, 760px); display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; padding: clamp(1rem, 4vw, 3rem); overflow: hidden; background: var(--green-pale); }
+.hero picture { position: absolute; inset: 0; }
+.hero__film { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+video.hero__film { opacity: 0; transition: opacity .6s; }
+video.hero__film[data-started] { opacity: 1; }
+.hero__toggle { position: relative; order: 1; flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 50%; background: var(--paper); color: var(--ink); cursor: pointer; }
+.hero__toggle svg { width: 1.1rem; fill: currentColor; }
+.hero__credit { padding: .6rem clamp(1rem, 4vw, 3rem) 0; font-size: .8rem; color: #4d6458; }
 .hero__card { position: relative; background: var(--paper); border-radius: 14px; padding: clamp(1.5rem, 3.5vw, 2.75rem); max-width: 35rem; display: grid; gap: 1.1rem; justify-items: start; }
 .regions { padding: clamp(3rem, 7vw, 5.5rem) clamp(1rem, 4vw, 3rem) 0; display: grid; gap: 1.8rem; }
 .regions ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1.6fr 1fr; gap: clamp(1rem, 2.5vw, 2rem); }
@@ -116,6 +122,12 @@ legend { padding: 0; font-weight: 700; margin-bottom: .6rem; }
   .shop, .ask, .regions ul { grid-template-columns: minmax(0, 1fr); }
   .stage { position: static; }
   .stage__view { max-height: none; width: 100%; }
+}
+@media (max-width: 700px) {
+  .hero { min-height: min(88svh, 166vw); flex-direction: column; justify-content: flex-end; }
+  .hero__film { object-position: 50% 0; }
+  .hero__toggle { order: 0; }
+  .hero__card { width: 100%; gap: .8rem; padding: 1.25rem; }
 }
 @media (max-width: 480px) {
   .sizes span { padding: .7rem; font-size: .95rem; }
