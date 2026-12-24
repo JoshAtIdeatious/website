@@ -29,7 +29,7 @@ Buy > Stripe Checkout (NZ addresses only) > `/api/stripe-webhook` > an email to 
 
 ## Home page video
 
-`public/hero/` holds the flyover: `wide` for computers, `tall` for screens up to 700 px, each as AV1 and H.264 plus a still of the first frame. It is made in `trail-maps/hero-video/` (branch `claude/project-thread-0mxwxb`). To swap it, replace the files under the same names. People who ask for less motion or less data get the still and a play button.
+`public/hero/` holds the flyover: `wide` for computers, `tall` for screens up to 700 px, each as AV1 and H.264 plus a still of the first frame. It is made in `trail-maps/hero-video/` (branch `claude/project-thread-0mxwxb`). To swap it, replace the files under the same names and raise the number in `app/hero-video.tsx`. People who ask for less motion or less data get the still and a play button.
 
 ## Going live
 
