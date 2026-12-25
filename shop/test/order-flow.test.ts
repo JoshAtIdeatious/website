@@ -195,9 +195,8 @@ test('With no Gelato product set, the order still reaches the owner, flagged', a
 const { POST: buyCustom } = await import('../app/api/custom-checkout/route.ts')
 const { GET: openDesign } = await import('../app/api/custom-design/route.ts')
 const { DEFAULT_DESIGN, cleanDesign } = await import('../public/map/js/design.js')
-// The longest route the builder allows, wandering about like a real recording.
-const long = { ...DEFAULT_DESIGN, title: 'Our Tāhuna', shape: 'landscape', look: 'illustrated', routes: [{ name: 'Big day', colour: '#1477d4', lines: [Array.from({ length: 4000 }, (_, i) => [168 + i * 0.0004 + Math.sin(i * 7) * 0.003, -45 + Math.cos(i * 11) * 0.004])] }] }
-const order = (o = {}) => buyCustom(new Request('https://shop.test/api/custom-checkout', { method: 'POST', body: JSON.stringify({ design: long, size: 'A0', material: 'canvas', from: 'poster', ...o }) }))
+const mine = { ...DEFAULT_DESIGN, title: 'Our Tāhuna', turn: 35.5, shape: 'landscape', look: 'illustrated', marker: [168.66, -45.03] }
+const order = (o = {}) => buyCustom(new Request('https://shop.test/api/custom-checkout', { method: 'POST', body: JSON.stringify({ design: mine, size: 'A0', material: 'canvas', from: 'poster', ...o }) }))
 
 test('A design of someone’s own is paid for, kept with its order and emailed ready to print', async () => {
   assert.equal((await order()).status, 200)
@@ -213,14 +212,14 @@ test('A design of someone’s own is paid for, kept with its order and emailed r
   assert.match(m.subject, /Your own map, illustrated A0 canvas/)
   assert.match(m.text, /https:\/\/shop\.test\/design\?order=cs_test_1/)
   assert.match(m.text, /map\.pdf A0 300 40/)
-  assert.deepEqual(JSON.parse(Buffer.from(m.attachments[0].content, 'base64').toString()), cleanDesign(long))
+  assert.deepEqual(JSON.parse(Buffer.from(m.attachments[0].content, 'base64').toString()), cleanDesign(mine))
 
   const opened = await (await openDesign(new Request('https://shop.test/api/custom-design?order=cs_test_1'))).json()
-  assert.deepEqual(opened, { design: cleanDesign(long) })          // and nothing about the buyer
+  assert.deepEqual(opened, { design: cleanDesign(mine) })          // and nothing about the buyer
 })
 
 test('Broken designs, odd sizes and a live key are refused', async () => {
-  for (const o of [{ design: null }, { design: { v: 1 } }, { design: { ...long, v: 9 } }, { size: 'A9' }, { material: 'framed' }, { material: undefined }]) assert.equal((await order(o)).status, 400)
+  for (const o of [{ design: null }, { design: { v: 1 } }, { design: { ...mine, v: 9 } }, { size: 'A9' }, { material: 'framed' }, { material: undefined }]) assert.equal((await order(o)).status, 400)
   process.env.STRIPE_SECRET_KEY = 'sk_live_x'
   assert.equal((await order({ size: 'A1', material: 'paper' })).status, 409)
   assert.equal(calls.length, 0)

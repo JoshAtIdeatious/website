@@ -5,7 +5,7 @@ import { Designer } from './designer.tsx'
 import { Workbench } from './workbench.tsx'
 import './design.css'
 
-export const metadata: Metadata = { title: 'Design your own trail map', description: 'Pick a place in New Zealand, choose a style, add your own route, and see it on a wall before you buy it.' }
+export const metadata: Metadata = { title: 'Design your own trail map', description: 'Design a printed trail map of any place in New Zealand. Choose the area, style, trails, size and material.' }
 
 // Lettering for the maps themselves, the same as on the prints.
 const FONTS = 'https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=Libre+Caslon+Text:wght@700&family=Caveat:wght@500;600;700&display=swap'

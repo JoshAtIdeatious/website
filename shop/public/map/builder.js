@@ -1,10 +1,10 @@
-// The map builder's workings: visitors frame a place, choose a look, and add their own route and
-// words. app/design/ has its page, and takes over once there's a map to hang. The map on screen is the print sheet itself, laid out at its
+// The map builder's workings: visitors frame a place, choose a style, and add a marker and a
+// title. app/design/ has its page, and takes over once there's a map to hang. The map on screen is the print sheet itself, laid out at its
 // nominal size and shrunk to fit, so line widths, labels and names land in the same spots.
 import {
-  SIZES, LIMITS, TRAIL_COLOURS, ROUTE_COLOURS, PIN_ICONS, DEFAULT_DESIGN, SHEET,
+  SIZES, LIMITS, TRAIL_COLOURS, DEFAULT_DESIGN, SHEET,
   cleanDesign, designGeometry, designToState, designTopo, AERIAL_MIN_ZOOM, MOSAIC, loadTrails, drawDesign, loadDesignFonts, sheetLayout,
-  zoomForKm, kmForZoom, coordText, linesFromGeoJSON, boundsOfLines, packDesign, unpackDesign,
+  zoomForKm, kmForZoom, turnOf, sheetBox, coordText, packDesign, unpackDesign,
 } from './js/design.js';
 import { buildStyle, attachIcons } from './js/style.js';
 import { getKey, loadTopoStyle } from './js/linz.js';
@@ -12,9 +12,8 @@ import { register as registerPmtiles } from './js/data.js';
 import { registerNet } from './js/net.js';
 import { registerFx, setFxKey } from './js/looks.js';
 import { surveysFor } from './js/surveys.js';
-import { parseFile } from './js/sources.js';
 
-const STORE = 'tm.builder.v1';
+const STORE = 'tm.builder.v2';
 const clone = o => structuredClone(o);
 
 // Starting points: [name, slug, centre, km across].
@@ -47,12 +46,12 @@ async function startingDesign() {
     try {
       const res = await fetch(`/api/custom-design?order=${encodeURIComponent(order)}`);
       design = cleanDesign((await res.json()).design); return;
-    } catch { toast('That order’s design didn’t open, so here’s a fresh one.'); }
+    } catch { toast('That order’s design couldn’t be opened.'); }
   }
   const linked = new URLSearchParams(location.hash.slice(1)).get('d');
   if (linked) {
     try { design = await unpackDesign(linked); history.replaceState(null, '', location.pathname + location.search); return; }
-    catch { toast('That link didn’t hold a design we could open, so here’s a fresh one.'); }
+    catch { toast('That link couldn’t be opened.'); }
   }
   const want = (params.get('region') || '').toLowerCase();
   let saved = null;
@@ -120,33 +119,33 @@ function layoutSheet() {
 
 // Puts the map where the design says.
 function frameMap() {
-  map.jumpTo({ center: design.at, zoom: zoomForKm(design.km, design.at[1]) });
+  map.jumpTo({ center: design.at, zoom: zoomForKm(design.km, design.at[1]), bearing: design.turn });
 }
 
 function startMap() {
   layoutSheet();
   try {
     map = new maplibregl.Map({
-      container: $('#map'), style: styleNow(scale * dpr()), center: design.at, zoom: zoomForKm(design.km, design.at[1]),
-      pixelRatio: scale * dpr(), attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false,
+      container: $('#map'), style: styleNow(scale * dpr()), center: design.at, zoom: zoomForKm(design.km, design.at[1]), bearing: design.turn,
+      // It turns (right drag, or two fingers) but never tilts.
+      pixelRatio: scale * dpr(), attributionControl: false, pitchWithRotate: false, touchPitch: false, maxPitch: 0,
       fadeDuration: 0, keyboard: true, doubleClickZoom: true,
       // Limits at the latitude where they're tightest, so a view can never be outside what a design allows.
       minZoom: zoomForKm(LIMITS.maxKm, -34), maxZoom: zoomForKm(LIMITS.minKm, -47.5),
     });
   } catch {
-    $('#busy').textContent = 'This browser can’t draw maps (WebGL is off). Try another one.'; $('#busy').classList.add('on');
+    $('#busy').textContent = 'This browser can’t show the map. Try a different browser.'; $('#busy').classList.add('on');
     return;
   }
-  map.touchZoomRotate.disableRotation();
   attachIcons(map);
   frameMap();
-  map.on('move', () => requestAnimationFrame(drawOver));
+  map.on('move', () => { design.turn = turnOf(map.getBearing()); syncTurn(); requestAnimationFrame(drawOver); });
   map.on('moveend', readMap);
   map.on('dataloading', () => $('#busy').classList.add('on'));
   map.on('idle', () => $('#busy').classList.remove('on'));
   map.on('click', onMapClick);
   map.on('error', e => {
-    if ([401, 403].includes(e?.error?.status)) toast('The map service turned us away. Please try again in a few minutes.');
+    if ([401, 403].includes(e?.error?.status)) toast('The map isn’t loading. Try again in a few minutes.');
     else console.warn(e?.error?.message || e);
   });
   // Contours need LINZ's own styling, which arrives separately.
@@ -160,6 +159,7 @@ let shownKm = null;
 function readMap() {
   const c = map.getCenter();
   design.at = [+c.lng.toFixed(5), +c.lat.toFixed(5)];
+  design.turn = turnOf(map.getBearing());
   design.km = +kmForZoom(map.getZoom(), c.lat).toFixed(3);
   // Line widths and detail follow the area covered.
   if (shownKm !== design.km) restyle();
@@ -172,7 +172,7 @@ function restyle() {
   shownKm = design.km;
   if (!map) return;
   const st = designToState(design);
-  if (st.terrain.contours && !topo) loadTopoStyle().then(s => { topo = designTopo(s); restyle(); }).catch(() => toast('Contours didn’t load. Try switching them off and on.'));
+  if (st.terrain.contours && !topo) loadTopoStyle().then(s => { topo = designTopo(s); restyle(); }).catch(() => toast('Contours didn’t load. Try again.'));
   map.setStyle(styleNow(scale * dpr()), { diff: true });
   $('#attrib-eox').hidden = !st.imagery.base.startsWith('eox');
 }
@@ -183,16 +183,8 @@ function drawOver() {
   const geo = designGeometry(design, { dpi: scale * dpr() * SHEET * 25.4 / SIZES.A1[0] });
   ctx.clearRect(0, 0, c.width, c.height);
   drawDesign(ctx, { design }, { ...geo, devW: c.width, devH: c.height });
-  if (mode?.pts) {
-    const k = scale * dpr();
-    for (const p of mode.pts) {
-      const q = map.project(p);
-      ctx.beginPath(); ctx.arc(q.x * k, q.y * k, 4.5 * dpr(), 0, 7); ctx.fillStyle = '#fff'; ctx.fill();
-      ctx.lineWidth = 2 * dpr(); ctx.strokeStyle = '#22362c'; ctx.stroke();
-    }
-  }
   // Fetch any lettering this text still needs, then draw once more with it.
-  const need = [design.look, design.font, design.title, design.subtitle, ...design.pins.map(p => p.label), ...design.routes.map(r => r.name)].join('|');
+  const need = [design.look, design.font, design.title, design.subtitle].join('|');
   if (need !== fontsFor) { fontsFor = need; loadDesignFonts(design).then(drawOver); }
 }
 
@@ -205,6 +197,18 @@ function changed({ style = true, layout = false } = {}) {
 
 $('#zoom-in').onclick = () => map?.zoomIn();
 $('#zoom-out').onclick = () => map?.zoomOut();
+
+// The slider runs the way the map turns on screen, which is the opposite of a bearing. It catches on north.
+$('#turn').oninput = e => { const v = +e.target.value; map?.jumpTo({ bearing: Math.abs(v) < 4 ? 0 : -v }); };
+$('#north').onclick = $('#north-up').onclick = () => map?.easeTo({ bearing: 0, duration: 300 });
+function syncTurn() {
+  const v = -design.turn || 0;
+  if (Math.abs(+$('#turn').value - v) >= 1) $('#turn').value = v;
+  const words = v ? `${Math.round(Math.abs(v))}° ${v > 0 ? 'right' : 'left'}` : 'North is up';
+  $('#turn-now').textContent = words; $('#turn').setAttribute('aria-valuetext', words);
+  $('#north-up').hidden = !v;
+  $('#north svg').style.transform = `rotate(${v}deg)`;
+}
 let sizeTimer;
 const watching = new ResizeObserver(() => {
   if (!$('#stage').clientWidth) return;               // hidden while the map hangs on the wall
@@ -213,10 +217,10 @@ watching.observe($('#stage'));
 
 // ---- Steps ---------------------------------------------------------------------------------------
 
-const STEPS = ['place', 'look', 'trails', 'yours', 'words'];
+const STEPS = ['place', 'look', 'trails', 'marker', 'title'];
 let step = 0;
 function go(i, focus = false) {
-  if (mode) endMode();
+  if (placing) endPlacing();
   step = Math.max(0, Math.min(STEPS.length - 1, i));
   STEPS.forEach((s, n) => {
     $(`#s-${s}`).hidden = n !== step;
@@ -226,7 +230,7 @@ function go(i, focus = false) {
   if (focus) $(`#t-${STEPS[step]}`).focus();
   $('.body').scrollTop = 0;
   $('#back').hidden = step === 0;
-  $('#next').textContent = step < STEPS.length - 1 ? `Next: ${$(`#t-${STEPS[step + 1]}`).textContent.toLowerCase()}` : 'See it on your wall';
+  $('#next').textContent = step < STEPS.length - 1 ? `Next: ${$(`#t-${STEPS[step + 1]}`).textContent.toLowerCase()}` : 'Preview and order';
 }
 STEPS.forEach((s, i) => { $(`#t-${s}`).onclick = () => go(i); });
 $('.steps').onkeydown = e => { if (e.key === 'ArrowRight') go(step + 1, true); else if (e.key === 'ArrowLeft') go(step - 1, true); };
@@ -250,6 +254,7 @@ $$('[data-group]').forEach(g => g.addEventListener('click', e => {
 $$('[data-check]').forEach(c => c.addEventListener('change', () => { write(c.dataset.check, c.checked); changed({ style: c.dataset.check !== 'key' }); }));
 
 function syncControls() {
+  syncTurn();
   $('#photo-pick').hidden = !surveys.length || design.look !== 'satellite';
   $$('[data-group]').forEach(g => g.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === read(g.dataset.group))));
   $$('[data-check]').forEach(c => { c.checked = read(c.dataset.check); });
@@ -257,7 +262,10 @@ function syncControls() {
   $('#contour-note').hidden = design.km <= 60;
   for (const k of ['title', 'subtitle']) if (document.activeElement !== $(`#${k}`)) $(`#${k}`).value = design[k];
   $('#title').placeholder = place.slice(0, LIMITS.title); $('#subtitle').placeholder = coordText(design.at);
+  $('#tone').hidden = design.look !== 'blank';
   $('#lettering').hidden = !design.title.trim();
+  $('#place-marker').textContent = design.marker ? 'Move marker' : 'Place marker';
+  $('#remove-marker').hidden = !design.marker;
 }
 
 for (const k of ['title', 'subtitle']) $(`#${k}`).addEventListener('input', e => { design[k] = e.target.value; changed({ style: false }); });
@@ -272,10 +280,8 @@ function checkPhoto() {
   photoReady = (async () => {
     await new Promise(r => setTimeout(r, 350));
     if (no !== photoNo) return;
-    const { w, h } = sheetLayout(design), [lng, lat] = design.at;
-    const dy = design.km * h / SHEET / 2 / 111.2, dx = design.km * w / SHEET / 2 / (111.32 * Math.cos(lat * Math.PI / 180));
     let found;
-    try { found = await surveysFor([lng - dx, lat - dy, lng + dx, lat + dy]); } catch { return; }   // keep what's showing
+    try { found = await surveysFor(sheetBox(design)); } catch { return; }   // keep what's showing
     if (no !== photoNo) return;
     surveys = found;
     if (design.photo !== 'mix' && !surveys.some(s => s.id === design.photo)) {
@@ -316,7 +322,7 @@ async function search() {
   let all;
   try { all = await loadPlaces(); } catch { all = null; }
   if (no !== searchNo) return;                         // they've typed more since
-  if (!all) { ul.innerHTML = '<li>Search isn’t loading. You can still drag the map.</li>'; ul.hidden = false; return; }
+  if (!all) { ul.innerHTML = '<li>Search isn’t working. Drag the map instead.</li>'; ul.hidden = false; return; }
   const hits = [];
   all.forEach((p, i) => {
     const at = p[5].indexOf(q);
@@ -335,7 +341,7 @@ async function search() {
     li.append(sm); li.onpointerdown = e => { e.preventDefault(); choose(i); };
     ul.append(li);
   });
-  if (!found.length) ul.innerHTML = '<li>Nothing by that name. Try a nearby town, then drag the map.</li>';
+  if (!found.length) ul.innerHTML = '<li>No results. Try a nearby town.</li>';
   ul.hidden = false; $('#q').setAttribute('aria-expanded', 'true');
   mark(found.length ? 0 : -1);
 }
@@ -365,108 +371,28 @@ REGIONS.forEach(([name, , at, km]) => {
   $('#regions').append(b);
 });
 
-// ---- Routes and pins ------------------------------------------------------------------------------------------
+// ---- Marker ---------------------------------------------------------------------------------------------------
 
-let mode = null;                                       // { pts, route } while drawing, { pin: true } while placing
-function startMode(m, msg) {
-  mode = m;
-  $('#hint span').textContent = msg; $('#hint-undo').hidden = !m.pts; $('#hint-done').textContent = m.pts ? 'Done' : 'Cancel'; $('#hint').hidden = false;
-  $('#stage').classList.add('placing');
+let placing = false;
+$('#place-marker').onclick = () => {
+  if (!map) return;
+  placing = true;
+  $('#hint').hidden = false; $('#stage').classList.add('placing');
   map.doubleClickZoom.disable();
-}
-function endMode() {
-  const m = mode; mode = null;
+};
+function endPlacing() {
+  placing = false;
   $('#hint').hidden = true; $('#stage').classList.remove('placing');
   map.doubleClickZoom.enable();
-  if (m?.route && m.pts.length < 2) design.routes = design.routes.filter(r => r !== m.route);
-  renderItems(); changed();
 }
 function onMapClick(e) {
-  if (!mode) return;
-  const at = [+e.lngLat.lng.toFixed(5), +e.lngLat.lat.toFixed(5)];
-  if (mode.pin) {
-    design.pins.push({ at, label: '', icon: 'heart' });
-    endMode();
-    $('#pins li:last-child input')?.focus();
-    return;
-  }
-  if (mode.pts.length >= 500) { toast('That’s 500 points, which is as far as drawing goes. A GPX can hold more.'); return; }
-  mode.pts.push(at); drawnLine();
+  if (!placing) return;
+  design.marker = [+e.lngLat.lng.toFixed(5), +e.lngLat.lat.toFixed(5)];
+  endPlacing(); changed({ style: false });
 }
-function drawnLine() {
-  mode.route.lines = [mode.pts];
-  const has = design.routes.includes(mode.route);
-  if (mode.pts.length > 1 && !has) design.routes.push(mode.route);
-  if (mode.pts.length < 2 && has) design.routes = design.routes.filter(r => r !== mode.route);
-  changed();
-}
-$('#hint-undo').onclick = () => { mode.pts.pop(); drawnLine(); };
-$('#hint-done').onclick = endMode;
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && mode) endMode(); }, { signal });
-
-const nextColour = () => ROUTE_COLOURS.find(c => !design.routes.some(r => r.colour === c)) || ROUTE_COLOURS[0];
-const roomForRoute = () => { if (design.routes.length < LIMITS.routes) return true; toast(`${LIMITS.routes} routes is the limit. Remove one first.`); return false; };
-$('#draw').onclick = () => { if (map && roomForRoute()) startMode({ pts: [], route: { name: '', colour: nextColour(), lines: [] } }, 'Tap along your route'); };
-$('#add-pin').onclick = () => {
-  if (!map) return;
-  if (design.pins.length >= LIMITS.pins) { toast(`${LIMITS.pins} pins is the limit. Remove one first.`); return; }
-  startMode({ pin: true }, 'Tap the map to drop your pin');
-};
-
-async function addFile(file) {
-  if (!file || !roomForRoute()) return;
-  if (file.size > 30e6) { toast('That file is over 30 MB. Try exporting just the one activity.'); return; }
-  try {
-    const { data } = await parseFile(file);
-    const used = design.routes.reduce((n, r) => n + r.lines.reduce((m, l) => m + l.length, 0), 0);
-    const lines = linesFromGeoJSON(data, Math.min(2500, LIMITS.points - used));
-    if (!lines.length) throw new Error('no line');
-    const inNZ = lines.flat().some(([x, y]) => (x > 165 || x < -175) && y < -33 && y > -53);
-    if (!inNZ) { toast('That route is outside Aotearoa, and our maps stop at the beach.'); return; }
-    const name = (data.features.find(f => f.properties?.name)?.properties.name || file.name.replace(/\.[^.]+$/, '')).trim();
-    design.routes.push({ name: [...name].slice(0, LIMITS.name).join(''), colour: nextColour(), lines });
-    fitLines(lines);
-    renderItems(); changed();
-  } catch { toast('Couldn’t find a route in that file. GPX exports from Strava, Garmin and most watches work.'); }
-}
-function fitLines(lines) {
-  const b = boundsOfLines(lines), lat = (b[1] + b[3]) / 2, { w, h } = sheetLayout(design);
-  const wkm = (b[2] - b[0]) * 111.32 * Math.cos(lat * Math.PI / 180), hkm = (b[3] - b[1]) * 110.6;
-  design.at = [(b[0] + b[2]) / 2, lat];
-  design.km = Math.min(LIMITS.maxKm, Math.max(3, 1.25 * Math.max(wkm / (w / SHEET), hkm / (h / SHEET))));
-  if (map) { frameMap(); readMap(); }
-}
-$('#gpx').onchange = e => { addFile(e.target.files[0]); e.target.value = ''; };
-$('#stage').addEventListener('dragover', e => e.preventDefault());
-$('#stage').addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files[0]) { go(3); addFile(e.dataTransfer.files[0]); } });
-
-const PIN_SVG = {
-  heart: '<path d="M12 20C2 13 5 4 12 9c7-5 10 4 0 11z"/>', star: '<path d="m12 3 2.7 6.2 6.7.6-5 4.4 1.5 6.6L12 17.3 6.100 20.800l1.500-6.600-5-4.400 6.700-.6z"/>',
-  flag: '<path d="M6 3v18h2v-7l11-4L8 5V3z"/>', dot: '<circle cx="12" cy="12" r="6"/>',
-};
-function itemRow(list, item, field, placeholder, options, onPick) {
-  const li = document.createElement('li'), input = document.createElement('input'), del = document.createElement('button'), dots = document.createElement('div');
-  input.type = 'text'; input.maxLength = LIMITS.name; input.value = item[field]; input.placeholder = placeholder; input.setAttribute('aria-label', placeholder);
-  input.oninput = () => { item[field] = input.value; changed({ style: false }); };
-  del.type = 'button'; del.className = 'link'; del.textContent = 'Remove';
-  del.onclick = () => { design[list] = design[list].filter(x => x !== item); renderItems(); changed(); };
-  dots.className = 'dots';
-  for (const [v, html, label] of options) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.innerHTML = html; b.setAttribute('aria-label', label); b.setAttribute('aria-pressed', onPick(item) === v);
-    b.onclick = () => { onPick(item, v); renderItems(); changed(); };
-    dots.append(b);
-  }
-  li.append(input, del, dots);
-  return li;
-}
-const COLOUR_NAMES = ['Blue', 'Purple', 'Orange', 'Green', 'Black'];
-function renderItems() {
-  $('#routes').replaceChildren(...design.routes.map(r => itemRow('routes', r, 'name', 'Name this route',
-    ROUTE_COLOURS.map((c, i) => [c, `<i style="background:${c}"></i>`, COLOUR_NAMES[i]]), (it, v) => (v ? (it.colour = v) : it.colour))));
-  $('#pins').replaceChildren(...design.pins.map(p => itemRow('pins', p, 'label', 'Label this pin',
-    PIN_ICONS.map(k => [k, `<svg viewBox="0 0 24 24" fill="#d6453d">${PIN_SVG[k]}</svg>`, k]), (it, v) => (v ? (it.icon = v) : it.icon))));
-}
+$('#remove-marker').onclick = () => { design.marker = null; changed({ style: false }); };
+$('#hint-cancel').onclick = endPlacing;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && placing) endPlacing(); }, { signal });
 
 // ---- Up close ------------------------------------------------------------------------------------------------------
 
@@ -479,7 +405,7 @@ $('#closeup').onclick = () => {
   const inner = document.createElement('div');
   Object.assign(inner.style, { width: `${host.clientWidth / k}px`, height: `${host.clientHeight / k}px`, transform: `scale(${k})` });
   host.replaceChildren(inner);
-  closeMap = new maplibregl.Map({ container: inner, style: styleNow(k * dpr()), center: design.at, zoom: map.getZoom(), pixelRatio: k * dpr(),
+  closeMap = new maplibregl.Map({ container: inner, style: styleNow(k * dpr()), center: design.at, zoom: map.getZoom(), bearing: design.turn, pixelRatio: k * dpr(),
     attributionControl: false, dragRotate: false, touchPitch: false, scrollZoom: false, doubleClickZoom: false, touchZoomRotate: false, boxZoom: false, keyboard: false, fadeDuration: 0 });
   attachIcons(closeMap);
 };
@@ -499,7 +425,7 @@ async function picturesOf() {
     Object.assign(host.style, { position: 'fixed', left: '-99999px', top: '0', width: `${w * perMm}px`, height: `${h * perMm}px` });
     document.body.append(host);
     const zoom = zoomForKm(design.km, design.at[1]), pr = pxPerMm / perMm;
-    const m = new maplibregl.Map({ container: host, style: styleNow(pr), center: design.at, zoom, pixelRatio: pr, preserveDrawingBuffer: true, interactive: false, attributionControl: false, fadeDuration: 0, maxCanvasSize: [8192, 8192] });
+    const m = new maplibregl.Map({ container: host, style: styleNow(pr), center: design.at, zoom, bearing: design.turn, pixelRatio: pr, preserveDrawingBuffer: true, interactive: false, attributionControl: false, fadeDuration: 0, maxCanvasSize: [8192, 8192] });
     try {
       attachIcons(m);
       m.jumpTo({ center: m.unproject([(w - W / 2) * perMm, (h - H / 2) * perMm]) });
@@ -524,34 +450,34 @@ async function picturesOf() {
 let hanging = false;
 async function hang() {
   if (hanging || !map) return;
-  if (mode) endMode();
+  if (placing) endPlacing();
   hanging = true; root.inert = true; $('#hanging').hidden = false;
   try {
     await photoReady;
     await loadTrails(design);
     const done = cleanDesign(design), art = await picturesOf();
     if (!signal.aborted) onHang({ design: done, art });
-  } catch (err) { console.error(err); toast('Your map didn’t finish loading. Check your connection and try again.'); }
+  } catch (err) { console.error(err); toast('The preview didn’t load. Check your connection and try again.'); }
   hanging = false; root.inert = false; $('#hanging').hidden = true;
 }
 
 const link = async () => `${location.origin}${location.pathname}#d=${await packDesign(design)}`;
 $('#restart').onclick = () => {
-  if (mode) endMode();
+  if (placing) endPlacing();
   const before = { design, place };
   design = clone(DEFAULT_DESIGN); place = 'Queenstown';
-  renderItems(); changed({ layout: true }); go(0);
+  changed({ layout: true }); go(0);
   // Undo beats an "are you sure?".
   const t = $('#toast'), b = document.createElement('button');
-  toast('Started again. ', 9000);
-  b.type = 'button'; b.className = 'link'; b.style.color = '#fff'; b.textContent = 'Bring mine back';
-  b.onclick = () => { ({ design, place } = before); renderItems(); changed({ layout: true }); t.hidden = true; };
+  toast('Design cleared. ', 9000);
+  b.type = 'button'; b.className = 'link'; b.style.color = '#fff'; b.textContent = 'Undo';
+  b.onclick = () => { ({ design, place } = before); changed({ layout: true }); t.hidden = true; };
   t.append(b);
 };
 
 // ---- Go --------------------------------------------------------------------------------------------------------------------
 
-go(params.has('wall') || order ? STEPS.length - 1 : 0); renderItems(); syncControls();
+go(params.has('wall') || order ? STEPS.length - 1 : 0); syncControls();
 startMap();
 checkTrails();
 if (params.has('wall') || order) hang();             // back from the payment page, or looking at an order

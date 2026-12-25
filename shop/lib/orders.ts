@@ -7,7 +7,8 @@ export const cleanFrom = (v: unknown) => (typeof v === 'string' ? v.toLowerCase(
 
 /** What a printer needs to know of a map: one of the shop's, or a customer's own design (custom.ts). */
 export type Printable = Pick<MapItem, 'name' | 'file' | 'orientation'>
-export type ForSale = Printable & Pick<MapItem, 'region' | 'slug' | 'style' | 'season' | 'status' | 'href'> & {
+export type ForSale = Printable & Pick<MapItem, 'region' | 'slug' | 'season' | 'status' | 'href'> & {
+  style: MapItem['style'] | 'blank'
   image?: string
   /** more to keep with the order, on top of the usual */
   extra?: Record<string, string>

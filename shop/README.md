@@ -45,6 +45,10 @@ Canvas sides show the map carrying on past its edge, because mirroring the edge 
 - `app/design/` is the page. `workbench.tsx` lays out the steps, `public/map/builder.js` runs them, and `designer.tsx` hands the finished map to `app/picker/` with pictures drawn in the visitor's browser.
 - The map drawing is Trail Map Studio's own code, so the preview matches the print. `tools/copy-map-code.mjs` copies it from `../trail-maps/js` into `public/map` before every dev, build and test; the copy isn't in git. `js/design.js` there checks a design and lays out the sheet.
 - MapLibre is held at 4.7.1 because prints are drawn with that version. `npm audit` flags it for a hole in its popups and credits box; the builder uses neither, so keep it that way.
+- The map turns to any angle but stays flat (Josh wants 2D). `turn` in a design is which way is up, in degrees clockwise from north; when it isn't north, a very small compass joins the key.
+- Styles are the shop's two plus Blank, light or dark (`TONES` in `design.js`): the trails on plain paper, in their usual colours.
+- One large marker can be placed. No customer routes or GPX: Josh had them taken out (2026-12-25).
+- Wording: plain labels that say what a thing does. No jokes or chat (Josh).
 - No Season step: the winter imagery only covers Milford to Wānaka, and isn't online.
 - Links: `?region=wanaka` opens on a place, `#d=...` holds a whole shared design, `?order=...` opens a paid order's design.
 - The design is kept in pieces in the order's Stripe metadata (`lib/custom.ts`). The order email has it attached with the command that makes the print file.

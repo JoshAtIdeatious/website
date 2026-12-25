@@ -15,10 +15,11 @@ import { trailsIn } from './trail-tiles.js';
 
 export const SIZES = { A2: [420, 594], A1: [594, 841], A0: [841, 1189] };   // mm, portrait. The shop decides what's for sale.
 export const BLEED = 3, SIDES = 40;                          // mm added to every side for trimming; printers want the picture to run past the cut. A canvas needs SIDES, to wrap round its frame
-export const LIMITS = { bytes: 120_000, title: 40, subtitle: 80, name: 40, routes: 6, pins: 8, points: 4000, minKm: 2, maxKm: 1600 };
+export const LIMITS = { bytes: 5000, title: 40, subtitle: 80, minKm: 2, maxKm: 1600 };
 
-// The shop's two styles. No season: winter imagery only covers Milford to Wānaka (season.js).
-export const LOOKS = { satellite: 'Satellite', illustrated: 'Illustrated' };
+// The shop's two styles, and Blank: the trails on plain paper. No season: winter imagery only covers Milford to Wānaka (season.js).
+export const LOOKS = { satellite: 'Satellite', illustrated: 'Illustrated', blank: 'Blank' };
+export const TONES = { light: '#f7f7f5', dark: '#161616' };       // Blank's paper
 // Lines need more help to stand out on a drawn map. The same numbers as shop/content/looks/illustrated-summer.json.
 const DRAWN = { widen: 1.35, casingWidth: 0.8 };
 export const TITLE_FONTS = { bold: 'Barlow Condensed', classic: 'Libre Caslon Text', hand: 'Caveat' };
@@ -30,16 +31,13 @@ export const TRAIL_COLOURS = {
   ink: { label: 'Ink', walk: '#22362c', bike: '#2f86b5', casing: '#ffffff' },
 };
 export const WEIGHTS = { fine: 0.7, regular: 1, bold: 1.45 };
-// No pink here: that means 4WD.
-export const ROUTE_COLOURS = ['#1477d4', '#7b3fe4', '#e8590c', '#12805c', '#111111'];
-export const PIN_ICONS = ['heart', 'star', 'flag', 'dot'];
 
 // Clean, like every map in the shop: just the map and its trails. Names are there to switch on.
 export const DEFAULT_DESIGN = {
-  v: 1, at: [168.6626, -45.0112], km: 16, shape: 'portrait', look: 'satellite', photo: 'otago-2017-2019-0.3m',
+  v: 1, at: [168.6626, -45.0112], km: 16, turn: 0, shape: 'portrait', look: 'satellite', tone: 'light', photo: 'otago-2017-2019-0.3m',
   trails: { show: 'all', colour: 'pastel', weight: 'regular', names: false },
   show: { places: false, peaks: false, huts: false, roads: true, contours: false, fourwd: true },
-  title: 'Adventure Trails', subtitle: '', font: 'classic', key: true, routes: [], pins: [],
+  title: 'Adventure Trails', subtitle: '', font: 'bold', key: true, marker: null,
 };
 
 // ---- Validation ---------------------------------------------------------------------------
@@ -51,33 +49,24 @@ const lngLat = c => {
   const lng = ((c[0] + 180) % 360 + 360) % 360 - 180;
   return Math.abs(c[1]) <= 85 ? [+lng.toFixed(5), +c[1].toFixed(5)] : null;
 };
+// Which way is up on the sheet, in degrees clockwise from north, -180 to 180. 0 is north up.
+export const turnOf = v => +(((v + 180) % 360 + 360) % 360 - 180).toFixed(1) || 0;
 const bool = (v, def) => (typeof v === 'boolean' ? v : def);
 
 // Returns a clean copy holding only known fields with sane values, so it's safe to store and
 // render whatever was sent. Throws an Error with a customer-readable message if it can't.
 export function cleanDesign(input) {
   const D = DEFAULT_DESIGN, d = input && typeof input === 'object' ? input : {};
-  if (d.v !== 1) throw new Error('This design was made with a different version of the map builder.');
+  if (d.v !== 1) throw new Error('This design is from a different version of the map builder.');
   const at = lngLat(d.at);
   if (!at || typeof d.km !== 'number' || !isFinite(d.km)) throw new Error('This design has no map area.');
   const t = d.trails || {}, s = d.show || {};
-  let left = LIMITS.points;
-  const routes = (Array.isArray(d.routes) ? d.routes : []).slice(0, LIMITS.routes).map(r => ({
-    name: text(r?.name, LIMITS.name).trim(),
-    colour: oneOf(r?.colour, ROUTE_COLOURS, ROUTE_COLOURS[0]),
-    lines: (Array.isArray(r?.lines) ? r.lines : []).map(l => {
-      const pts = (Array.isArray(l) ? l : []).slice(0, left).map(lngLat).filter(Boolean);
-      left -= pts.length;
-      return pts;
-    }).filter(l => l.length > 1),
-  })).filter(r => r.lines.length);
-  const pins = (Array.isArray(d.pins) ? d.pins : []).slice(0, LIMITS.pins).map(p => ({
-    at: lngLat(p?.at), label: text(p?.label, LIMITS.name), icon: oneOf(p?.icon, PIN_ICONS, 'heart'),
-  })).filter(p => p.at);
   const out = {
     v: 1, at, km: +Math.min(LIMITS.maxKm, Math.max(LIMITS.minKm, d.km)).toFixed(3),
+    turn: turnOf(typeof d.turn === 'number' && isFinite(d.turn) ? d.turn : 0),
     shape: oneOf(d.shape, ['portrait', 'landscape'], D.shape),
     look: oneOf(d.look, Object.keys(LOOKS), D.look),
+    tone: oneOf(d.tone, Object.keys(TONES), D.tone),
     photo: /^[a-z0-9][a-z0-9.-]{0,79}$/.test(d.photo) ? d.photo : '',      // a LINZ survey, or 'mix' for their combined layer; '' is undecided and prints the mix
     trails: {
       show: oneOf(t.show, ['all', 'walk', 'bike', 'none'], D.trails.show),
@@ -87,60 +76,14 @@ export function cleanDesign(input) {
     },
     show: Object.fromEntries(Object.keys(D.show).map(k => [k, bool(s[k], D.show[k])])),
     title: text(d.title, LIMITS.title), subtitle: text(d.subtitle, LIMITS.subtitle),
-    font: oneOf(d.font, Object.keys(TITLE_FONTS), D.font), key: bool(d.key, D.key), routes, pins,
+    font: oneOf(d.font, Object.keys(TITLE_FONTS), D.font), key: bool(d.key, D.key), marker: lngLat(d.marker),
   };
-  if (JSON.stringify(out).length > LIMITS.bytes) throw new Error('This design is too big. Try a shorter or simpler route.');
   return out;
-}
-
-// ---- Routes ------------------------------------------------------------------------------
-
-const RAD = Math.PI / 180;
-// Douglas–Peucker, tolerance in metres. Iterative, so a long recording can't overflow the stack.
-export function simplifyLine(pts, tol) {
-  if (pts.length < 3) return pts.slice();
-  const kx = 111320 * Math.cos(pts[0][1] * RAD), ky = 110540;
-  const P = pts.map(p => [p[0] * kx, p[1] * ky]);
-  const keep = new Uint8Array(pts.length);
-  keep[0] = keep[pts.length - 1] = 1;
-  const stack = [[0, pts.length - 1]];
-  while (stack.length) {
-    const [a, b] = stack.pop();
-    const [ax, ay] = P[a], dx = P[b][0] - ax, dy = P[b][1] - ay, len2 = dx * dx + dy * dy;
-    let far = -1, max = tol * tol;
-    for (let i = a + 1; i < b; i++) {
-      const u = len2 ? Math.max(0, Math.min(1, ((P[i][0] - ax) * dx + (P[i][1] - ay) * dy) / len2)) : 0;
-      const d2 = (P[i][0] - ax - u * dx) ** 2 + (P[i][1] - ay - u * dy) ** 2;
-      if (d2 > max) { max = d2; far = i; }
-    }
-    if (far > 0) { keep[far] = 1; stack.push([a, far], [far, b]); }
-  }
-  return pts.filter((_, i) => keep[i]);
-}
-
-// GeoJSON from the studio's GPX/KML/GeoJSON reader → lines small enough to keep in a design.
-export function linesFromGeoJSON(fc, budget = 2500) {
-  const raw = [];
-  for (const { geometry: g } of fc.features) {
-    if (g.type === 'LineString') raw.push(g.coordinates);
-    else if (g.type === 'MultiLineString' || g.type === 'Polygon') raw.push(...g.coordinates);
-    else if (g.type === 'MultiPolygon') raw.push(...g.coordinates.flat());
-  }
-  const clean = raw.map(l => l.map(lngLat).filter(Boolean)).filter(l => l.length > 1);
-  for (let tol = 2; ; tol *= 1.6) {
-    const out = clean.map(l => simplifyLine(l, tol));
-    if (out.reduce((n, l) => n + l.length, 0) <= budget || tol > 5000) return out.slice(0, Math.floor(budget / 2));
-  }
-}
-
-export function boundsOfLines(lines) {
-  const b = [180, 90, -180, -90];
-  for (const l of lines) for (const [x, y] of l) { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); }
-  return b;
 }
 
 // ---- Sheet geometry ------------------------------------------------------------------------
 
+const RAD = Math.PI / 180;
 const EARTH = 40075016.686;
 export const SHEET = 1587.4;                       // nominal CSS px across the short side (an A2 at 96 dpi)
 const NOMINAL = SHEET / (SIZES.A1[0] / 25.4 * 96);  // nominal px per CSS px on an A1, the shop's yardstick
@@ -156,6 +99,20 @@ export function sheetLayout(design, [short, long] = SIZES.A1) {
   return { w, h };
 }
 
+// The world, as the sheet sees it: x and y (y down, any flat unit) from the sheet's middle, turned to
+// match its angle.
+export const turned = ([x, y], turn) => {
+  const a = turn * RAD, c = Math.cos(a), s = Math.sin(a);
+  return [x * c + y * s, y * c - x * s];
+};
+// The box (w, s, e, n) that holds the whole sheet, whatever its angle.
+export function sheetBox(design) {
+  const { w, h } = sheetLayout(design), [lng, lat] = design.at, reach = design.km / SHEET / 2;
+  const c = Math.abs(Math.cos(design.turn * RAD)), s = Math.abs(Math.sin(design.turn * RAD));
+  const dx = reach * (w * c + h * s) / (111.32 * Math.cos(lat * RAD)), dy = reach * (w * s + h * c) / 111.2;
+  return [lng - dx, lat - dy, lng + dx, lat + dy];
+}
+
 // km across the short side ↔ MapLibre zoom on the nominal sheet.
 export const zoomForKm = (km, lat) => Math.log2(EARTH * Math.cos(lat * RAD) / (512 * km * 1000 / SHEET));
 export const kmForZoom = (zoom, lat) => EARTH * Math.cos(lat * RAD) / (512 * 2 ** zoom) * SHEET / 1000;
@@ -167,7 +124,7 @@ export function designGeometry(design, { size = 'A1', mm = SIZES[size], dpi = 30
   const w = land ? long : short, h = land ? short : long, W = w + bleed * 2, H = h + bleed * 2;
   const devW = Math.round(W / 25.4 * dpi), devH = Math.round(H / 25.4 * dpi);
   return {
-    paper: { w, h, W, H, bleed }, center: { lng: design.at[0], lat: design.at[1] }, exportZoom: zoomForKm(design.km, design.at[1]),
+    paper: { w, h, W, H, bleed }, center: { lng: design.at[0], lat: design.at[1] }, exportZoom: zoomForKm(design.km, design.at[1]), bearing: design.turn,
     pr: (short / 25.4 * dpi) / SHEET, devW, devH, dpi, scale: design.km * 1e6 / short,
     groundW: design.km * 1000 * w / short, groundH: design.km * 1000 * h / short,
   };
@@ -200,10 +157,12 @@ export async function loadTrails(design) {
   let next = NONE;
   if (uses.length && design.km <= WIDE) {
     const { w, h } = sheetLayout(design), [lng, lat] = design.at, reach = design.km / SHEET / 2, mm = design.km * 1000 / SIZES.A1[0] / 111200;
-    const dx = reach * w / (111.32 * Math.cos(lat * RAD)), dy = reach * h / 111.2;
-    const trails = await trailsIn([lng - dx, lat - dy, lng + dx, lat + dy], Math.max(8, Math.min(12, Math.round(zoomForKm(design.km, lat)))));
+    const trails = await trailsIn(sheetBox(design), Math.max(8, Math.min(12, Math.round(zoomForKm(design.km, lat)))));
     // Keep clear of the edges, where the title and credits are.
-    const inside = ([x, y]) => Math.abs(x - lng) < dx * 0.9 && Math.abs(y - lat) < dy * 0.88;
+    const inside = ([x, y]) => {
+      const [a, b] = turned([(x - lng) * 111.32 * Math.cos(lat * RAD), (lat - y) * 111.2], design.turn);
+      return Math.abs(a) < reach * w * 0.9 && Math.abs(b) < reach * h * 0.88;
+    };
     const roads = !uses.includes('4wd') ? [] : trails.filter(f => f.properties._4wd).flatMap(({ properties, geometry }) =>
       geometry.coordinates.flatMap(l => runs(l, inside)).map(coordinates => ({ properties, geometry: { type: 'LineString', coordinates } })));
     // Only the lines this design draws count towards the crowding, at their width on an A1.
@@ -225,8 +184,8 @@ function runs(line, keep) {
 }
 
 export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
-  const { km, trails: T, show } = design, drawn = design.look === 'illustrated';
-  const wide = km > WIDE, mosaic = km > MOSAIC && !drawn;
+  const { km, trails: T, show } = design, drawn = design.look === 'illustrated', blank = design.look === 'blank', pale = drawn || (blank && design.tone === 'light');
+  const wide = km > WIDE, mosaic = km > MOSAIC && !drawn && !blank;
   const col = TRAIL_COLOURS[T.colour];
   const weight = trailWeight(T, km);
   const layers = [];
@@ -240,15 +199,6 @@ export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
   if (show.huts && km <= 400) add('doc-huts', 'Huts', { color: '#b5521d', size: wide ? 2.5 : 5, labels: km <= 60, labelSize: 9.5 });
   if (show.peaks && km <= 80) add('osm-peaks', 'Peaks', { color: '#3b2a1c', size: 4.5, labelSize: 9.5, labelColor: '#3b2a1c' });
   if (show.places && wide) add('osm-towns', 'Towns', { size: 2.4, casingColor: '#222222', labelSize: 11, labelColor: '#111111', labelFont: 'Roboto Bold', ...(km > 400 ? { minPop: 5000 } : {}) });
-  design.routes.forEach((r, i) => add('file', r.name || 'Your route', {
-    color: r.colour, width: Math.max(3.4, weight * 2.2), casing: true, casingColor: '#ffffff', casingWidth: 1.6, bike: 'none', labels: false,
-  }, {
-    id: `route${i}`, mode: undefined,
-    data: { type: 'FeatureCollection', features: [
-      { type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: r.lines } },
-      ...[r.lines[0][0], r.lines.at(-1).at(-1)].map(c => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } })),
-    ] },
-  }));
   const uses = usesOf(design);
   if (uses.includes('4wd') && found.words.length) add('file', FOURWD_LABEL, {
     color: '#000000', width: 0, casing: false, bike: 'none', labels: true, labelSize: 8.5, labelColor: '#8f2a63', labelFont: 'Open Sans Bold',
@@ -268,14 +218,14 @@ export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
 
   const cat = (on, color, size, font, caps = false) => ({ on, color, size, font, caps });
   return {
-    imagery: { base: mosaic ? 'eox-s2-2016' : (!drawn && design.photo !== 'mix' && design.photo) || 'aerial', opacity: 1, brightness: 0, contrast: 0, saturation: 0, fillGaps: true, s2: {} },
+    imagery: { base: blank ? 'none' : mosaic ? 'eox-s2-2016' : (!drawn && design.photo !== 'mix' && design.photo) || 'aerial', opacity: 1, brightness: 0, contrast: 0, saturation: 0, fillGaps: !blank, paper: TONES[design.tone], s2: {} },
     terrain: {
       hillshade: false, hillshadeStrength: 0.35, contours: show.contours && km <= 60,
-      contourColor: drawn ? '#b5703a' : '#fff3dd', contourOpacity: drawn ? 0.55 : 0.45, labels: show.places || show.peaks,
+      contourColor: blank ? '#808080' : drawn ? '#b5703a' : '#fff3dd', contourOpacity: pale ? 0.55 : 0.45, labels: show.places || show.peaks,
     },
     labelFont: 'Open Sans Bold',
     look: { mode: drawn ? 'illustrated' : 'photo', strength: 1 },
-    sea: { natural: true, colour: SEA_DEFAULT, glow: 0.45 },
+    sea: { natural: !blank, colour: SEA_DEFAULT, glow: 0.45 },
     places: {
       halo: '#ffffff', haloWidth: 1.5,
       cats: {
@@ -297,10 +247,11 @@ export const designTopo = topo => topo && { ...topo, layers: topo.layers.filter(
 // three, and OpenStreetMap wants its web address on printed maps, so the builder never lets this go.
 export function designCredits(design) {
   const st = designToState(design), uses = src => st.layers.some(l => l.source === src), eox = st.imagery.base.startsWith('eox');
-  const linz = design.look === 'illustrated' || eox ? 'LINZ' : 'LINZ and partners';     // councils co-fund the aerial surveys
+  const linz = design.look !== 'satellite' || eox ? 'LINZ' : 'LINZ and partners';     // councils co-fund the aerial surveys
+  const fromLinz = design.look !== 'blank' || st.terrain.contours || st.terrain.labels;
   return [
     eox && 'Sentinel-2 cloudless 2016 by EOX, s2maps.eu, contains modified Copernicus Sentinel data 2016 (CC BY 4.0)',
-    `© ${linz}${uses('doc') ? ', DOC' : ''} (CC BY 4.0)`,
+    (fromLinz || uses('doc')) && `© ${[fromLinz && linz, uses('doc') && 'DOC'].filter(Boolean).join(', ')} (CC BY 4.0)`,
     uses('osm') && '© OpenStreetMap contributors (ODbL, openstreetmap.org/copyright)',
     'Modified',
   ].filter(Boolean).join(' · ');
@@ -313,22 +264,38 @@ export const coordText = ([lng, lat]) => `${Math.abs(lat).toFixed(3)}° ${lat < 
 export async function loadDesignFonts(design) {
   const want = [`700 40px "${TITLE_FONTS[design.font]}"`, '700 40px "Libre Caslon Text"', '500 20px "Barlow"', '600 20px "Barlow"'];
   // Pass the text: Google serves macrons (ā ō ū) in a separate file, fetched only when asked for.
-  const sample = `${design.title}${design.subtitle}${design.pins.map(p => p.label).join('')}${design.routes.map(r => r.name).join('')}Aūā°©· Walking Bike-friendly ${FOURWD_LABEL}`;
+  const sample = `${design.title}${design.subtitle}Aūā°©· Walking Bike-friendly ${FOURWD_LABEL}`;
   await Promise.all(want.map(f => document.fonts.load(f, sample).catch(() => {})));
 }
 
-function pinPath(ctx, icon, x, y, s) {
-  ctx.beginPath();
-  if (icon === 'heart') {
-    ctx.moveTo(x, y + s * 0.85);
-    ctx.bezierCurveTo(x - s * 1.5, y - s * 0.15, x - s * 0.8, y - s * 1.15, x, y - s * 0.4);
-    ctx.bezierCurveTo(x + s * 0.8, y - s * 1.15, x + s * 1.5, y - s * 0.15, x, y + s * 0.85);
-  } else if (icon === 'star') {
-    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? s * 0.45 : s; ctx[i ? 'lineTo' : 'moveTo'](x + r * Math.cos(a), y + r * Math.sin(a)); }
-  } else if (icon === 'flag') {
-    ctx.moveTo(x - s * 0.12, y); ctx.lineTo(x - s * 0.12, y - s * 2); ctx.lineTo(x + s * 1.3, y - s * 1.45); ctx.lineTo(x + s * 0.12, y - s * 0.95); ctx.lineTo(x + s * 0.12, y);
-  } else ctx.arc(x, y, s * 0.62, 0, Math.PI * 2);
-  ctx.closePath();
+// One big marker, its point on the spot. h is its height.
+function drawMarker(ctx, x, y, h) {
+  const r = h * 0.34, cy = y - h + r, a = Math.acos(r / (h - r));     // where the sides leave the round top
+  ctx.save(); ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, cy, r, Math.PI / 2 + a, Math.PI / 2 - a + Math.PI * 2); ctx.closePath();
+  ctx.strokeStyle = '#000000'; ctx.lineWidth = h * 0.07; ctx.stroke();
+  ctx.fillStyle = TRAIL_COLORS.walk; ctx.fill();
+  ctx.beginPath(); ctx.arc(x, cy, r * 0.4, 0, Math.PI * 2); ctx.fillStyle = '#000000'; ctx.fill();
+  ctx.restore();
+}
+
+// A very small compass, for maps that don't have north at the top. fs is the key's letter size.
+function drawCompass(ctx, x, y, fs, turn) {
+  const r = fs * 0.85, a = -turn * RAD, edge = fs * 0.2;
+  const half = (dir, fill) => {
+    ctx.beginPath(); ctx.moveTo(0, -r * dir); ctx.lineTo(r * 0.42, 0); ctx.lineTo(-r * 0.42, 0); ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill();
+  };
+  ctx.save(); ctx.lineJoin = 'round'; ctx.strokeStyle = '#000000'; ctx.lineWidth = edge;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+  ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r * 0.42, 0); ctx.lineTo(0, r); ctx.lineTo(-r * 0.42, 0); ctx.closePath(); ctx.stroke();
+  half(1, TRAIL_COLORS.walk); half(-1, '#ffffff');
+  ctx.restore();
+  // The N goes round with the needle but stays upright.
+  ctx.font = `700 ${fs * 0.8}px "Libre Caslon Text", "Times New Roman", serif`; ctx.textAlign = 'center';
+  const cap = ctx.measureText('N').actualBoundingBoxAscent, nx = x + Math.sin(a) * (r + fs * 0.62), ny = y - Math.cos(a) * (r + fs * 0.62) + cap / 2;
+  ctx.strokeText('N', nx, ny); ctx.fillStyle = TRAIL_COLORS.walk; ctx.fillText('N', nx, ny);
+  ctx.restore();
 }
 
 const spaced = (ctx, v) => { if ('letterSpacing' in ctx) ctx.letterSpacing = `${v}px`; };
@@ -345,7 +312,7 @@ function wrap(ctx, str, maxW) {
   return cur ? [...out, cur] : out;
 }
 
-// Draws the pins, a small title with its trail marker top left, the key bottom left and small credits bottom right. This is the whole layout,
+// Draws the marker, a small title with its trail marker top left, the key bottom left and small credits bottom right. This is the whole layout,
 // so a new one only has to replace this function. Same signature as the studio's drawFurniture, so
 // renderPrint can use either. Call loadDesignFonts first. geo comes from designGeometry.
 export function drawDesign(ctx, state, geo) {
@@ -355,22 +322,14 @@ export function drawDesign(ctx, state, geo) {
   ctx.save();
   ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
 
-  // Pins.
-  const world = 512 * 2 ** geo.exportZoom, [ox, oy] = px([geo.center.lng, geo.center.lat], world);
-  for (const p of d.pins) {
-    const [wx, wy] = px(p.at, world), x = geo.devW / 2 + (wx - ox) * k, y = geo.devH / 2 + (wy - oy) * k, s = u * 1.15;
-    pinPath(ctx, p.icon, x, y, s);
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = u * 0.5; ctx.stroke();
-    ctx.fillStyle = '#d6453d'; ctx.fill();
-    if (p.label.trim()) {
-      ctx.font = `600 ${u * 1.75}px "Barlow", sans-serif`; ctx.textAlign = 'center';
-      ctx.strokeStyle = 'rgba(255,255,255,0.94)'; ctx.lineWidth = u * 0.5;
-      ctx.strokeText(p.label.trim(), x, y + u * 3.1); ctx.fillStyle = '#22302a'; ctx.fillText(p.label.trim(), x, y + u * 3.1);
-    }
+  if (d.marker) {
+    const world = 512 * 2 ** geo.exportZoom, [ox, oy] = px([geo.center.lng, geo.center.lat], world), [wx, wy] = px(d.marker, world);
+    const [dx, dy] = turned([wx - ox, wy - oy], d.turn);
+    drawMarker(ctx, geo.devW / 2 + dx * k, geo.devH / 2 + dy * k, u * 9);
   }
 
   // Straight onto the map with a soft halo, no boxes: white on photos, ink on pale maps.
-  const light = d.look === 'illustrated', fg = light ? '#22362c' : '#ffffff', edge = u * 3;
+  const light = d.look === 'illustrated' || (d.look === 'blank' && d.tone === 'light'), fg = light ? '#22362c' : '#ffffff', edge = u * 3;
   const halo = size => { ctx.shadowColor = light ? 'rgba(251,248,241,0.95)' : 'rgba(10,18,14,0.85)'; ctx.shadowBlur = size * 0.5; };
   ctx.fillStyle = fg; ctx.globalAlpha = light ? 0.8 : 0.85;
 
@@ -401,49 +360,21 @@ export function drawDesign(ctx, state, geo) {
   for (const use of usesOf(d)) {
     if (use === '4wd') { if (found.any4wd) rows.push([use, FOURWD_LABEL]); } else rows.push([use, use === 'walk' ? 'Walking' : 'Bike-friendly', edgeOf]);
   }
-  d.routes.forEach((r, i) => { colours[`route${i}`] = r.colour; rows.push([`route${i}`, r.name || 'Our route', '#ffffff']); });
+  const fs = u * 1.15;
   if (d.key && rows.length) {
-    ctx.save(); ctx.font = `700 ${u * 1.15}px "Libre Caslon Text", "Times New Roman", serif`;
-    drawTrailKey(ctx, left, Y + th - edge, u * 1.15, colours, rows);
+    ctx.save(); ctx.font = `700 ${fs}px "Libre Caslon Text", "Times New Roman", serif`;
+    drawTrailKey(ctx, left, Y + th - edge, fs, colours, rows);
     ctx.restore();
   }
+  if (d.key && d.turn) drawCompass(ctx, left + fs * 1.6, Y + th - edge - fs * (rows.length * 1.65 + 2.1), fs, d.turn);
 }
 // ---- Share links ------------------------------------------------------------------------------------
 
 async function pipe(bytes, stream) {
   return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 }
-// Routes are most of a design, so each line is kept as the steps between its points (Google's polyline
-// letters, 5 decimals). That is about a third the size, which is what lets an order's payment record hold it.
-export function packLine(line) {
-  let out = '', was = [0, 0];
-  for (const p of line) {
-    const at = p.map(v => Math.round(v * 1e5));
-    at.forEach((v, i) => {
-      let d = v - was[i];
-      d = d < 0 ? -d * 2 - 1 : d * 2;
-      for (; d >= 32; d = Math.floor(d / 32)) out += String.fromCharCode((d % 32 + 32) + 63);
-      out += String.fromCharCode(d + 63);
-    });
-    was = at;
-  }
-  return out;
-}
-export function unpackLine(str) {
-  const nums = []; let d = 0, unit = 1;
-  for (const ch of str) {
-    const v = ch.charCodeAt(0) - 63;
-    d += (v % 32) * unit; unit *= 32;
-    if (v < 32) { nums.push(d % 2 ? -(d + 1) / 2 : d / 2); d = 0; unit = 1; }
-  }
-  const out = [], at = [0, 0];
-  for (let i = 0; i + 1 < nums.length; i += 2) { at[0] += nums[i]; at[1] += nums[i + 1]; out.push([at[0] / 1e5, at[1] / 1e5]); }
-  return out;
-}
 export async function packDesign(design) {
-  const d = cleanDesign(design);
-  const small = { ...d, routes: d.routes.map(r => ({ ...r, lines: r.lines.map(packLine) })) };
-  const z = await pipe(new TextEncoder().encode(JSON.stringify(small)), new CompressionStream('deflate-raw'));
+  const z = await pipe(new TextEncoder().encode(JSON.stringify(cleanDesign(design))), new CompressionStream('deflate-raw'));
   let s = '';
   for (let i = 0; i < z.length; i += 0x8000) s += String.fromCharCode(...z.subarray(i, i + 0x8000));
   return btoa(s).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
@@ -460,7 +391,5 @@ export async function unpackDesign(packed) {
     out += dec.decode(value, { stream: true });
     if (out.length > LIMITS.bytes) { reader.cancel(); throw new Error('That design is too big.'); }
   }
-  const d = JSON.parse(out + dec.decode());
-  for (const r of Array.isArray(d?.routes) ? d.routes : []) if (Array.isArray(r?.lines)) r.lines = r.lines.map(l => (typeof l === 'string' ? unpackLine(l) : l));
-  return cleanDesign(d);
+  return cleanDesign(JSON.parse(out + dec.decode()));
 }
