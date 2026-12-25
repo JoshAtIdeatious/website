@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { getRegion, prices, regionSlugs } from '../../lib/catalogue.ts'
+import { MapCredit } from '../credit.tsx'
 import { RegionShop } from './region-shop.tsx'
 
 type Props = { params: Promise<{ region: string }> }
@@ -16,5 +17,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function RegionPage({ params }: Props) {
   const region = getRegion((await params).region)
   if (!region?.maps.length) notFound()
-  return <RegionShop region={region} prices={prices().map(({ size, material, cents }) => ({ size, material, cents }))} />
+  return (
+    <>
+      <RegionShop region={region} prices={prices().map(({ size, material, cents }) => ({ size, material, cents }))} />
+      <p className="credit credit--end"><MapCredit /></p>
+    </>
+  )
 }
