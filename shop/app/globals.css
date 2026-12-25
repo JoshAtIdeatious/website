@@ -93,7 +93,6 @@ video.hero__film[data-started] { opacity: 1; }
 .rulers path { stroke: var(--ink); stroke-width: 3; fill: none; }
 .rulers rect { fill: var(--paper); }
 .rulers text { font-size: 34px; font-weight: 700; fill: var(--ink); font-variant-numeric: tabular-nums; }
-.stage__note { text-align: center; font-size: .95rem; color: #4d6458; min-height: 3.1em; }
 .views { display: grid; grid-template-columns: repeat(7, minmax(0, 4.4rem)); justify-content: center; gap: .5rem; padding: 3px; }
 .views button { position: relative; aspect-ratio: 1; border: 0; padding: 0; border-radius: 8px; overflow: hidden; background: var(--green-pale); cursor: pointer; }
 .views button > img { object-fit: cover; }
@@ -128,6 +127,7 @@ video.hero__film[data-started] { opacity: 1; }
 .materials input:disabled + .materials__card { cursor: not-allowed; color: #4d6458; }
 .materials input:disabled + .materials__card .materials__pic { opacity: .45; }
 .materials input:disabled + .materials__card .materials__price { font-weight: 400; font-size: .88rem; }
+.about { margin-top: -.6rem; font-size: .95rem; color: #4d6458; }
 .buy__what { font-weight: 700; margin-bottom: -.9rem; }
 .buy { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 .buy__price b { font-size: 2rem; font-weight: 750; letter-spacing: -.02em; margin-right: .25em; font-variant-numeric: tabular-nums; }
@@ -157,7 +157,6 @@ video.hero__film[data-started] { opacity: 1; }
   .stage__view { width: 100%; aspect-ratio: auto; height: min(100vw, 46svh); max-height: none; border-radius: 0; }
   .rulers__label { transform: scale(1.7); }
   .rulers path { stroke-width: 5; }
-  .stage__note { min-height: 2.9em; padding-inline: 1rem; font-size: .9rem; }
   .views { grid-template-columns: repeat(7, minmax(0, 3.4rem)); padding-inline: 1rem; }
 }
 /* Same condition as TALL in hero-video.tsx. */
