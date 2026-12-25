@@ -38,6 +38,7 @@ PATCHES = [                                  # (lon, lat, radius km, day): cloud
     (168.902, -44.941, 1.45, 'sep14'), (168.878, -44.966, 1.3, 'sep14'),     # Crown Range, above Arrow Junction
     (168.838, -45.034, 1.0, 'sep9'), (168.829, -45.093, 1.1, 'sep9'),        # The Remarkables
     (168.782, -44.924, 0.7, 'sep9'), (168.803, -44.906, 0.7, 'sep9'), (168.803, -44.938, 0.7, 'sep9'),   # Coronet Peak to Arrowtown
+    (168.571, -45.119, 1.0, 'sep9'), (168.411, -44.6145, 1.3, 'sep9'),       # south of the lake, and up the Rees
 ]
 ZOOMS, GUTTER, BLOCK = range(8, 15), 8, 6
 R = 20037508.342789244
@@ -220,7 +221,12 @@ if __name__ == '__main__':
         jobs += [(z, x, y, min(BLOCK, x1 - x + 1), min(BLOCK, y1 - y + 1), o.out) for x in range(x0, x1 + 1, BLOCK) for y in range(y0, y1 + 1, BLOCK)]
     done = 0
     area = os.path.join(o.out, 'area.json')       # written last: shop/tools/render.cjs won't draw winter without it
+    whole = o.bbox
     if os.path.exists(area):
+        with open(area) as f:
+            old = json.load(f)['bbox']
+        if old[0] <= whole[0] and old[1] <= whole[1] and old[2] >= whole[2] and old[3] >= whole[3]:
+            whole = old                          # only redoing part of it
         os.remove(area)
     with ThreadPoolExecutor(o.threads) as ex:
         for i, n in enumerate(ex.map(lambda j: block(*j), jobs), 1):
@@ -228,4 +234,4 @@ if __name__ == '__main__':
             if i % 20 == 0 or i == len(jobs):
                 print(f'{i}/{len(jobs)} blocks, {done} tiles', flush=True)
     with open(area, 'w') as f:
-        json.dump({'bbox': o.bbox}, f)
+        json.dump({'bbox': whole}, f)
