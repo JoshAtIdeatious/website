@@ -37,12 +37,12 @@
   ],
   "wall": {
     "print": "scenes/lake-wakatipu.jpg", "at": [168.58, -44.93], "metres": 67280,
-    "photo": "scenes/living-room.jpg", "mirror": true,
-    "hang": { "at": [1847, 945], "cm": [110, 77.8], "pxPerCm": 7.2, "deep": 3.8, "away": 486, "eye": [1200, 1500], "shade": [0.9, 0.75], "white": 233 },
+    "photo": "scenes/home.jpg", "mirror": true,
+    "hang": { "at": [2126, 1280], "cm": [99, 70], "pxPerCm": 9.16, "deep": 3.8, "away": 420, "eye": [2000, 1340], "shade": [0.8, 0.7], "white": 222 },
     "title": "Adventure Trails", "notes": [{ "text": "4WD access", "at": [168.695, -44.885] }],
     "credit": "Imagery and data: Toitū Te Whenua LINZ, CC BY 4.0 · Trails © OpenStreetMap contributors",
     "flight": 18, "pull": [16.8, 22.6], "paper": [18.1, 19.2], "room": [19.4, 20.4],
     "wide": { "x": 0.7723, "y": 0.46, "width": 0.3335 },
-    "tall": { "x": 0.5, "y": 0.235, "width": 0.76 }
+    "tall": { "x": 0.5, "y": 0.256, "width": 0.82 }
   }
 }

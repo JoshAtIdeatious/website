@@ -27,7 +27,7 @@ Copy `regions/queenstown-milford.json` and change:
 
 - `wall` (optional): the ending. From `pull[0]` to `pull[1]` seconds the camera pulls straight back until a printed map hangs as a canvas in a room photo; `paper` and `room` are when each fades in. `print`, `at` and `metres` are the map picture, its centre and the width of land it covers. `hang` holds the photo's measurements (as in `shop/tools/rooms.mjs`), and `wide` and `tall` say where the canvas ends up. `flight` is when the camera reaches the end of `path`. `print` is bare imagery: the trails, roads, title with its triangle marker, `credit` and `notes` are drawn on it here, in the same style as the flight.
 
-The canvas shows `scenes/lake-wakatipu.jpg`, made from the Studio project beside it with `shop/tools/render.cjs preview scenes/lake-wakatipu.tmap.json scenes/lake-wakatipu.jpg 130` (see `shop/README.md`). The room is the shop's living room photo by [Julia](https://unsplash.com/photos/aX1TTOuq83M), mirrored, under the free Unsplash License.
+The canvas shows `scenes/lake-wakatipu.jpg`, made from the Studio project beside it with `shop/tools/render.cjs preview scenes/lake-wakatipu.tmap.json scenes/lake-wakatipu.jpg 130` (see `shop/README.md`). The room, `scenes/home.jpg`, is a photo by [Alexandra Gorn](https://unsplash.com/photos/JIUjvqe2ZHg), mirrored, under the free Unsplash License.
 
 `check.mjs` fails if a label is off its trail (and prints the nearest point on it), if a "Bike-friendly" trail isn't at least 95% open to bikes, or if a "Great Walk" isn't one. `render.mjs` lists any labels that overlap, and when.
 

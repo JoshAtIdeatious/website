@@ -246,8 +246,8 @@ const wall = R.wall && await (async () => {
   const [mx, my] = w.hang.at, bw = w.hang.cm[0] * w.hang.pxPerCm, bh = bw * print.height / print.width, D = w.hang.deep * w.hang.pxPerCm;
   const near = w.hang.away / (w.hang.away - w.hang.deep), [ex, ey] = w.hang.eye;   // the front stands off the wall, so it looks slightly bigger
   const front = { x: ex + (mx - bw / 2 - ex) * near, y: ey + (my - bh / 2 - ey) * near, w: bw * near, h: bh * near };
-  for (const [reach, blur, dark] of [[1.5, 1.3, .2], [.75, .55, .26], [.12, .14, .4]]) {   // soft window light: a wide faint shadow, a closer one, and the dark line of contact
-    c.save(); c.globalCompositeOperation = 'multiply'; c.filter = `blur(${blur * D}px)`; c.fillStyle = `rgba(38,36,46,${dark})`;
+  for (const [reach, blur, dark] of [[1.6, 1.5, .15], [.7, .6, .17], [.12, .14, .36]]) {   // soft window light: a wide faint shadow, a closer one, and the dark line of contact
+    c.save(); c.globalCompositeOperation = 'multiply'; c.filter = `blur(${blur * D}px)`; c.fillStyle = `rgba(44,42,42,${dark})`;
     c.fillRect(mx - bw / 2 + w.hang.shade[0] * reach * D, my - bh / 2 + w.hang.shade[1] * reach * D, bw, bh); c.restore();
   }
   c.drawImage(print, mx - bw / 2, my - bh / 2, bw, bh); c.fillStyle = 'rgba(20,20,26,.5)'; c.fillRect(mx - bw / 2, my, bw, bh / 2);   // the wrapped edges
@@ -256,15 +256,18 @@ const wall = R.wall && await (async () => {
   const l = cv(front.w | 0, front.h | 0); l.filter = 'blur(7px)'; l.drawImage(bare, -front.x, -front.y);
   const g = l.getImageData(0, 0, l.canvas.width, l.canvas.height), q = g.data;
   for (let i = 0; i < q.length; i += 4) { const m = (q[i] + q[i + 1] + q[i + 2]) / 3; for (let j = 0; j < 3; j++) q[i + j] = Math.min(255, (m + (q[i + j] - m) * .4) / w.hang.white * 255); q[i + 3] = 255; }
+  // A matte print never reaches black in a bright room, and its weave catches the light a little.
+  const mid = q.length / 8 * 4 | 0, haze = `rgb(${q[mid] * .9 | 0},${q[mid + 1] * .9 | 0},${q[mid + 2] * .9 | 0})`; let r = 7;
+  for (let i = 0; i < q.length; i += 4) { r = (r * 16807) % 2147483647; const x = (i / 4) % l.canvas.width, y = i / 4 / l.canvas.width | 0, m = .985 + (r / 2147483647 - .5) * .05 + ((x + y) % 4 < 2 ? .008 : -.008); for (let j = 0; j < 3; j++) q[i + j] *= m; }
   l.filter = 'none'; l.putImageData(g, 0, 0);
-  return { ...w, plate, print, front, light: l.canvas.transferToImageBitmap(), PW, PH };
+  return { ...w, plate, print, front, light: l.canvas.transferToImageBitmap(), haze, PW, PH };
 })();
 function drawWall(c, cam, t) {
   const f = wall.front, k = wallSize(wall) * 512 * 2 ** (cam.zoom + F.zoom) / f.w, [x, y] = project(cam, F, toWorld(wall.at)), shown = ([a, b]) => ease((t - a) / (b - a));
   const room = shown(wall.room), paper = shown(wall.paper);
   c.save(); c.imageSmoothingQuality = 'high'; c.translate(x, y); c.scale(k, k); c.translate(-f.x - f.w / 2, -f.y - f.h / 2);
   if (room) { c.globalAlpha = room; c.drawImage(wall.plate, 0, 0); }
-  if (paper) { c.globalAlpha = paper; c.drawImage(wall.print, f.x, f.y, f.w, f.h); if (room) { c.globalAlpha = room; c.globalCompositeOperation = 'multiply'; c.drawImage(wall.light, f.x, f.y, f.w, f.h); } }
+  if (paper) { c.globalAlpha = paper; c.drawImage(wall.print, f.x, f.y, f.w, f.h); if (room) { c.globalAlpha = room; c.globalCompositeOperation = 'multiply'; c.drawImage(wall.light, f.x, f.y, f.w, f.h); c.globalCompositeOperation = 'source-over'; c.globalAlpha = room * .09; c.fillStyle = wall.haze; c.fillRect(f.x, f.y, f.w, f.h); } }
   c.restore();
 }
 
