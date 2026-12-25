@@ -189,7 +189,7 @@ test('Gelato gets a draft, never a live print order', async () => {
 test('With no Gelato product set, the order still reaches the owner, flagged', async () => {
   Object.assign(process.env, { PRINTER: 'gelato', GELATO_API_KEY: 'k', GELATO_PRODUCTS: '{}' })
   await event()
-  assert.match(outbox[0].body.subject, /^Needs a hand/)
+  assert.match(outbox[0].body.subject, /^Action needed/)
 })
 
 const { POST: buyCustom } = await import('../app/api/custom-checkout/route.ts')

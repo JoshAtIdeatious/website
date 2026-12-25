@@ -53,7 +53,7 @@ export function RegionSearch({ maps, chosen, onChoose }: { maps: MapItem[]; chos
       {open && !found.length && (
         <div className="find__list find__none" role="status" onMouseDown={e => e.preventDefault()}>
           <span>We don’t have a map of “{typed.trim()}” yet.</span>
-          <Link href={`/request?place=${encodeURIComponent(typed.trim())}`}>Ask us to make one</Link>
+          <Link href={`/request?place=${encodeURIComponent(typed.trim())}`}>Request a custom map</Link>
         </div>
       )}
     </div>

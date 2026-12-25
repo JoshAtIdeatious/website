@@ -7,7 +7,7 @@ const fail = (status: number, error: string) => Response.json({ error }, { statu
 /** Opens Stripe's payment page for a map, or says why it can't. */
 export async function startCheckout(request: Request, map: ForSale, price: Price, from: unknown) {
   const key = process.env.STRIPE_SECRET_KEY
-  if (!key) return fail(503, 'The shop isn’t taking orders yet. Check back soon.')
+  if (!key) return fail(503, 'The shop isn’t taking orders yet.')
   const blocked = notForSale(map, price, key)
   if (blocked) return fail(409, `${blocked}, so it can’t be ordered yet.`)
 

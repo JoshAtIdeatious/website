@@ -55,7 +55,7 @@ export function RegionShop({ region, elsewhere, prices }: { region: Region; else
       const { url, error } = await res.json()
       if (url) { location.href = url; return }
       setState({ error })
-    } catch { setState({ error: 'You seem to be offline. Try again when you’re back.' }) }
+    } catch { setState({ error: 'Couldn’t connect. Check your internet connection and try again.' }) }
   }
 
   const before = <>
@@ -98,8 +98,8 @@ export function RegionShop({ region, elsewhere, prices }: { region: Region; else
       {state.error && <p className="error" role="alert">{state.error}</p>}
       <p className="small">Made to order by Ideatious. Pay by card through Stripe, no account needed.</p>
       <aside className="custom">
-        <h2>Not quite your spot?</h2>
-        <p>We’ll make one centred on your place, your ride or your hut.</p>
+        <h2>Need a different area?</h2>
+        <p>We can make a map of anywhere in New Zealand.</p>
         <Link href={`/request?place=${encodeURIComponent(region.name)}`}>Request a custom map</Link>
       </aside>
     </Picker>

@@ -40,7 +40,7 @@ export default function Home() {
       )}
 
       <section className="regions" id="regions">
-        <h2>Pick your patch</h2>
+        <h2>Choose a region</h2>
         <ul>
           {regions.map(r => (
             <li key={r.slug}>
@@ -49,13 +49,13 @@ export default function Home() {
                   {fan(r.maps).map(m => <Image key={m.slug} src={m.image} alt="" width={m.orientation === 'portrait' ? 420 : 594} height={m.orientation === 'portrait' ? 594 : 420} sizes="(max-width: 700px) 45vw, 380px" />)}
                 </span>
                 <strong>{r.name}</strong>
-                <span>{r.maps.length} areas, satellite or illustrated, from {money(from)} delivered</span>
+                <span>{r.maps.length} maps, satellite or illustrated, from {money(from)} delivered</span>
               </Link>
             </li>
           ))}
           <li className="regions__ask">
-            <strong>Somewhere else?</strong>
-            <p>Your valley, your farm, the hut you proposed at. Tell us where and we’ll draw it.</p>
+            <strong>Custom map</strong>
+            <p>Request a trail map of anywhere else in New Zealand.</p>
             <Link className="button button--quiet" href="/request">Request a custom map</Link>
           </li>
         </ul>

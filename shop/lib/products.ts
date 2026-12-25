@@ -12,8 +12,8 @@ export const SIZES: Record<Size, { long: number; short: number }> = {
 // To add one, give it a line here, prices, its make in pictures.ts and a scene in tools/materials.
 export const MATERIALS: Record<Material, { name: string; line: string; order: string; about: string }> = {
   paper: { name: 'Print only', line: 'Matte art paper, rolled in a tube', order: 'print', about: 'Matte fine art paper, about 225 gsm. Comes rolled in a tube, ready to pin, tape or frame.' },
-  canvas: { name: 'Canvas', line: 'Stretched over a 32 mm frame', order: 'canvas', about: 'Woven canvas stretched over a 32 mm deep timber frame, with the map carrying on round the sides.' },
-  framed: { name: 'Framed', line: 'On board in a black frame, no glass', order: 'framed print', about: 'The print is laminated onto board and set in a slim black frame. No glass, so no reflections.' },
+  canvas: { name: 'Canvas', line: 'Stretched over a 32 mm frame', order: 'canvas', about: 'Woven canvas stretched over a 32 mm deep timber frame. The map continues around the sides.' },
+  framed: { name: 'Framed', line: 'On board in a black frame, no glass', order: 'framed print', about: 'The print is laminated onto board and set in a slim black frame. No glass.' },
 }
 export type Orientation = 'portrait' | 'landscape'
 /** Width and height in cm. */
