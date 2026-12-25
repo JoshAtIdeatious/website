@@ -228,12 +228,12 @@ const wall = R.wall && await (async () => {
     }
     const lines = [0, 1, 2, 3].map(() => new Path2D()); for (const r of routes.roads) add(lines[r.key], r.line.map(toWorld));
     lines.forEach((path, i) => i && stroke(path, '#000', ROADS[i] * .9 + .9, 1)); lines.forEach((path, i) => i && stroke(path, '#fff', ROADS[i] * .9, 1));
-    // Title: trail orange with a white outline, and a triangle track marker beside it, the shape in the shop's logo.
-    const size = h * .044, x = h * .038, y = h * .072, mark = new Path2D(), m = size * .92 / 19;
-    mark.moveTo(x, y - 19 * m); mark.lineTo(x + 15.5 * m, y - 9.5 * m); mark.lineTo(x, y); mark.closePath();
-    c.font = `700 ${size}px Title`; c.textAlign = 'left'; c.shadowColor = 'rgba(0,0,0,.55)'; c.shadowBlur = size * .3;
-    c.strokeStyle = '#fff'; c.lineWidth = size * .12; c.stroke(mark); c.strokeText(R.wall.title, x + 15.5 * m + size * .34, y);
-    c.shadowColor = 'transparent'; c.fillStyle = C.walk; c.fill(mark); c.fillText(R.wall.title, x + 15.5 * m + size * .34, y);
+    // Title: trail orange with a black outline, and an upright triangle track marker beside it.
+    const size = h * .036, x = h * .036, y = h * .064, mark = new Path2D(), tall = size * .8, wide = tall * .84, tx = x + wide + size * .32;
+    mark.moveTo(x, y); mark.lineTo(x + wide / 2, y - tall); mark.lineTo(x + wide, y); mark.closePath();
+    c.font = `700 ${size}px Title`; c.textAlign = 'left';
+    c.strokeStyle = '#000'; c.lineWidth = size * .16; c.stroke(mark); c.strokeText(R.wall.title, tx, y);
+    c.fillStyle = C.walk; c.fill(mark); c.fillText(R.wall.title, tx, y);
     const write = (text, size, x, y, align, colour) => { c.font = `600 ${size}px ${FONT}`; c.textAlign = align; c.fillStyle = colour; c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = size * .35; c.fillText(text, x, y); };
     write(R.wall.credit, h * .0125, b.width - h * .02, h - h * .02, 'right', 'rgba(255,255,255,.85)');
     for (const n of R.wall.notes || []) write(n.text, h * .0145, ...on(toWorld(n.at)), n.align || 'left', C.jeep);
