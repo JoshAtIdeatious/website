@@ -46,14 +46,32 @@ async function winterPart(kind, z, x, y, size) {
   return g.getImageData(0, 0, size, size).data;
 }
 
+// One aerial tile. Where the chosen photo set doesn't reach, the latest aerial is laid underneath.
+async function aerialTile(templates, z, x, y) {
+  let g = null;
+  for (const t of templates) {
+    const b = await pixels(t.replace('{z}', z).replace('{x}', x).replace('{y}', y));
+    if (!b) continue;
+    if (!g) { g = canvas(b.width, b.height); g.drawImage(b, 0, 0); } else {
+      g.globalCompositeOperation = 'destination-over';
+      g.drawImage(b, 0, 0, g.canvas.width, g.canvas.height);
+    }
+    const d = g.getImageData(0, 0, g.canvas.width, g.canvas.height).data;
+    let whole = true;
+    for (let i = 3; i < d.length && whole; i += 4) whole = d[i] === 255;
+    if (whole) break;
+  }
+  return g?.canvas || null;
+}
+
 // The soft version of the aerial photo under z/x/y, with its neighbours so there are no seams.
-async function softPart(template, z, x, y, size) {
+async function softPart(templates, z, x, y, size) {
   const n = 2 ** (z - SOFT), px = Math.floor(x / n), py = Math.floor(y / n), s = SIDE / n, g = canvas(size), k = size / s;
   const ox = (x - px * n) * s, oy = (y - py * n) * s;
   const mosaic = canvas(SIDE + 8);
   await Promise.all([-1, 0, 1].flatMap(i => [-1, 0, 1].map(async j => {
     if ((i < 0 && ox > 4) || (j < 0 && oy > 4) || (i > 0 && ox + s < SIDE - 4) || (j > 0 && oy + s < SIDE - 4)) return;
-    const b = await pixels(template.replace('{z}', SOFT).replace('{x}', px + i).replace('{y}', py + j));
+    const b = await aerialTile(templates, SOFT, px + i, py + j);
     if (b) mosaic.drawImage(b, 4 + i * SIDE, 4 + j * SIDE, SIDE, SIDE);
   })));
   g.imageSmoothingQuality = 'high';
@@ -68,7 +86,7 @@ let blank;
 const nothing = async () => { blank ||= (await png(canvas(1))).data; return { data: blank.slice(0) }; };
 
 async function photoTile(z, x, y, aerial) {
-  const sharp = z > SOFT && aerial ? await pixels(aerial.replace('{z}', z).replace('{x}', x).replace('{y}', y)) : null;
+  const sharp = z > SOFT && aerial.length ? await aerialTile(aerial, z, x, y) : null;
   const size = sharp?.width || SIDE;
   const [win, mask, soft] = await Promise.all([
     winterPart('photo', z, x, y, size), winterPart('mask', z, x, y, size), sharp && softPart(aerial, z, x, y, size)]);
@@ -111,13 +129,13 @@ export function registerSeason() {
   if (registered) return;
   registered = true;
   maplibregl.addProtocol('season', async ({ url }) => {
-    // season://<photo|snow>/<z>/<x>/<y>@<aerial tile template, if any>
+    // season://<photo|snow>/<z>/<x>/<y>@<aerial tile templates, if any>
     const [, kind, z, x, y, aerial] = url.match(/^season:\/\/(\w+)\/(\d+)\/(\d+)\/(\d+)@(.*)$/);
-    return kind === 'snow' ? snowTile(+z, +x, +y) : photoTile(+z, +x, +y, decodeURIComponent(aerial));
+    return kind === 'snow' ? snowTile(+z, +x, +y) : photoTile(+z, +x, +y, aerial ? decodeURIComponent(aerial).split(' ') : []);
   });
 }
 
-// Turns a finished style into its winter self. `aerial` is the photo to take fine detail from (null for none).
+// Turns a finished style into its winter self. `aerial` is the photos to take fine detail from, best first (null for none).
 export function applyWinter(style, { illustrated, aerial, tileSize }) {
   if (illustrated) {
     style.sources.snow = { type: 'raster', tiles: ['season://snow/{z}/{x}/{y}@'], tileSize, minzoom: 8, maxzoom: 18 };
@@ -132,7 +150,7 @@ export function applyWinter(style, { illustrated, aerial, tileSize }) {
     return style;
   }
   // MapLibre fills in {z}, {x} and {y} wherever it finds them, so the aerial address goes in encoded.
-  const from = aerial ? encodeURIComponent(unwrapNet(aerial)) : '';
+  const from = aerial ? encodeURIComponent(aerial.map(unwrapNet).join(' ')) : '';
   style.sources.base = { type: 'raster', tiles: [`season://photo/{z}/{x}/{y}@${from}`], tileSize, minzoom: 8, maxzoom: aerial ? 20 : MAX };
   style.layers = style.layers.filter(l => l.id !== 'fill');
   delete style.sources.fill;

@@ -7,8 +7,8 @@
 const { chromium } = require('playwright');
 const [mode, config, out, dpiArg] = process.argv.slice(2);
 if (!['preview', 'wrap', 'master'].includes(mode) || !config || !out) { console.error('usage: render.cjs preview|wrap|master <config> <out> [dpi]'); process.exit(1); }
-// Shop maps are just the map and its trails, with one small title. The credits stay, small and see-through: the data licences need them.
-const CLEAN = { title: 'Adventure Trails', titleStyle: 'small', showTitle: true, showLegend: false, showScale: false, showNorth: false,
+// Shop maps are just the map and its trails, with one small title and a small key to the line colours. The credits stay, small and see-through: the data licences need them.
+const CLEAN = { title: 'Adventure Trails', titleStyle: 'small', showTitle: true, showLegend: false, showKey: true, showScale: false, showNorth: false,
   showAttribution: true, shortCredits: true, creditsEdited: false, creditsPlacement: 'clear', legendScale: '0.5' };
 const RESIZE = { A0: ['A0', Math.SQRT2], A2: ['A2', Math.SQRT1_2] }[process.env.PAPER], BLEED = 3, SIDES = 40, WRAP = 50; // mm. WRAP is MARGIN in lib/pictures.ts
 (async () => {
@@ -39,7 +39,7 @@ const RESIZE = { A0: ['A0', Math.SQRT2], A2: ['A2', Math.SQRT1_2] }[process.env.
   // Write "4WD access" beside a few of the longest 4WD roads. That needs the whole sheet's roads loaded, so look at all of it once.
   await p.setViewportSize({ width: 1700, height: 1300 });
   const words = await p.evaluate(async () => {
-    const { fourwdWords } = await import('./js/trail-lines.js');
+    const { fourwdWords, crowdedTrails } = await import('./js/trail-lines.js');
     const pr = __tm.state.print, A = { A2: [594, 420], A1: [841, 594], A0: [1189, 841] }[pr.paper] || [pr.customW, pr.customH];
     const [w, h] = pr.orientation === 'portrait' ? [A[1], A[0]] : A, mm = pr.scale / 1000 / 111200;   // degrees of latitude per mm
     const map = __map, view = { center: map.getCenter(), zoom: map.getZoom() }, { lng, lat } = view.center;
@@ -59,11 +59,15 @@ const RESIZE = { A0: ['A0', Math.SQRT2], A2: ['A2', Math.SQRT1_2] }[process.env.
       .map(f => ({ properties: f.properties, geometry: f.geometry }))
       .filter(f => (f.geometry.type === 'LineString' ? f.geometry.coordinates : f.geometry.coordinates.flat()).every(inside));
     const data = fourwdWords(roads, { mm });
+    // Trails packed into a bike park or a small forest get thinner lines, so they don't run together.
+    let fine = 0;
+    const every = map.querySourceFeatures('nzt', { sourceLayer: 'trails' }).map(f => ({ properties: f.properties, geometry: f.geometry }));
+    for (const L of __tm.state.layers) if (L.style?.bike === 'uses') { L.style.fine = crowdedTrails(every, L.style, { mm }); fine += L.style.fine.length; }
     __tm.state.layers.unshift({ id: '4wd-words', name: '4WD access', source: 'file', kind: 'line', visible: true, data, status: 'ok', attribution: '',
       style: { color: '#000000', width: 0, opacity: 1, dash: 'solid', casing: false, casingColor: '#ffffff', casingWidth: 0, colorBy: 'single', bike: 'none', show: 'all', labels: true, labelSize: 10, labelColor: '#8f2a63', labelFont: 'Open Sans Bold' } });
     map.jumpTo(view);
     __tm.syncMap();
-    return `${roads.length} 4WD pieces, ${data.features.length} labels`;
+    return `${roads.length} 4WD pieces, ${data.features.length} labels, ${fine} trails drawn fine`;
   });
   console.log(words);
   await p.waitForTimeout(2500);

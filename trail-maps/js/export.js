@@ -1,6 +1,6 @@
 // Print geometry, high-resolution tiled rendering, map furniture and file encoding.
 import { isWinter } from './season.js';
-import { TRAIL_COLORS, drawMarkedTitle } from './trail-lines.js';
+import { TRAIL_COLORS, drawMarkedTitle, drawTrailKey } from './trail-lines.js';
 import { buildStyle, attachIcons, DASHES, ROAD_CLASSES, roadLook, effectiveLook, bikeStripe } from './style.js';
 import { GRADES } from './sources.js';
 import { LEGEND_KEYS } from './looks.js';
@@ -560,6 +560,13 @@ export async function drawFurniture(ctx, state, geo) {
       ctx.fillStyle = panel; roundRect(ctx, bx, by, credit.w, credit.h, unit * 0.4); ctx.fill();
       drawCreditLines(credit, bx + unit, by + attrSize * 0.3);
     }
+  }
+
+  if (p.showKey) {
+    const fs = unit * 1.15, font = `700 ${fs}px "Libre Caslon Text", "Times New Roman", serif`;
+    const t = state.layers.find(l => l.visible && l.kind === 'line' && l.style.bike === 'uses')?.style || {};
+    try { await document.fonts.load(font); } catch { /* falls back to Times */ }
+    ctx.save(); ctx.font = font; drawTrailKey(ctx, X + margin, Y + th - margin, fs, { walk: t.color, bike: t.bikeColor, fourwd: t.fourwdColor }); ctx.restore();
   }
 
   if (p.showCropMarks && geo.paper.bleed > 0) {

@@ -25,7 +25,7 @@ from rasterio.vrt import WarpedVRT
 
 BUCKET = 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs'
 BANDS = ['B04', 'B03', 'B02', 'B08', 'B11']
-AREA = (167.40, -45.62, 169.50, -44.32)      # Milford Sound to Wānaka and the foot of Lake Wakatipu, with room for bleed
+AREA = (167.58, -45.54, 169.43, -44.36)      # Milford Sound to Wānaka and the foot of Lake Wakatipu, with room for bleed
 GRID = ['59GLL', '58GGR', '58GGQ', '59GLK', '58GGS', '59GLM', '58GFR', '58GFQ', '58GFS']
 DAYS = {
     'main': ('S2B', '20190830'),             # Queenstown, Wānaka and the lakes: a clear day all over
@@ -41,10 +41,10 @@ PATCHES = [                                  # (lon, lat, radius km, day): cloud
 ]
 ZOOMS, GUTTER, BLOCK = range(8, 15), 8, 6
 R = 20037508.342789244
-os.environ.update(GDAL_DISABLE_READDIR_ON_OPEN='EMPTY_DIR', GDAL_HTTP_MAX_RETRY='5', GDAL_HTTP_RETRY_DELAY='1', VSI_CACHE='TRUE', GDAL_CACHEMAX='1500')
+os.environ.update(GDAL_DISABLE_READDIR_ON_OPEN='EMPTY_DIR', GDAL_HTTP_MAX_RETRY='5', GDAL_HTTP_RETRY_DELAY='1', GDAL_CACHEMAX='900')
 
 local = threading.local()
-readers = ThreadPoolExecutor(40)             # one band of one tile each: nearly all waiting on the network
+readers = ThreadPoolExecutor(20)             # one band of one tile each: nearly all waiting on the network
 
 
 def scene(day, tile, band, level=None):
@@ -93,9 +93,10 @@ def read_band(day, tile, band, box, w, h):
 def read_day(day, box, w, h):
     """Reflectance (bands, h, w) for one day and which pixels it covers."""
     out, have = np.zeros((len(BANDS), h, w), np.float32), np.zeros((h, w), bool)
-    firsts = [(t, readers.submit(read_band, day, t, BANDS[0], box, w, h)) for t in GRID]
-    for tile, first in firsts:
-        first = first.result()
+    for tile in GRID:
+        if have.all():
+            break
+        first = read_band(day, tile, BANDS[0], box, w, h)
         if first is None or not ((first > 0) & ~have).any():
             continue
         rest = [readers.submit(read_band, day, tile, band, box, w, h) for band in BANDS[1:]]
@@ -205,7 +206,7 @@ if __name__ == '__main__':
     ap.add_argument('--bbox', type=lambda s: tuple(map(float, s.split(','))), default=AREA)
     ap.add_argument('--out', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '../season/winter'))
     ap.add_argument('--preview')
-    ap.add_argument('--threads', type=int, default=12)
+    ap.add_argument('--threads', type=int, default=5)
     o = ap.parse_args()
     if o.preview:
         (x0, y0), (x1, y1) = merc(*o.bbox[:2]), merc(*o.bbox[2:])
