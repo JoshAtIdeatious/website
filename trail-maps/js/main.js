@@ -978,9 +978,10 @@ async function imageryProviders(id) {
   return p;
 }
 
+const filledByEox = () => !!state.imagery.fillGaps && !!state.imagery.fill?.startsWith('eox');
 function activeSources() {
   const s = new Set(['linz']);
-  if (state.imagery.base.startsWith('eox') && !isWinter(state)) s.add('eox');
+  if ((state.imagery.base.startsWith('eox') || filledByEox()) && !isWinter(state)) s.add('eox');
   if (state.imagery.base === 's2') s.add('copernicus');
   for (const L of state.layers) if (L.visible) s.add(L.source);
   return [...s];
@@ -992,7 +993,7 @@ function shortCredits(base) {
   const srcs = activeSources(), names = ['LINZ'], out = [];
   if (state.look.mode !== 'illustrated') {
     if (isWinter(state)) { /* its own credit, below */ }
-    else if (base.licence === 'eox') names.unshift('Sentinel-2 cloudless 2016 by EOX (Copernicus data)');
+    else if (base.licence === 'eox' || filledByEox()) names.unshift('Sentinel-2 cloudless 2016 by EOX (Copernicus data)');
     else if (base.licence === 'copernicus') out.push('Contains modified Copernicus Sentinel data');
   }
   if (isWinter(state)) out.push(WINTER_CREDIT);
