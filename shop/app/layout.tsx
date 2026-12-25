@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import '@fontsource-variable/overpass'
 import './globals.css'
 import { FromTracker } from './from-tracker.tsx'
+import { TopBar } from './top-bar.tsx'
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.SITE_URL || 'http://localhost:3000'),
@@ -17,10 +18,10 @@ export default function Layout({ children }: { children: ReactNode }) {
     <html lang="en-NZ">
       <body>
         <FromTracker />
-        <header className="top">
+        <TopBar>
           <Link href="/" className="wordmark"><Marker />trailmap.nz</Link>
           <nav><Link href="/#regions">Regions</Link><Link href="/request">Custom map</Link></nav>
-        </header>
+        </TopBar>
         <main>{children}</main>
       </body>
     </html>
