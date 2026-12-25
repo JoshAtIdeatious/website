@@ -24,7 +24,11 @@ export const unwrapNet = url => url.startsWith(NET) ? url.slice(NET.length) : ur
 
 let emptyPng = null;
 async function emptyTile() {
-  if (!emptyPng) emptyPng = await (await new OffscreenCanvas(1, 1).convertToBlob({ type: 'image/png' })).arrayBuffer();
+  if (!emptyPng) {
+    const c = new OffscreenCanvas(1, 1);
+    c.getContext('2d');                                // convertToBlob throws on a canvas that never had a context
+    emptyPng = await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer();
+  }
   return emptyPng.slice(0);
 }
 
