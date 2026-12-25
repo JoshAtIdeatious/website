@@ -1,5 +1,7 @@
 // Trail data sources. Every source here allows commercial use with attribution.
 
+import { alignLines } from './trail-lines.js';
+
 export const LICENCES = {
   linz: {
     name: 'Toitū Te Whenua LINZ',
@@ -69,7 +71,7 @@ export const PRESETS = {
     tiles: { layer: 'trails' },
     group: 'OpenStreetMap', source: 'osm', kind: 'line', name: 'All trails (combined)',
     desc: 'Every path, track and cycleway once, marked for bikes and walkers', grades: true, combined: true,
-    query: `(way["highway"~"^(path|footway|bridleway|cycleway|steps|track)$"]["access"!~"^(private|no)$"]["footway"!~"^(sidewalk|crossing)$"](${B});rel["route"~"^(mtb|bicycle|hiking|foot|walking)$"](${B});way(r)(${B});)->.a;way.a;out tags geom;rel.a;out body;`,
+    query: `(way["highway"~"^(path|footway|bridleway|cycleway|steps|track)$"]["access"!~"^(private|no)$"]["footway"!~"^(sidewalk|crossing)$"](${B});rel["route"~"^(mtb|bicycle|hiking|foot|walking)$"](${B});way(r)(${B});way["4wd_only"~"^(yes|recommended)$"](${B});way["highway"="unclassified"]["name"~"^(Skippers|Nevis) Road$"](${B});)->.a;way.a;out tags geom;rel.a;out body;`,
     style: LINE('#ff4d2e', { bike: 'side', width: 2.2 }),
   },
   'osm-hiking': {
@@ -222,6 +224,27 @@ const OVERPASS = [
 const YES = /^(yes|designated|permissive|official)$/;
 const TRAIL = /^(path|footway|bridleway|cycleway|steps|track)$/;
 
+// 4WD access, from OpenStreetMap's own tags: 'yes' when they say so, 'likely' for a vehicle track
+// with nothing against driving it (most tracks here carry no access tag at all), else null.
+// Tracks tagged private, closed or for bikes and walkers are left out.
+const BARRED = /^(private|no|forestry|agricultural|customers|residents|delivery|military|discouraged)$/;
+const FOURWD_ONLY = /^(yes|recommended)$/;
+// Well-known 4WD roads that OpenStreetMap only has as ordinary gravel roads. Sources, checked
+// 2026-12-25: DOC's Skippers brochure, and the council's winter closure list for Nevis Road.
+const FOURWD_ROADS = /^(Skippers|Nevis) Road$/;
+export function fourwd(t) {
+  const motor = t.motorcar || t.motor_vehicle;
+  // A road tagged 4WD only and closed to vehicles is a 4WD road that is shut for now, like Macetown Road.
+  if (FOURWD_ONLY.test(t['4wd_only'] || '')) return [motor, t.vehicle, t.access].includes('private') ? null : 'yes';
+  if (t.highway === 'unclassified' && FOURWD_ROADS.test(t.name || '')) return 'yes';
+  if (t.highway !== 'track') return null;
+  if (motor ? BARRED.test(motor) : BARRED.test(t.vehicle || '') || BARRED.test(t.access || '')) return null;
+  if (/^(yes|designated|permissive|permit)$/.test(motor || '')) return 'yes';
+  if (t.bicycle === 'designated' || t.foot === 'designated' || t['mtb:scale'] != null || t['mtb:scale:imba'] != null) return null;
+  if (/walkway|walking|cycle|mtb|rail trail/i.test(t.name || '')) return null;
+  return 'likely';
+}
+
 // Work out what a way is good for, from its own tags plus any route relations it's in.
 export function classify(t, routes) {
   const rt = routes.map(r => r.route);
@@ -231,7 +254,10 @@ export function classify(t, routes) {
     t.highway === 'cycleway' || YES.test(t.bicycle || '') || t['mtb:scale'] != null || t['mtb:scale:imba'] != null || bikeRoute);
   const walk = t.foot !== 'no' && t.highway !== 'cycleway' && (
     TRAIL.test(t.highway || '') || YES.test(t.foot || '') || walkRoute) || (t.highway === 'cycleway' && YES.test(t.foot || ''));
-  return { _bike: !!bike, _walk: !!walk, _road: !TRAIL.test(t.highway || '') };
+  const road = !TRAIL.test(t.highway || '');
+  const four = fourwd(t);
+  // _4wd_road: here only for its 4WD line, so maps that don't draw one skip it.
+  return { _bike: !!bike, _walk: !!walk, _road: road, ...(four ? { _4wd: four } : {}), ...(four && road && !routes.length ? { _4wd_road: true } : {}) };
 }
 
 export function osmToGeoJSON(json) {
@@ -271,7 +297,7 @@ export function osmToGeoJSON(json) {
     else props.name_ele = tags.name || '';
     features.push({ type: 'Feature', geometry, properties: props });
   }
-  return { type: 'FeatureCollection', features };
+  return { type: 'FeatureCollection', features: alignLines(features) };
 }
 
 export async function fetchOSM(query, bbox, signal) {

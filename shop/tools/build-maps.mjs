@@ -2,6 +2,7 @@
 // (the map itself, a close-up, and the map hanging in each room at each size).
 //   npm run maps            renders what's missing or older than its configuration
 //   npm run maps -- --all   renders everything
+// TRAIL_DATA=http://localhost:PORT tries a local copy of the trail tiles.
 // Needs playwright (npm i -g playwright) and starts its own copy of Trail Map Studio.
 import { execFile, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs'
@@ -33,7 +34,7 @@ const worker = async () => {
   for (let job; (job = jobs.shift());) {
     const [mode, src, out, dpi] = job, jpg = `${out}.tmp.jpg`
     try {
-      await run('node', [join(shop, 'tools/render.cjs'), mode, src, jpg, ...(dpi ? [String(dpi)] : [])], { env: { ...process.env, STUDIO: `http://localhost:${PORT}/` }, timeout: 400000 })
+      await run('node', [join(shop, 'tools/render.cjs'), mode, src, jpg, ...(dpi ? [String(dpi)] : [])], { env: { ...process.env, STUDIO: `http://localhost:${PORT}/${process.env.TRAIL_DATA ? `?data=${process.env.TRAIL_DATA}` : ''}` }, timeout: 400000 })
       await sharp(jpg).resize({ width: 1800, height: 1800, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toFile(`${out}.webp`)
       unlinkSync(jpg)
       console.log('made', out.slice(shop.length + 1))

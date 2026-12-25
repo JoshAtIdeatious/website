@@ -1,4 +1,5 @@
 // Print geometry, high-resolution tiled rendering, map furniture and file encoding.
+import { TRAIL_COLORS } from './trail-lines.js';
 import { buildStyle, attachIcons, DASHES, ROAD_CLASSES, roadLook, effectiveLook, bikeStripe } from './style.js';
 import { GRADES } from './sources.js';
 import { LEGEND_KEYS } from './looks.js';
@@ -325,10 +326,20 @@ export async function drawFurniture(ctx, state, geo) {
     ctx.shadowColor = drawn ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.75)'; ctx.shadowBlur = size * 0.4;
   };
   if (p.showTitle && p.title && p.titleStyle === 'small') {
-    const ts = unit * 2.2, font = `400 ${ts}px "Libre Caslon Text", "Times New Roman", serif`;
+    const ts = unit * 2.2, font = `700 ${ts}px "Libre Caslon Text", "Times New Roman", serif`;
     try { await document.fonts.load(font); } catch { /* falls back to Times */ }
-    ctx.save(); bare(ts); ctx.font = font; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
-    ctx.fillText(p.title, X + margin, Y + margin);
+    // Pastel orange with a white outline, and the triangle trail marker beside it.
+    const edge = ts * 0.15, h = ts * 0.92, x = X + margin, y = Y + margin;
+    ctx.save(); ctx.font = font; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.lineJoin = 'round';
+    const cap = ctx.measureText('A').actualBoundingBoxAscent, base = y + h / 2 + cap / 2, tx = x + h * 0.82 + ts * 0.42;
+    const marker = new Path2D(`M${x} ${y}L${x + h * 0.82} ${y + h / 2}L${x} ${y + h}Z`);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = edge;
+    ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = ts * 0.25;
+    ctx.stroke(marker); ctx.strokeText(p.title, tx, base);
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = p.titleColor || TRAIL_COLORS.walk;
+    ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = ts * 0.02;
+    ctx.fill(marker); ctx.stroke(marker); ctx.fillText(p.title, tx, base);
     ctx.restore();
     topY = Y + margin + ts * 1.5;
   } else if (p.showTitle && p.title) {
@@ -434,6 +445,7 @@ export async function drawFurniture(ctx, state, geo) {
       const bm = (L.source === 'osm' || L.source === 'file') && L.kind !== 'point' ? L.style.bike : 'none';
       if (L.style.great && L.mode === 'tiles' && L.source === 'osm' && L.style.show !== 'bike') items.push({ label: 'Great Walks', L, color: L.style.greatColor || '#2fa8ff' });
       if (bm && bm !== 'none' && L.style.show !== 'walk') items.push({ label: 'Bike-friendly', L, color: bm === 'side' ? L.style.color : L.style.bikeColor, stripe: bm === 'side' });
+      if (bm === 'uses' && (L.style.show || 'all') === 'all') items.push({ label: '4WD access', L, color: L.style.fourwdColor || TRAIL_COLORS.fourwd });
     }
     if (state.terrain.contours) items.push({ label: 'Contours (20 m interval)', contour: state.terrain.contourColor });
     const key = look === 'illustrated' ? LEGEND_KEYS.illustrated : look === 'poster' ? LEGEND_KEYS.poster : null;
