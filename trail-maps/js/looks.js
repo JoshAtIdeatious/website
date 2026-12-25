@@ -30,7 +30,7 @@ function tileLonLat(z, x, y) {
   return [lon, lat];
 }
 // LINZ's height in metres for each pixel of a tile (NaN where it has none), or null.
-async function linzHeights(z, x, y, w, h, signal) {
+export async function linzHeights(z, x, y, w, h, signal) {
   const [w0, n0] = tileLonLat(z, x, y), [e0, s0] = tileLonLat(z, x + 1, y + 1);
   const inNZ = e0 > 165 && w0 < 179.5 && n0 > -48.5 && s0 < -33.5;   // not the Chathams: the DEM leaves them out
   if (!inNZ || !fxKey) return null;
