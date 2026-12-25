@@ -1,4 +1,5 @@
 {
  "look": { "mode": "illustrated", "strength": 1 },
- "trails": { "widen": 1.35, "casingWidth": 0.8 }
+ "trails": { "widen": 1.35, "casingWidth": 0.8 },
+ "outline": "#000000"
 }
