@@ -5,6 +5,7 @@
 //   Illustrated: the same day's snow, drawn as a crisp white shape over the land cover.
 // The winter tiles are made by tools/build-season.py, which also says which days they come from.
 import { fetchRetry, unwrapNet } from './net.js';
+import { linzHeights } from './looks.js';
 
 export const SEASONS = ['summer', 'winter'];
 export const isWinter = state => state.season === 'winter';
@@ -126,6 +127,13 @@ async function snowTile(z, x, y) {
     }
     g.putImageData(out, (q % 2) * SIDE, (q >> 1) * SIDE);
   });
+  // From space, surf, beaches and boats are as white as snow, so none is drawn at sea or within 10 m of its level.
+  const heights = await linzHeights(z, x, y, size, size);
+  if (heights?.some(h => h < 10)) {
+    const all = g.getImageData(0, 0, size, size);
+    heights.forEach((h, i) => { if (h < 10) all.data[4 * i + 3] = 0; });
+    g.putImageData(all, 0, 0);
+  }
   return png(g);
 }
 
