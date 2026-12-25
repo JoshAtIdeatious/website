@@ -29,7 +29,8 @@ function tileLonLat(z, x, y) {
   const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;
   return [lon, lat];
 }
-async function seaMask(z, x, y, w, h, signal) {
+// LINZ's height in metres for each pixel of a tile (NaN where it has none), or null.
+async function linzHeights(z, x, y, w, h, signal) {
   const [w0, n0] = tileLonLat(z, x, y), [e0, s0] = tileLonLat(z, x + 1, y + 1);
   const inNZ = e0 > 165 && w0 < 179.5 && n0 > -48.5 && s0 < -33.5;   // not the Chathams: the DEM leaves them out
   if (!inNZ || !fxKey) return null;
@@ -43,20 +44,22 @@ async function seaMask(z, x, y, w, h, signal) {
     g.imageSmoothingEnabled = false;
     const sw = bmp.width / n, sh = bmp.height / n;
     g.drawImage(bmp, (x - px * n) * sw, (y - py * n) * sh, sw, sh, 0, 0, w, h);
-    const d = g.getImageData(0, 0, w, h).data, m = new Uint8Array(w * h);
-    let any = false;
-    for (let i = 0, p = 0; p < m.length; i += 4, p++) {
-      const el = -10000 + (d[i] * 65536 + d[i + 1] * 256 + d[i + 2]) * 0.1;
-      if (d[i + 3] > 0 && el <= 0.05) { m[p] = 1; any = true; }
-    }
-    return any ? m : null;
+    const d = g.getImageData(0, 0, w, h).data, el = new Float32Array(w * h);
+    for (let i = 0, p = 0; p < el.length; i += 4, p++) el[p] = d[i + 3] ? -10000 + (d[i] * 65536 + d[i + 1] * 256 + d[i + 2]) * 0.1 : NaN;
+    return el;
   } catch { return null; }
+}
+async function seaMask(...tile) {
+  const el = await linzHeights(...tile);
+  if (!el?.some(h => h <= 0.05)) return null;
+  return Uint8Array.from(el, h => h <= 0.05 ? 1 : 0);
 }
 
 export function registerFx() {
   if (registered) return;
   registered = true;
   registerFade();
+  registerHills();
   maplibregl.addProtocol('fx', async (params, abort) => {
     // fx://<mode>/<strength>/<z>/<x>/<y>@<real tile url>
     const m = params.url.match(/^fx:\/\/(\w+)\/([\d.]+)\/(\d+)\/(\d+)\/(\d+)@(.+)$/);
@@ -147,6 +150,35 @@ function registerFade() {
         const t = Math.min(1, Math.max(0, d / km));
         im.data[i] *= t * t * (3 - 2 * t);
       }
+    }
+    g.putImageData(im, 0, 0);
+    return { data: await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer() };
+  });
+}
+
+// ---- Even hills ----------------------------------------------------------------------
+// Elevation for the illustrated look: AWS's open Terrain Tiles, which hold LINZ's single 8 m survey of the whole country
+// (CC BY 4.0, covered by the LINZ credit). LINZ's own tiles join detailed surveys to coarse ones, and up close the joins
+// print as straight dark lines. AWS's are wrong in the fiords though, with sea floor and false hills in the water, so
+// ground below 20 m is LINZ's, changing smoothly to AWS's by 100 m. Finer than zoom 14 AWS's only repeat themselves.
+export const HILLS = { type: 'raster-dem', tiles: ['hills://{z}/{x}/{y}'], maxzoom: 14, encoding: 'terrarium' };
+function registerHills() {
+  maplibregl.addProtocol('hills', async (params, abort) => {
+    const res = await fetchRetry(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${params.url.slice(8)}.png`, { signal: abort.signal });
+    if (!res.ok) throw new Error(`tile ${res.status}`);
+    const blob = await res.blob(), bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    const c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(bmp, 0, 0);
+    const im = g.getImageData(0, 0, c.width, c.height), d = im.data;
+    const height = i => d[i] * 256 + d[i + 1] + d[i + 2] / 256 - 32768;
+    let low = false;
+    for (let i = 0; i < d.length && !low; i += 4) low = height(i) < 150;
+    if (!low) return { data: await blob.arrayBuffer() };   // nowhere near the sea
+    const [z, x, y] = params.url.slice(8).split('/').map(Number), linz = await linzHeights(z, x, y, c.width, c.height, abort.signal);
+    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+      const l = linz?.[p] ?? NaN, t = Number.isNaN(l) ? 1 : Math.min(1, Math.max(0, (l - 20) / 80)), k = t * t * (3 - 2 * t);
+      const v = Math.max(0, k === 1 ? height(i) : l * (1 - k) + height(i) * k) + 32768;
+      d[i] = v >> 8; d[i + 1] = v & 255; d[i + 2] = (v % 1) * 256;
     }
     g.putImageData(im, 0, 0);
     return { data: await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer() };

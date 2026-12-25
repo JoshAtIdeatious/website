@@ -3,7 +3,7 @@ import { GLYPHS, tileUrl, demUrl, topoVectorUrl, baseSource } from './linz.js';
 import { GRADES, PRESETS } from './sources.js';
 import { TILES_URL, ROADS_URL } from './data.js';
 import { trailLines } from './trail-lines.js';
-import { applyLook, fxTiles, fadeTiles, SEA_DEFAULT } from './looks.js';
+import { applyLook, fxTiles, fadeTiles, HILLS, SEA_DEFAULT } from './looks.js';
 import { applyWinter, isWinter } from './season.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -338,11 +338,8 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
   const shade = t.hillshade || lookMode === 'illustrated' || lookMode === 'poster';
   const shadeStrength = t.hillshade ? t.hillshadeStrength : 0.35;
   if (shade) {
-    // LINZ's elevation joins detailed surveys to coarse ones, and up close the joins print as straight dark lines. The
-    // illustrated look wants smooth, even hills, so it uses AWS's open Terrain Tiles, which hold LINZ's single 8 m survey of
-    // the whole country (CC BY 4.0, covered by the LINZ credit). Finer than zoom 14 they only repeat themselves.
-    sources.dem = lookMode === 'illustrated'
-      ? { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], tileSize: ts, maxzoom: 14, encoding: 'terrarium' }
+    // The illustrated look wants smooth, even hills: see HILLS.
+    sources.dem = lookMode === 'illustrated' ? { ...HILLS, tileSize: ts }
       : { type: 'raster-dem', tiles: [demUrl(key)], tileSize: ts, maxzoom: 18, encoding: 'mapbox' };
     layers.push({
       id: 'hillshade', type: 'hillshade', source: 'dem',
