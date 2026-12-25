@@ -88,6 +88,7 @@ function network(lines, from) {
 export async function buildRoutes(R) {
   const lon = R.path.map(k => k.at[0]), lat = R.path.map(k => k.at[1]);
   const box = [Math.min(...lon) - .32, Math.min(...lat) - .28, Math.max(...lon) + .22, Math.max(...lat) + .16];
+  if (R.reach) for (const i of [0, 1]) { box[i] = Math.min(box[i], R.reach[i]); box[i + 2] = Math.max(box[i + 2], R.reach[i + 2]); }   // land that only comes into view as the camera pulls back
   if (R.wall) {                                  // the wall map shows its own area
     const [x, y] = R.wall.at, w = R.wall.metres / 2 / 111200 / Math.cos(y * Math.PI / 180) * 1.02, h = R.wall.metres / 2 / 111200 * .74;
     box.splice(0, 4, Math.min(box[0], x - w), Math.min(box[1], y - h), Math.max(box[2], x + w), Math.max(box[3], y + h));

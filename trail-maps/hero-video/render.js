@@ -211,7 +211,8 @@ function drawLabels(c, cam, t) {
   return drawn;
 }
 
-// ---- The ending: the printed map as a canvas on the wall of a real room. All in photo pixels.
+// ---- The ending: the printed map as a canvas on the wall of a real room, seen at the wall's own angle.
+// The room photo already has the finished canvas in it (scenes/hang/); `quad` is where its four corners are, in photo pixels.
 const wall = R.wall && await (async () => {
   const load = async f => createImageBitmap(await (await fetch(f)).blob());
   const finished = b => {                        // the print's trails and roads, small title and see-through credits
@@ -240,35 +241,42 @@ const wall = R.wall && await (async () => {
     return c.canvas.transferToImageBitmap();
   };
   document.fonts.add(await new FontFace('Title', 'url(scenes/LibreCaslonText-Bold.ttf)').load());
-  const w = R.wall, [photo, print] = await Promise.all([load(w.photo), load(w.print).then(finished)]), PW = photo.width, PH = photo.height;
-  const c = cv(PW, PH); if (w.mirror) { c.translate(PW, 0); c.scale(-1, 1); } c.drawImage(photo, 0, 0); c.setTransform(1, 0, 0, 1, 0, 0);
-  const bare = c.canvas.transferToImageBitmap(); c.drawImage(bare, 0, 0);
-  const [mx, my] = w.hang.at, bw = w.hang.cm[0] * w.hang.pxPerCm, bh = bw * print.height / print.width, D = w.hang.deep * w.hang.pxPerCm;
-  const near = w.hang.away / (w.hang.away - w.hang.deep), [ex, ey] = w.hang.eye;   // the front stands off the wall, so it looks slightly bigger
-  const front = { x: ex + (mx - bw / 2 - ex) * near, y: ey + (my - bh / 2 - ey) * near, w: bw * near, h: bh * near };
-  for (const [reach, blur, dark] of [[1.6, 1.5, .15], [.7, .6, .17], [.12, .14, .36]]) {   // soft window light: a wide faint shadow, a closer one, and the dark line of contact
-    c.save(); c.globalCompositeOperation = 'multiply'; c.filter = `blur(${blur * D}px)`; c.fillStyle = `rgba(44,42,42,${dark})`;
-    c.fillRect(mx - bw / 2 + w.hang.shade[0] * reach * D, my - bh / 2 + w.hang.shade[1] * reach * D, bw, bh); c.restore();
-  }
-  c.drawImage(print, mx - bw / 2, my - bh / 2, bw, bh); c.fillStyle = 'rgba(20,20,26,.5)'; c.fillRect(mx - bw / 2, my, bw, bh / 2);   // the wrapped edges
-  const plate = c.canvas.transferToImageBitmap();
-  // The room's light on the canvas: the bare wall behind it, against what pure white would be.
-  const l = cv(front.w | 0, front.h | 0); l.filter = 'blur(7px)'; l.drawImage(bare, -front.x, -front.y);
-  const g = l.getImageData(0, 0, l.canvas.width, l.canvas.height), q = g.data;
-  for (let i = 0; i < q.length; i += 4) { const m = (q[i] + q[i + 1] + q[i + 2]) / 3; for (let j = 0; j < 3; j++) q[i + j] = Math.min(255, (m + (q[i + j] - m) * .4) / w.hang.white * 255); q[i + 3] = 255; }
-  // A matte print never reaches black in a bright room, and its weave catches the light a little.
-  const mid = q.length / 8 * 4 | 0, haze = `rgb(${q[mid] * .9 | 0},${q[mid + 1] * .9 | 0},${q[mid + 2] * .9 | 0})`; let r = 7;
-  for (let i = 0; i < q.length; i += 4) { r = (r * 16807) % 2147483647; const x = (i / 4) % l.canvas.width, y = i / 4 / l.canvas.width | 0, m = .985 + (r / 2147483647 - .5) * .05 + ((x + y) % 4 < 2 ? .008 : -.008); for (let j = 0; j < 3; j++) q[i + j] *= m; }
-  l.filter = 'none'; l.putImageData(g, 0, 0);
-  return { ...w, plate, print, front, light: l.canvas.transferToImageBitmap(), haze, PW, PH };
+  const w = R.wall, { quad } = w.hang[layout], [photo, print] = await Promise.all([load(w.hang[layout].photo), load(w.print).then(finished)]);
+  const mid = [0, 1].map(i => quad.reduce((s, q) => s + q[i], 0) / 4), wide = (quad[1][0] + quad[2][0] - quad[0][0] - quad[3][0]) / 2;
+  const g = document.createElement('canvas'); g.width = W * S; g.height = H * S;      // both pictures are drawn in perspective, on the graphics card
+  const gl = g.getContext('webgl2', { antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: true }), prog = gl.createProgram();
+  for (const [type, code] of [[gl.VERTEX_SHADER, `#version 300 es
+in vec2 p; uniform mat3 m; uniform vec2 size, view; out vec2 uv; void main() { uv = p / size; vec3 q = m * vec3(p, 1.); gl_Position = vec4(2. * q.x / view.x - q.z, q.z - 2. * q.y / view.y, 0., q.z); }`], [gl.FRAGMENT_SHADER, `#version 300 es
+precision highp float; in vec2 uv; uniform sampler2D s; out vec4 c; void main() { vec3 l = texture(s, uv).rgb; c = vec4(mix(l * 12.92, 1.055 * pow(l, vec3(1. / 2.4)) - .055, step(.0031308, l)), 1.); }`]]) { const s = gl.createShader(type); gl.shaderSource(s, code); gl.compileShader(s); gl.attachShader(prog, s); }
+  gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog)); gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.enableVertexAttribArray(0); gl.bindAttribLocation(prog, 0, 'p'); gl.vertexAttribPointer(gl.getAttribLocation(prog, 'p'), 2, gl.FLOAT, false, 0, 0);
+  const sharp = gl.getExtension('EXT_texture_filter_anisotropic'), at = n => gl.getUniformLocation(prog, n);
+  const texture = b => { const x = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, x); gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, b); gl.generateMipmap(gl.TEXTURE_2D); for (const [k, v] of [['MIN_FILTER', gl.LINEAR_MIPMAP_LINEAR], ['WRAP_S', gl.CLAMP_TO_EDGE], ['WRAP_T', gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, gl[`TEXTURE_${k}`], v); if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 16); return { x, w: b.width, h: b.height }; };
+  const draw = (tex, m, over) => {               // m: picture pixels to screen; over: how far to run on past the picture's edges
+    gl.viewport(0, 0, g.width, g.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindTexture(gl.TEXTURE_2D, tex.x);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-over, -over, tex.w + over, -over, -over, tex.h + over, tex.w + over, tex.h + over]), gl.STREAM_DRAW);
+    gl.uniformMatrix3fv(at('m'), true, m); gl.uniform2f(at('size'), tex.w, tex.h); gl.uniform2f(at('view'), VW, VH); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); return g;
+  };
+  return { ...w, quad, mid, wide, ratio: print.height / print.width, photo: texture(photo), print: texture(print), draw };
 })();
+// The 3 x 3 perspective matrix (row by row) that takes four points to four others.
+function perspective(from, to) {
+  const M = from.flatMap(([x, y], i) => { const [u, v] = to[i]; return [[x, y, 1, 0, 0, 0, -u * x, -u * y, u], [0, 0, 0, x, y, 1, -v * x, -v * y, v]]; });
+  for (let i = 0; i < 8; i++) {
+    let b = i; for (let j = i + 1; j < 8; j++) if (Math.abs(M[j][i]) > Math.abs(M[b][i])) b = j; [M[i], M[b]] = [M[b], M[i]];
+    for (let j = 0; j < 8; j++) if (j !== i) { const k = M[j][i] / M[i][i]; for (let n = i; n < 9; n++) M[j][n] -= k * M[i][n]; }
+  }
+  return [...M.map((r, i) => r[8] / r[i]), 1];
+}
 function drawWall(c, cam, t) {
-  const f = wall.front, k = wallSize(wall) * 512 * 2 ** (cam.zoom + F.zoom) / f.w, [x, y] = project(cam, F, toWorld(wall.at)), shown = ([a, b]) => ease((t - a) / (b - a));
-  const room = shown(wall.room), paper = shown(wall.paper);
-  c.save(); c.imageSmoothingQuality = 'high'; c.translate(x, y); c.scale(k, k); c.translate(-f.x - f.w / 2, -f.y - f.h / 2);
-  if (room) { c.globalAlpha = room; c.drawImage(wall.plate, 0, 0); }
-  if (paper) { c.globalAlpha = paper; c.drawImage(wall.print, f.x, f.y, f.w, f.h); if (room) { c.globalAlpha = room; c.globalCompositeOperation = 'multiply'; c.drawImage(wall.light, f.x, f.y, f.w, f.h); c.globalCompositeOperation = 'source-over'; c.globalAlpha = room * .09; c.fillStyle = wall.haze; c.fillRect(f.x, f.y, f.w, f.h); } }
-  c.restore();
+  const size = wallSize(wall) * 512 * 2 ** (cam.zoom + F.zoom), [x, y] = project(cam, F, toWorld(wall.at)), shown = ([a, b]) => ease((t - a) / (b - a));
+  const room = shown(wall.room), paper = shown(wall.paper), turn = shown(wall.turn), k = size / wall.wide, h = size * wall.ratio;
+  // From lying flat like the land to hanging at the wall's angle: the four corners slide across, and the room turns with them.
+  const flat = [[x - size / 2, y - h / 2], [x + size / 2, y - h / 2], [x + size / 2, y + h / 2], [x - size / 2, y + h / 2]];
+  const now = wall.quad.map((q, i) => [0, 1].map(j => flat[i][j] + ([x, y][j] + (q[j] - wall.mid[j]) * k - flat[i][j]) * turn)), { print, photo } = wall;
+  const lay = (tex, m, alpha, over) => { c.save(); c.globalAlpha = alpha; c.imageSmoothingQuality = 'high'; c.drawImage(wall.draw(tex, m, over), 0, 0, VW, VH); c.restore(); };
+  if (paper && room < 1) lay(print, perspective([[0, 0], [print.w, 0], [print.w, print.h], [0, print.h]], now), paper, 0);
+  if (room) lay(photo, perspective(wall.quad, now), room, 30);
 }
 
 // ---- Frames
