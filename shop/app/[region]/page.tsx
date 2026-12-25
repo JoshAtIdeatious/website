@@ -16,5 +16,5 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function RegionPage({ params }: Props) {
   const region = getRegion((await params).region)
   if (!region?.maps.length) notFound()
-  return <RegionShop region={region} prices={prices().map(({ size, cents }) => ({ size, cents }))} />
+  return <RegionShop region={region} prices={prices().map(({ size, material, cents }) => ({ size, material, cents }))} />
 }

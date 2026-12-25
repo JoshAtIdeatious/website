@@ -1,5 +1,8 @@
-// Turns saved map configurations into the pictures the shop shows.
-// (the map itself, a close-up, and the map hanging in each room at each size).
+// Turns saved map configurations into the pictures the shop needs. From one render of each map:
+//   <map>.webp         the whole sheet
+//   <map>-sheet.webp   the sheet with 5 cm more map all round, to hang in the rooms
+//   <map>-corner.webp  its top left corner in detail, for the material close-ups
+// It also sizes the room photos for the web. The browser draws the rest: lib/pictures.ts.
 //   npm run maps            renders what's missing or older than its configuration
 //   npm run maps -- --all   renders everything
 // TRAIL_DATA=http://localhost:PORT tries a local copy of the trail tiles.
@@ -10,32 +13,42 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import sharp from 'sharp'
-import { hang, ROOMS, SIZES } from './rooms.mjs'
+import { CORNER, MARGIN } from '../lib/pictures.ts'
+import { ROOMS } from '../lib/rooms.ts'
 
 const shop = join(dirname(fileURLToPath(import.meta.url)), '..')
-const run = promisify(execFile), all = process.argv.includes('--all'), PORT = 8766
+const run = promisify(execFile), all = process.argv.includes('--all'), PORT = 8766, DPI = 120
 const stale = (out, src) => all || !existsSync(out) || statSync(out).mtimeMs < statSync(src).mtimeMs
 
-const jobs = [], sheets = []
+mkdirSync(join(shop, 'public/rooms'), { recursive: true })
+for (const { slug } of ROOMS) {
+  const src = join(shop, 'tools/rooms', `${slug}.jpg`), out = join(shop, 'public/rooms', `${slug}.webp`)
+  if (stale(out, src)) await sharp(src).resize({ width: 1500 }).webp({ quality: 84 }).toFile(out)
+}
+
+const jobs = []
 for (const region of readdirSync(join(shop, 'content/regions'))) {
   const dir = join(shop, 'content/regions', region), to = join(shop, 'public/maps', region)
   mkdirSync(to, { recursive: true })
   for (const f of readdirSync(dir).filter(f => f.endsWith('.tmap.json'))) {
     const src = join(dir, f), { slug } = JSON.parse(readFileSync(src, 'utf8')).shop
-    sheets.push(join(to, slug))
-    if (stale(join(to, `${slug}.webp`), src)) jobs.push(['preview', src, join(to, slug), 70])
-    if (stale(join(to, `${slug}-detail.webp`), src)) jobs.push(['detail', src, join(to, `${slug}-detail`)])
+    if (['', '-sheet', '-corner'].some(k => stale(join(to, `${slug}${k}.webp`), src))) jobs.push([src, join(to, slug)])
   }
 }
-console.log(`${jobs.length} pictures to make`)
+console.log(`${jobs.length} maps to draw`)
 const server = spawn('python3', ['-m', 'http.server', String(PORT), '-d', join(shop, '../trail-maps')], { stdio: 'ignore' })
 let failed = 0
 const worker = async () => {
   for (let job; (job = jobs.shift());) {
-    const [mode, src, out, dpi] = job, jpg = `${out}.tmp.jpg`
+    const [src, out] = job, jpg = `${out}.tmp.jpg`
     try {
-      await run('node', [join(shop, 'tools/render.cjs'), mode, src, jpg, ...(dpi ? [String(dpi)] : [])], { env: { ...process.env, STUDIO: `http://localhost:${PORT}/${process.env.TRAIL_DATA ? `?data=${process.env.TRAIL_DATA}` : ''}` }, timeout: 400000 })
-      await sharp(jpg).resize({ width: 1800, height: 1800, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toFile(`${out}.webp`)
+      await run('node', [join(shop, 'tools/render.cjs'), 'wrap', src, jpg, String(DPI)], { env: { ...process.env, STUDIO: `http://localhost:${PORT}/${process.env.TRAIL_DATA ? `?data=${process.env.TRAIL_DATA}` : ''}` }, timeout: 900000 })
+      const { width, height } = await sharp(jpg).metadata(), cm = DPI / 2.54, edge = Math.round(MARGIN * cm)
+      const box = { left: edge, top: edge, width: width - edge * 2, height: height - edge * 2 }
+      await sharp(jpg).extract(box).resize({ width: 1800, height: 1800, fit: 'inside' }).webp({ quality: 82 }).toFile(`${out}.webp`)
+      await sharp(jpg).resize({ width: 1400, height: 1400, fit: 'inside' }).webp({ quality: 80 }).toFile(`${out}-sheet.webp`)
+      await sharp(jpg).extract({ left: 0, top: 0, width: Math.round(CORNER.width * cm), height: Math.round(CORNER.height * cm) })
+        .resize({ width: Math.round(CORNER.width * CORNER.perCm) }).webp({ quality: 74 }).toFile(`${out}-corner.webp`)
       unlinkSync(jpg)
       console.log('made', out.slice(shop.length + 1))
     } catch (e) { failed++; console.error('failed', out, e.stdout || e.message) }
@@ -44,11 +57,4 @@ const worker = async () => {
 await new Promise(r => setTimeout(r, 800))
 await Promise.all([worker(), worker()])
 server.kill()
-
-for (const sheet of sheets) for (const room of ROOMS) for (const size of Object.keys(SIZES)) {
-  const map = `${sheet}.webp`, out = `${sheet}-${room.slug}-${size}.webp`
-  if (!existsSync(map) || !stale(out, map)) continue
-  try { await hang(map, room, size, out); console.log('hung', out.slice(shop.length + 1)) }
-  catch (e) { failed++; console.error('failed', out, e.message) }
-}
 process.exit(failed ? 1 : 0)

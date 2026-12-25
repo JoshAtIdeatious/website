@@ -2,12 +2,8 @@
 // saved Trail Map Studio project in it (*.tmap.json) is a map on that page.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Material, Orientation, Price, Size } from './products.ts'
 
-export type Size = 'A1' | 'A0'
-export const SIZES: Record<Size, { long: number; short: number }> = {
-  A1: { long: 84.1, short: 59.4 },
-  A0: { long: 118.9, short: 84.1 },
-}
 export const MAPS_PER_REGION = 6
 
 export type MapItem = {
@@ -18,20 +14,21 @@ export type MapItem = {
   order: number
   /** draft maps show on the site but can't be bought with a live Stripe key */
   status: 'live' | 'existing' | 'draft'
-  orientation: 'portrait' | 'landscape'
+  orientation: Orientation
   scale: number
   image: string
-  detail: string
+  /** the sheet with MARGIN of extra map all round, and its top left corner in detail (lib/pictures.ts) */
+  sheet: string
+  corner: string
 }
 export type Region = { slug: string; name: string; area: string; intro: string; maps: MapItem[] }
-export type Price = { size: Size; cents: number; confirmed: boolean }
 
 const ROOT = join(process.cwd(), 'content')
 const read = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
 
 export function prices(): Price[] {
   const { sizes } = read(join(ROOT, 'prices.json'))
-  return Object.entries(sizes).map(([size, p]) => ({ size: size as Size, ...(p as { cents: number; confirmed: boolean }) }))
+  return Object.entries(sizes).flatMap(([size, materials]) => Object.entries(materials as object).map(([material, p]) => ({ size: size as Size, material: material as Material, ...p })))
 }
 
 export function regionSlugs(): string[] {
@@ -51,7 +48,7 @@ function toMap({ shop, state }: any, region: string): MapItem {
   return {
     region, slug: shop.slug, title: shop.title, blurb: shop.blurb, order: shop.order ?? 99, status: shop.status ?? 'draft',
     orientation: state.print.orientation, scale: state.print.scale,
-    image: `/maps/${region}/${shop.slug}.webp`, detail: `/maps/${region}/${shop.slug}-detail.webp`,
+    image: `/maps/${region}/${shop.slug}.webp`, sheet: `/maps/${region}/${shop.slug}-sheet.webp`, corner: `/maps/${region}/${shop.slug}-corner.webp`,
   }
 }
 

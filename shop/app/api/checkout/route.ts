@@ -7,7 +7,7 @@ const fail = (status: number, error: string) => Response.json({ error }, { statu
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null)
   const map = findMap(body?.region, body?.map)
-  const price = prices().find(p => p.size === body?.size)
+  const price = prices().find(p => p.size === body?.size && p.material === (body?.material ?? 'paper'))
   if (!map || !price) return fail(400, 'We couldn’t find that map. Reload the page and try again.')
 
   const key = process.env.STRIPE_SECRET_KEY
