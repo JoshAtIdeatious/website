@@ -72,8 +72,8 @@ function decode(buf, wanted) {
   return out;
 }
 
-export async function readArea([w, s, e, n], layers = ['trails', 'routes', 'pois', 'doc_tracks', 'doc_huts'], z = 11) {
-  const file = new FileSource(new URL('.cache/nz-trails.pmtiles', here)), pm = new PMTiles(file);
+export async function readArea([w, s, e, n], layers = ['trails', 'routes', 'pois', 'doc_tracks', 'doc_huts'], z = 11, tiles = 'nz-trails') {
+  const file = new FileSource(new URL(`.cache/${tiles}.pmtiles`, here)), pm = new PMTiles(file);
   const X = lon => (lon + 180) / 360 * 2 ** z;
   const Y = lat => (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * 2 ** z;
   const out = [];

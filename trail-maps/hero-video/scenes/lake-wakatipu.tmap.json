@@ -9,40 +9,7 @@
    ],
    "zoom": 10.6
   },
-  "layers": [
-   {
-    "id": "t",
-    "preset": "osm-all",
-    "name": "Trails",
-    "source": "osm",
-    "kind": "line",
-    "visible": true,
-    "style": {
-     "color": "#ff5a2b",
-     "width": 2.8,
-     "opacity": 1,
-     "dash": "solid",
-     "casing": true,
-     "casingColor": "#3a1a10",
-     "casingWidth": 0.6,
-     "labels": false,
-     "labelSize": 11,
-     "labelColor": "#1b1b1b",
-     "colorBy": "single",
-     "bike": "color",
-     "bikeColor": "#ffd21f",
-     "show": "all",
-     "hideRoads": false,
-     "labelFont": "Open Sans Bold",
-     "hideTracks": true
-    },
-    "data": null,
-    "mode": "tiles",
-    "modeChosen": true,
-    "expanded": false,
-    "attribution": ""
-   }
-  ],
+  "layers": [],
   "print": {
    "paper": "A1",
    "orientation": "landscape",

@@ -10,7 +10,7 @@ const R = await (await fetch(`regions/${Q.get('region')}.json`)).json();
 const routes = await (await fetch(`.cache/routes-${Q.get('region')}.json`)).json();
 const layout = Q.get('layout') || 'wide', W = +Q.get('w'), H = +Q.get('h'), S = +(Q.get('scale') || 2);
 const F = frame(layout, W / H), VW = F.w, VH = F.h, U = H / VH;
-const C = { bike: '#f08a4b', walk: '#fdf6e3', jeep: '#e23fbf', ink: '#22362c', paper: '#fafcf9', blue: '#cfe1ea' };
+const C = { walk: '#ffb98a', bike: '#ffe15c', jeep: '#f7a8d3', ink: '#22362c', paper: '#fafcf9', blue: '#cfe1ea' };
 const ease = v => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
 
 // ---- Imagery: natural-colour satellite, with fine texture from LINZ aerial photos. Only the
@@ -65,7 +65,8 @@ map.on('error', e => say({ error: 'map: ' + (e.error?.message || e) }));
 
 // ---- Trails, drawn end to end
 const cams = Array.from({ length: Math.ceil(R.seconds * 10) + 1 }, (_, i) => cameraAt(R, i / 10, F)).slice(0, R.wall ? R.wall.pull[0] * 10 : undefined);
-const trails = R.trails.map((t, i) => ({ ...t, draw: (layout === 'tall' && t.drawTall) || t.draw, bike: /bike/i.test(t.tag), colour: /4wd/i.test(t.tag) ? C.jeep : /bike/i.test(t.tag) ? C.bike : C.walk, length: routes.trails[i].length, lines: routes.trails[i].lines.map(l => l.map(([x, y, d]) => [...toWorld([x, y]), d])) }));
+const trails = R.trails.map((t, i) => ({ ...t, draw: (layout === 'tall' && t.drawTall) || t.draw, colour: /4wd/i.test(t.tag) ? C.jeep : /bike/i.test(t.tag) ? C.bike : C.walk, length: routes.trails[i].length, parts: routes.trails[i].lines.map(l => ({ use: l.use, line: l.line.map(([x, y, d]) => [...toWorld([x, y]), d]) })) }));
+for (const t of trails) t.lines = t.parts.map(p => p.line);
 for (const t of trails) {          // when the growing line reaches the label's spot
   const [x, y] = toWorld(t.at); let best = [Infinity, 0];
   for (const l of t.lines) for (const p of l) { const d = Math.hypot(p[0] - x, p[1] - y); if (d < best[0]) best = [d, p[2]]; }
@@ -73,6 +74,7 @@ for (const t of trails) {          // when the growing line reaches the label's 
 }
 const grown = (t, time) => { const v = Math.max(0, Math.min(1, (time - t.draw[0]) / (t.draw[1] - t.draw[0]))); return v < .5 ? 2 * v * v * (1.5 - v) + v * (1 - v) * .5 : 1 - (2 * (1 - v) ** 2 * (.5 + v) + v * (1 - v) * .5); };
 // Smaller trails draw themselves too, each starting as it comes well into the picture.
+const allMinor = routes.minor.map(m => ({ use: m.use, line: m.line.map(toWorld) }));
 const minor = routes.minor.map((m, i) => {
   const line = m.line.map(toWorld), mid = line[line.length >> 1], len = [0];
   for (let k = 1; k < line.length; k++) len.push(len[k - 1] + Math.hypot(line[k][0] - line[k - 1][0], line[k][1] - line[k - 1][1]));
@@ -97,38 +99,72 @@ const minor = routes.minor.map((m, i) => {
   }
 }
 
-function drawTrails(c, cam, t) {
-  const thin = Math.min(1, 2 ** ((cam.zoom - 11.5) * .6));
-  c.lineCap = c.lineJoin = 'round';
-  for (const bike of [false, true]) {
-    c.beginPath();
-    for (const m of minor) {
-      if (m.bike !== bike || t < m.start) continue;
-      const p = m.line.map(v => project(cam, F, v));
-      if (p.every(q => q[0] < 0) || p.every(q => q[0] > VW) || p.every(q => q[1] < 0) || p.every(q => q[1] > VH)) continue;
-      const reach = Math.min(1, (t - m.start) / 1.4) * m.len.at(-1);
-      c.moveTo(...p[0]);
-      for (let i = 1; i < p.length && m.len[i - 1] < reach; i++) { const f = Math.min(1, (reach - m.len[i - 1]) / (m.len[i] - m.len[i - 1] || 1)); c.lineTo(p[i - 1][0] + (p[i][0] - p[i - 1][0]) * f, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * f); }
-    }
-    c.strokeStyle = bike ? '#f6b98f' : '#f4efe0'; c.lineWidth = 1.7 * thin; c.globalAlpha = .72; c.stroke(); c.globalAlpha = 1;
+// Each use gets its own line: walking in the middle, bikes and 4WDs beside it. On a road they all
+// move to one side, so the road shows too. The side lines are worked out once, on the ground, so
+// they never shiver from frame to frame.
+const PX = 1 / (512 * 2 ** (11.5 + F.zoom)), ROADS = [0, 1.7, 2.2, 2.8], USES = [[1, C.walk], [2, C.bike], [4, C.jeep]];
+function thinned(l, tol) {                       // drop points that hardly bend the line
+  const keep = new Set([0, l.length - 1]), stack = [[0, l.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop(), [ax, ay] = l[a], dx = l[b][0] - ax, dy = l[b][1] - ay, L = Math.hypot(dx, dy); let best = tol, k = -1;
+    for (let i = a + 1; i < b; i++) { const d = L ? Math.abs((l[i][0] - ax) * dy - (l[i][1] - ay) * dx) / L : Math.hypot(l[i][0] - ax, l[i][1] - ay); if (d > best) { best = d; k = i; } }
+    if (k > 0) { keep.add(k); stack.push([a, k], [k, b]); }
   }
-  for (const pass of ['case', 'line']) for (const tr of trails) {
+  return l.filter((_, i) => keep.has(i));
+}
+function beside(l, by) {
+  if (!by) return l;
+  const n = []; for (let i = 1; i < l.length; i++) { const dx = l[i][0] - l[i - 1][0], dy = l[i][1] - l[i - 1][1], L = Math.hypot(dx, dy) || 1; n.push([-dy / L, dx / L]); }
+  return l.map((p, i) => { const a = n[Math.max(0, i - 1)], b = n[Math.min(n.length - 1, i)], x = a[0] + b[0], y = a[1] + b[1], m = by / Math.max(1, (x * x + y * y) / 2); return [p[0] + x * m, p[1] + y * m, ...p.slice(2)]; });
+}
+function strands(use, line, w, gap, px = PX) {
+  const base = thinned(line, .7 * px), on = USES.filter(([u]) => use & u), start = use & 8 ? 1.9 + w / 2 : 0;
+  return on.map(([, colour], i) => ({ colour, line: beside(base, (start + i * gap) * px) }));
+}
+for (const t of trails) t.strands = t.parts.flatMap(p => strands(p.use, p.line, 4, 4.1));
+const lanes = minor.flatMap(m => strands(m.use, m.line, 1.8, 2).map(s => {
+  const len = [0]; for (let k = 1; k < s.line.length; k++) len.push(len[k - 1] + Math.hypot(s.line[k][0] - s.line[k - 1][0], s.line[k][1] - s.line[k - 1][1]));
+  return { ...s, len, start: m.start, takes: Math.min(3.2, 1.1 + len.at(-1) / PX / 160) };
+}));
+const roads = routes.roads.map(r => ({ size: r.key, line: thinned(r.line.map(toWorld), .5 * PX) }));
+const outside = p => p.every(q => q[0] < -9) || p.every(q => q[0] > VW + 9) || p.every(q => q[1] < -9) || p.every(q => q[1] > VH + 9);
+
+function drawTrails(c, cam, t) {
+  const thin = Math.min(1, 2 ** ((cam.zoom - 11.5) * .6)), ink = '#3a1a10';
+  c.lineCap = c.lineJoin = 'round';
+  const stroke = (path, colour, w, alpha) => { c.strokeStyle = colour; c.lineWidth = w * thin; c.globalAlpha = alpha; c.stroke(path); c.globalAlpha = 1; };
+  const small = new Map(USES.map(([, k]) => [k, new Path2D()]));
+  for (const m of lanes) {
+    if (t < m.start) continue;
+    const p = m.line.map(v => project(cam, F, v)); if (outside(p)) continue;
+    const reach = Math.min(1, (t - m.start) / m.takes) * m.len.at(-1), path = small.get(m.colour);
+    path.moveTo(...p[0]);
+    for (let i = 1; i < p.length && m.len[i - 1] < reach; i++) { const f = Math.min(1, (reach - m.len[i - 1]) / (m.len[i] - m.len[i - 1] || 1)); path.lineTo(p[i - 1][0] + (p[i][0] - p[i - 1][0]) * f, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * f); }
+  }
+  for (const path of small.values()) stroke(path, ink, 3, .3);
+  for (const [k, path] of small) stroke(path, k, 1.8, .9);
+  const big = [];
+  for (const tr of trails) {
     if (t <= tr.draw[0]) continue;
-    const far = grown(tr, t) * tr.length;
-    c.beginPath();
-    for (const l of tr.lines) {
-      let pen = false;
+    const far = grown(tr, t) * tr.length, paths = new Map();
+    for (const { colour, line: l } of tr.strands) {
+      if (!paths.has(colour)) paths.set(colour, new Path2D());
+      const path = paths.get(colour); let pen = false;
       for (let i = 1; i < l.length; i++) {
         let [a, b] = [l[i - 1], l[i]], back = a[2] > b[2]; if (back) [a, b] = [b, a];
         if (a[2] >= far) { pen = false; continue; }
         const p = project(cam, F, a), q0 = project(cam, F, b), f = Math.min(1, (far - a[2]) / Math.max(1, b[2] - a[2])), q = [p[0] + (q0[0] - p[0]) * f, p[1] + (q0[1] - p[1]) * f];
-        if (f === 1) { const [s, e] = back ? [q, p] : [p, q]; if (!pen) c.moveTo(...s); c.lineTo(...e); pen = true; }
-        else { c.moveTo(...p); c.lineTo(...q); pen = false; }
+        if (f === 1) { const [s, e] = back ? [q, p] : [p, q]; if (!pen) path.moveTo(...s); path.lineTo(...e); pen = true; }
+        else { path.moveTo(...p); path.lineTo(...q); pen = false; }
       }
     }
-    if (pass === 'case') { c.strokeStyle = C.ink; c.lineWidth = 8.5 * thin; c.globalAlpha = .45; } else { c.strokeStyle = tr.colour; c.lineWidth = 4.4 * thin; }
-    c.stroke(); c.globalAlpha = 1;
+    big.push(paths);
   }
+  for (const paths of big) for (const path of paths.values()) stroke(path, ink, 6.4, .5);
+  for (const paths of big) for (const [k, path] of paths) stroke(path, k, 4, 1);
+  const lines = [0, 1, 2, 3].map(() => new Path2D());       // roads go on top
+  for (const r of roads) { const p = r.line.map(v => project(cam, F, v)); if (!outside(p)) p.forEach((q, i) => lines[r.size][i ? 'lineTo' : 'moveTo'](...q)); }
+  lines.forEach((path, i) => i && stroke(path, '#000', ROADS[i] + 1.3, 1)); lines.forEach((path, i) => i && stroke(path, '#fff', ROADS[i], 1));
 }
 
 // ---- Labels. Each is painted once and then slid over the map as a picture: text drawn
@@ -142,7 +178,7 @@ function picture(l) {
   if (l.tag) {
     c.shadowColor = '#22362c66'; c.shadowBlur = 14 * K; c.shadowOffsetY = 3 * K; c.fillStyle = C.paper; c.beginPath(); c.roundRect(0, 0, w, h, 10); c.fill(); c.shadowColor = 'transparent';
     c.fillStyle = C.ink; c.font = `600 25px ${FONT}`; c.fillText(l.name, 15, h / 2 + 1);
-    c.fillStyle = l.colour === C.walk ? C.blue : l.colour; c.beginPath(); c.roundRect(27 + nw, 8, tw, h - 16, 7); c.fill();
+    c.fillStyle = l.colour; c.beginPath(); c.roundRect(27 + nw, 8, tw, h - 16, 7); c.fill();
     c.fillStyle = C.ink; c.font = `600 17px ${FONT}`; c.fillText(l.tag, 37 + nw, h / 2 + 1);
   } else {
     c.shadowColor = '#0f211acc'; c.shadowBlur = 8 * K; c.fillStyle = l.water ? C.blue : '#fff'; c.font = m.font;
@@ -178,18 +214,32 @@ function drawLabels(c, cam, t) {
 // ---- The ending: the printed map as a canvas on the wall of a real room. All in photo pixels.
 const wall = R.wall && await (async () => {
   const load = async f => createImageBitmap(await (await fetch(f)).blob());
-  const finished = b => {                        // the print's 4WD roads, small title and see-through credits
+  const finished = b => {                        // the print's trails and roads, small title and see-through credits
     const c = cv(b.width, b.height), h = b.height, k = b.width / wallSize(R.wall), [cx, cy] = toWorld(R.wall.at); c.drawImage(b, 0, 0);
     const on = ([x, y]) => [b.width / 2 + (x - cx) * k, h / 2 + (y - cy) * k];
-    c.lineCap = c.lineJoin = 'round'; c.beginPath();
-    for (const t of trails) if (t.colour === C.jeep) for (const l of t.lines) l.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...on(p)));
-    c.strokeStyle = '#3a1a10'; c.lineWidth = h * .0042; c.stroke(); c.strokeStyle = C.jeep; c.lineWidth = h * .003; c.stroke();
-    const write = (text, font, size, x, y, align, colour) => { c.font = `${font.replace('$', size + 'px')}`; c.textAlign = align; c.fillStyle = colour; c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = size * .35; c.fillText(text, x, y); };
-    write(R.wall.title, "600 $ Baskerville, 'Libre Baskerville', 'Times New Roman', serif", h * .044, h * .035, h * .066, 'left', '#fff');
-    write(R.wall.credit, `500 $ ${FONT}`, h * .0125, b.width - h * .02, h - h * .02, 'right', 'rgba(255,255,255,.85)');
-    for (const n of R.wall.notes || []) write(n.text, `600 $ ${FONT}`, h * .0145, ...on(toWorld(n.at)), n.align || 'left', '#ffb3ec');
+    c.lineCap = c.lineJoin = 'round';
+    const z = h * .00118, px = z / k, stroke = (path, colour, width, alpha) => { c.strokeStyle = colour; c.lineWidth = width * z; c.globalAlpha = alpha; c.stroke(path); c.globalAlpha = 1; };   // z: one drawing unit
+    const add = (path, line) => line.forEach((p, i) => path[i ? 'lineTo' : 'moveTo'](...on(p)));
+    for (const [list, width] of [[allMinor, 1.8], [trails.flatMap(t => t.parts), 2.4]]) {
+      const paths = new Map(USES.map(([, colour]) => [colour, new Path2D()]));
+      for (const m of list) for (const s of strands(m.use, m.line, width, width + .1, px)) add(paths.get(s.colour), s.line);
+      for (const path of paths.values()) stroke(path, '#3a1a10', width + 1.3, .45);
+      for (const [colour, path] of paths) stroke(path, colour, width, 1);
+    }
+    const lines = [0, 1, 2, 3].map(() => new Path2D()); for (const r of routes.roads) add(lines[r.key], r.line.map(toWorld));
+    lines.forEach((path, i) => i && stroke(path, '#000', ROADS[i] * .9 + .9, 1)); lines.forEach((path, i) => i && stroke(path, '#fff', ROADS[i] * .9, 1));
+    // Title: trail orange with a white outline, and a triangle track marker beside it, the shape in the shop's logo.
+    const size = h * .044, x = h * .038, y = h * .072, mark = new Path2D(), m = size * .92 / 19;
+    mark.moveTo(x, y - 19 * m); mark.lineTo(x + 15.5 * m, y - 9.5 * m); mark.lineTo(x, y); mark.closePath();
+    c.font = `700 ${size}px Title`; c.textAlign = 'left'; c.shadowColor = 'rgba(0,0,0,.55)'; c.shadowBlur = size * .3;
+    c.strokeStyle = '#fff'; c.lineWidth = size * .12; c.stroke(mark); c.strokeText(R.wall.title, x + 15.5 * m + size * .34, y);
+    c.shadowColor = 'transparent'; c.fillStyle = C.walk; c.fill(mark); c.fillText(R.wall.title, x + 15.5 * m + size * .34, y);
+    const write = (text, size, x, y, align, colour) => { c.font = `600 ${size}px ${FONT}`; c.textAlign = align; c.fillStyle = colour; c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = size * .35; c.fillText(text, x, y); };
+    write(R.wall.credit, h * .0125, b.width - h * .02, h - h * .02, 'right', 'rgba(255,255,255,.85)');
+    for (const n of R.wall.notes || []) write(n.text, h * .0145, ...on(toWorld(n.at)), n.align || 'left', C.jeep);
     return c.canvas.transferToImageBitmap();
   };
+  document.fonts.add(await new FontFace('Title', 'url(scenes/LibreCaslonText-Bold.ttf)').load());
   const w = R.wall, [photo, print] = await Promise.all([load(w.photo), load(w.print).then(finished)]), PW = photo.width, PH = photo.height;
   const c = cv(PW, PH); if (w.mirror) { c.translate(PW, 0); c.scale(-1, 1); } c.drawImage(photo, 0, 0); c.setTransform(1, 0, 0, 1, 0, 0);
   const bare = c.canvas.transferToImageBitmap(); c.drawImage(bare, 0, 0);

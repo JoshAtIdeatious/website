@@ -6,4 +6,4 @@ for f in maplibre-gl@5.24.2/dist/maplibre-gl.js maplibre-gl@5.24.2/dist/maplibre
   curl -sfL -o ".cache/lib/$(basename "$f")" "https://unpkg.com/$f"
 done
 git fetch origin trail-data
-git show FETCH_HEAD:nz-trails.pmtiles > .cache/nz-trails.pmtiles
+for f in nz-trails nz-roads; do git show FETCH_HEAD:$f.pmtiles > .cache/$f.pmtiles; done
