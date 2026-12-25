@@ -6,10 +6,10 @@ import { MATERIALS } from './products.ts'
 export async function sendToPrinter(o: Order, env = process.env): Promise<string> {
   let gelato = '', problem = ''
   if (env.PRINTER === 'gelato') {
-    try { gelato = await gelatoDraft(o, env) } catch (e) { problem = `Gelato didn’t take it: ${(e as Error).message}` }
+    try { gelato = await gelatoDraft(o, env) } catch (e) { problem = `Not sent to Gelato: ${(e as Error).message}` }
   }
   await sendMail({
-    subject: `${problem ? 'Needs a hand: ' : ''}New order, ${o.map.name} ${o.size} ${MATERIALS[o.material].order}${o.quantity > 1 ? ` × ${o.quantity}` : ''}`,
+    subject: `${problem ? 'Action needed: ' : ''}New order, ${o.map.name} ${o.size} ${MATERIALS[o.material].order}${o.quantity > 1 ? ` × ${o.quantity}` : ''}`,
     replyTo: o.email,
     key: o.id,
     text: orderText(o, gelato, problem),
@@ -21,7 +21,7 @@ export async function sendToPrinter(o: Order, env = process.env): Promise<string
 export function orderText(o: Order, gelato: string, problem: string) {
   const a = o.address
   return [
-    problem || (gelato && `Waiting for your OK in Gelato as draft ${gelato}.`),
+    problem || (gelato && `Waiting for your approval in Gelato as draft ${gelato}.`),
     `${o.map.name}, ${o.size} ${o.map.orientation}, ${MATERIALS[o.material].order}, quantity ${o.quantity}`,
     `Paid ${o.paid}. Came from: ${o.from}`,
     o.design

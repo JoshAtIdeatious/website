@@ -9,7 +9,7 @@ import { TopBar } from './top-bar.tsx'
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.SITE_URL || 'http://localhost:3000'),
   title: { default: 'trailmap.nz: printed trail maps of New Zealand', template: '%s | trailmap.nz' },
-  description: 'Trail maps of your part of New Zealand, made for your wall.',
+  description: 'Printed trail maps of New Zealand, satellite or illustrated. Delivery in New Zealand included.',
   robots: process.env.PUBLIC ? undefined : { index: false },
 }
 

@@ -27,7 +27,7 @@ export function Picker({ art, prices, choice, onChoose, whole, before, options, 
 
   const views = [
     ...ROOMS.map(r => ({ key: r.slug, name: r.name, on: view === 'room' && r === room, go: () => { setRoom(r); setView('room') }, pic: <Preview art={art} size={size} material={material} room={r} width={200} quiet /> })),
-    { key: 'close', name: 'Up close', on: view === 'close', go: () => setView('close'), pic: <Preview art={art} size={size} material={material} width={240} quiet /> },
+    { key: 'close', name: 'Close-up', on: view === 'close', go: () => setView('close'), pic: <Preview art={art} size={size} material={material} width={240} quiet /> },
     { key: 'whole', name: 'Whole map', on: view === 'whole', go: () => setView('whole'), pic: whole },
   ]
 
@@ -42,7 +42,7 @@ export function Picker({ art, prices, choice, onChoose, whole, before, options, 
           {view === 'close' && <Preview art={art} size={size} material={material} width={1600} />}
           {view === 'whole' && whole}
         </div>
-        <div className="views" role="group" aria-label="See it another way">
+        <div className="views" role="group" aria-label="Other previews">
           {views.map(v => <button key={v.key} type="button" aria-pressed={v.on} aria-label={v.name} title={v.name} onClick={v.go}>{v.pic}</button>)}
         </div>
       </section>
