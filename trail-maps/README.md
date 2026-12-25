@@ -67,7 +67,7 @@ The raster effects run per tile in the browser through a custom `fx://` MapLibre
 
 Visitors design their own map and order it as a print: place, look, trails, their own routes (GPX or drawn) and pins, words, size. It uses the studio's sources, styles and exporter.
 
-- **A design** is a small JSON object. `js/design.js` checks it (`cleanDesign`), turns it into a studio state (`designToState`), works out the sheet (`designGeometry`) and draws the pins, credits and any words (`drawDesign`, the whole layout). Maps start clean: a small title top left and small credits bottom right, which the licences need. It runs in Node too, so a server can check an order with the same code. Cap: 200 KB.
+- **A design** is a small JSON object. `js/design.js` checks it (`cleanDesign`), turns it into a studio state (`designToState`), works out the sheet (`designGeometry`) and draws the pins, credits and any words (`drawDesign`, the whole layout). Maps start clean: a small title top left, a small key bottom left and small credits bottom right, which the licences need. It runs in Node too, so a server can check an order with the same code. Cap: 200 KB.
 - **Preview and print match** because both lay out one nominal sheet and only change the pixel density. A1 and A0 of one design are the same picture.
 - **Links:** `?region=queenstown` opens on a place, `?from=cafe-name` is passed along with the order, `#d=…` holds a whole shared design.
 - **Settings:** `builder/config.js` (LINZ key, where the trail data lives, checkout and price addresses). The shop swaps in its own copy.
@@ -75,7 +75,7 @@ Visitors design their own map and order it as a print: place, look, trails, thei
 - **Print file:** `node trail-maps/tools/render-design.cjs design.json out.pdf A1 300` (size, dpi). The map runs edge to edge, with 3 mm extra on every side for trimming, so an A1 file is 600 × 847 mm. A fifth value changes the bleed. It exits with an error if any map tiles went missing. `tools/render-design.html` does the same by hand. Keep `tools/` and the studio itself off the public shop.
 - **Search** uses `builder/places.json`, built from the trail data by `tools/build-places.mjs`. Rebuild it now and then.
 - **Photos** come from one LINZ survey (`js/surveys.js` picks it, the visitor can change the year). The combined aerial layer lays town photos over regional ones with hard edges that show in print but not in a small preview.
-- **Lines** come from `js/trail-lines.js`, which the shop's maps use too: walking, bike-friendly and 4WD side by side, with white roads over them. What counts as 4WD is `fourwd()` in `js/sources.js`. Most tracks carry no access tag, so a pink line is no proof the public may drive there. The "4WD access" words are placed from the trail tiles at one set zoom (`js/fourwd-tiles.js`), so the preview and the print agree.
+- **Lines** come from `js/trail-lines.js`, which the shop's maps use too: walking, bike-friendly and 4WD side by side, with white roads over them. What counts as 4WD is `fourwd()` in `js/sources.js`. Most tracks carry no access tag, so a pink line is no proof the public may drive there. The "4WD access" words are placed from the trail tiles at one set zoom (`js/trail-tiles.js`), so the preview and the print agree.
 - Areas wider than 45 km use the EOX satellite mosaic, because LINZ's aerial layer changes to different imagery when zoomed out and the preview wouldn't match the print.
 
 ## Deploying

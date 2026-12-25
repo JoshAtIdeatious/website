@@ -33,7 +33,7 @@
   <button id="go" type="button">Make the print file</button>
   <p id="msg" role="status"></p>
   <script type="module">
-    import { SIZES, BLEED, cleanDesign, unpackDesign, designGeometry, designToState, designTopo, drawDesign, loadDesignFonts, loadFourwd } from '../js/design.js';
+    import { SIZES, BLEED, cleanDesign, unpackDesign, designGeometry, designToState, designTopo, drawDesign, loadDesignFonts, loadTrails } from '../js/design.js';
     import { renderPrint, pdfWriter, encode, download, paperGrain } from '../js/export.js';
     import { getKey, loadTopoStyle } from '../js/linz.js';
     import { register } from '../js/data.js';
@@ -46,7 +46,7 @@
     // Resolves to { blob, ext, incomplete }. incomplete means some map tiles never arrived: don't print it.
     async function renderDesign(input, { size = 'A1', dpi = 300, bleed = BLEED, format = 'pdf', onProgress } = {}) {
       const design = cleanDesign(input);
-      await loadFourwd(design);
+      await loadTrails(design);
       const state = designToState(design, { dpi, format });
       const geo = designGeometry(design, { size, dpi, bleed });
       const topo = state.terrain.contours ? designTopo(await loadTopoStyle()) : null;

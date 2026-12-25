@@ -10,8 +10,8 @@
 // of one design are the same picture, and both match the preview exactly.
 import { PRESETS } from './sources.js';
 import { SEA_DEFAULT, INK } from './looks.js';
-import { TRAIL_COLORS, TRAIL_STYLE, ROAD_STYLE, FOURWD_LABEL, fourwdWords, drawMarkedTitle, markerWidth } from './trail-lines.js';
-import { fourwdIn } from './fourwd-tiles.js';
+import { TRAIL_COLORS, TRAIL_STYLE, ROAD_STYLE, FOURWD_LABEL, fourwdWords, crowdedTrails, drawMarkedTitle, markerWidth, drawTrailKey } from './trail-lines.js';
+import { trailsIn } from './trail-tiles.js';
 
 export const SIZES = { A1: [594, 841], A0: [841, 1189] };   // mm, portrait. The shop decides what's for sale.
 export const BLEED = 3;                          // mm added to every side for trimming; printers want the picture to run past the cut
@@ -37,7 +37,7 @@ export const DEFAULT_DESIGN = {
   v: 1, at: [168.6626, -45.0112], km: 16, shape: 'portrait', look: 'photo', photo: 'otago-2017-2019-0.3m',
   trails: { show: 'all', colour: 'pastel', weight: 'regular', names: true },
   show: { places: true, peaks: true, huts: false, roads: true, contours: false, fourwd: true },
-  title: 'Adventure Trails', subtitle: '', font: 'classic', key: false, routes: [], pins: [],
+  title: 'Adventure Trails', subtitle: '', font: 'classic', key: true, routes: [], pins: [],
 };
 
 // ---- Validation ---------------------------------------------------------------------------
@@ -141,6 +141,7 @@ export function boundsOfLines(lines) {
 
 const EARTH = 40075016.686;
 export const SHEET = 1587.4;                       // nominal CSS px across the short side (an A2 at 96 dpi)
+const NOMINAL = SHEET / (SIZES.A1[0] / 25.4 * 96);  // nominal px per CSS px on an A1, the shop's yardstick
 const px = ([lng, lat], world) => {
   const s = Math.sin(lat * RAD);
   return [(lng + 180) / 360 * world, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * world];
@@ -179,25 +180,36 @@ const WIDE = 150;                                  // km: from here on, use coun
 export const MOSAIC = 45;
 export const AERIAL_MIN_ZOOM = 13;
 
-// Where "4WD access" goes, worked out from the trail tiles at one set zoom, so the preview and the
-// print agree. Await loadFourwd before designToState; it resolves to true if the words changed.
-let words = null, wordsNo = 0;
-const has4wd = design => design.show.fourwd && design.km <= WIDE;
-export async function loadFourwd(design) {
-  const no = ++wordsNo;
-  let next = null;
-  if (has4wd(design)) {
-    const { w, h } = sheetLayout(design), [lng, lat] = design.at, reach = design.km / SHEET / 2;
+const trailWeight = (T, km) => WEIGHTS[T.weight] * Math.min(2.4, Math.max(0.5, 1.8 * (10 / km) ** 0.22));     // close to the shop's own maps at every scale
+const usesOf = ({ trails: T, show, km }) => [...(T.show === 'all' ? ['walk', 'bike'] : T.show === 'none' ? [] : [T.show]), ...(show.fourwd && km <= WIDE ? ['4wd'] : [])];
+
+// Two things depend on every trail on the sheet: where "4WD access" goes, and which trails are packed
+// so tightly that they need finer lines. Both are worked out from the trail tiles at one set zoom, so
+// the preview and the print agree. Await loadTrails before designToState; it resolves to true if
+// anything changed.
+const NONE = { any4wd: false, words: [], fine: [] };
+let found = NONE, foundNo = 0;
+export async function loadTrails(design) {
+  const no = ++foundNo, uses = usesOf(design);
+  let next = NONE;
+  if (uses.length && design.km <= WIDE) {
+    const { w, h } = sheetLayout(design), [lng, lat] = design.at, reach = design.km / SHEET / 2, mm = design.km * 1000 / SIZES.A1[0] / 111200;
     const dx = reach * w / (111.32 * Math.cos(lat * RAD)), dy = reach * h / 111.2;
-    const roads = await fourwdIn([lng - dx, lat - dy, lng + dx, lat + dy], Math.max(8, Math.min(12, Math.round(zoomForKm(design.km, lat)))));
+    const trails = await trailsIn([lng - dx, lat - dy, lng + dx, lat + dy], Math.max(8, Math.min(12, Math.round(zoomForKm(design.km, lat)))));
     // Keep clear of the edges, where the title and credits are.
     const inside = ([x, y]) => Math.abs(x - lng) < dx * 0.9 && Math.abs(y - lat) < dy * 0.88;
-    const kept = roads.flatMap(({ properties, lines }) => lines.flatMap(l => runs(l, inside)).map(coordinates => ({ properties, geometry: { type: 'LineString', coordinates } })));
-    next = { any: kept.length > 0, ...fourwdWords(kept, { mm: design.km * 1000 / SIZES.A1[0] / 111200 }) };
+    const roads = !uses.includes('4wd') ? [] : trails.filter(f => f.properties._4wd).flatMap(({ properties, geometry }) =>
+      geometry.coordinates.flatMap(l => runs(l, inside)).map(coordinates => ({ properties, geometry: { type: 'LineString', coordinates } })));
+    // Only the lines this design draws count towards the crowding, at their width on an A1.
+    const drawn = trails.map(({ properties: p, geometry }) => ({ geometry, properties: { ...p, _walk: p._walk && uses.includes('walk'), _bike: p._bike && uses.includes('bike'), _4wd: uses.includes('4wd') && p._4wd } }))
+      .filter(({ properties: p }) => p._walk || p._bike || p._4wd);
+    const width = trailWeight(design.trails, design.km) / NOMINAL;
+    next = { any4wd: roads.length > 0, words: fourwdWords(roads, { mm }).features,
+      fine: crowdedTrails(drawn, { ...TRAIL_STYLE, width, casingWidth: TRAIL_STYLE.casingWidth * width / TRAIL_STYLE.width }, { mm }).sort() };
   }
-  if (no !== wordsNo) return false;                  // a newer view asked since
-  const changed = JSON.stringify(next) !== JSON.stringify(words);
-  words = next;
+  if (no !== foundNo) return false;                  // a newer view asked since
+  const changed = JSON.stringify(next) !== JSON.stringify(found);
+  found = next;
   return changed;
 }
 function runs(line, keep) {
@@ -210,7 +222,7 @@ export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
   const { km, look, trails: T, show } = design;
   const wide = km > WIDE, photo = look === 'photo', mosaic = km > MOSAIC && look !== 'illustrated';
   const col = TRAIL_COLOURS[T.colour];
-  const weight = WEIGHTS[T.weight] * Math.min(2.4, Math.max(0.5, 1.8 * (10 / km) ** 0.22));     // close to the shop's own maps at every scale
+  const weight = trailWeight(T, km);
   const layers = [];
   const add = (preset, name, style, extra = {}) => {
     const p = PRESETS[preset];
@@ -231,17 +243,17 @@ export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
       ...[r.lines[0][0], r.lines.at(-1).at(-1)].map(c => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } })),
     ] },
   }));
-  if (has4wd(design) && words?.features.length) add('file', FOURWD_LABEL, {
+  const uses = usesOf(design);
+  if (uses.includes('4wd') && found.words.length) add('file', FOURWD_LABEL, {
     color: '#000000', width: 0, casing: false, bike: 'none', labels: true, labelSize: 8.5, labelColor: '#8f2a63', labelFont: 'Open Sans Bold',
-  }, { mode: undefined, data: { type: 'FeatureCollection', features: words.features } });
+  }, { mode: undefined, data: { type: 'FeatureCollection', features: found.words } });
   const k = weight / TRAIL_STYLE.width;              // outlines and roads keep their proportions to the trails
   if (show.roads) add('linz-roads', 'Roads', {
     ...ROAD_STYLE, classes: { highway: true, main: km <= 400, local: km <= 80, gravel: km <= 80, rail: false },
     width: ROAD_STYLE.width * k, casingWidth: ROAD_STYLE.casingWidth * k,
   }, { source: 'osm' });
-  const uses = [...(T.show === 'all' ? ['walk', 'bike'] : T.show === 'none' ? [] : [T.show]), ...(has4wd(design) ? ['4wd'] : [])];
   if (uses.length) add('osm-all', 'Trails', {
-    ...TRAIL_STYLE, uses, color: col.walk, bikeColor: T.show === 'bike' ? col.walk : col.bike, show: T.show === 'none' ? 'all' : T.show,
+    ...TRAIL_STYLE, uses, fine: found.fine, fineScale: NOMINAL * WEIGHTS[T.weight], color: col.walk, bikeColor: col.bike, show: T.show === 'none' ? 'all' : T.show,
     // Trails that follow a road run beside it. With no roads drawn, those stretches would look like tracks.
     hideRoads: !show.roads && T.show !== 'bike', hideTracks: true, width: weight, casingColor: col.casing, casingWidth: TRAIL_STYLE.casingWidth * k,
     labels: T.names && T.show !== 'none', labelWhat: km > 350 ? 'famous' : km > 45 ? 'routes' : 'names', labelSize: km > 350 ? 10 : 9.5,
@@ -293,10 +305,10 @@ export const coordText = ([lng, lat]) => `${Math.abs(lat).toFixed(3)}° ${lat < 
 // ---- What goes on top of the map -----------------------------------------------------------
 
 export async function loadDesignFonts(design) {
-  const want = [`700 40px "${TITLE_FONTS[design.font]}"`, '500 20px "Barlow"', '600 20px "Barlow"',
+  const want = [`700 40px "${TITLE_FONTS[design.font]}"`, '700 40px "Libre Caslon Text"', '500 20px "Barlow"', '600 20px "Barlow"',
     ...(design.look === 'watercolour' ? ['500 20px "Caveat"', '600 20px "Caveat"'] : [])];
   // Pass the text: Google serves macrons (ā ō ū) in a separate file, fetched only when asked for.
-  const sample = `${design.title}${design.subtitle}${design.pins.map(p => p.label).join('')}${design.routes.map(r => r.name).join('')}Aūā°©·`;
+  const sample = `${design.title}${design.subtitle}${design.pins.map(p => p.label).join('')}${design.routes.map(r => r.name).join('')}Aūā°©· Walking Bike-friendly ${FOURWD_LABEL}`;
   await Promise.all(want.map(f => document.fonts.load(f, sample).catch(() => {})));
 }
 
@@ -328,7 +340,7 @@ function wrap(ctx, str, maxW) {
   return cur ? [...out, cur] : out;
 }
 
-// Draws the pins, a small title with its trail marker top left and small credits bottom right. This is the whole layout,
+// Draws the pins, a small title with its trail marker top left, the key bottom left and small credits bottom right. This is the whole layout,
 // so a new one only has to replace this function. Same signature as the studio's drawFurniture, so
 // renderPrint can use either. Call loadDesignFonts first. geo comes from designGeometry.
 export function drawDesign(ctx, state, geo, grain) {
@@ -380,49 +392,21 @@ export function drawDesign(ctx, state, geo, grain) {
     halo(s); y += s * 0.75; ctx.fillText(sub, left, y); y += u * 1.1;
   }
   spaced(ctx, 0);
-  if (d.key) { halo(u); drawKey(ctx, state, geo, { left, y: y + u, u, fg, body, maxW }); }
   ctx.restore();
-}
 
-// One row: what each line colour means, then a scale bar.
-function drawKey(ctx, state, geo, { left, y, u, fg, body, maxW }) {
-  const d = state.design, col = TRAIL_COLOURS[d.trails.colour], items = [];
-  if (d.trails.show === 'all') items.push({ label: 'Walking', c: col.walk, e: col.casing }, { label: 'Bike-friendly', c: col.bike, e: col.casing });
-  else if (d.trails.show !== 'none') items.push({ label: d.trails.show === 'bike' ? 'Bike trails' : 'Walking trails', c: col.walk, e: col.casing });
-  if (has4wd(d) && words?.any) items.push({ label: FOURWD_LABEL, c: TRAIL_COLORS.fourwd, e: col.casing });
-  for (const r of d.routes) items.push({ label: r.name || 'Our route', c: r.colour, e: '#ffffff', route: true });
-  // Scale bar: a round distance close to 12% of the short side.
-  const kmPerPx = d.km / (u * 100), target = kmPerPx * u * 12, pow = 10 ** Math.floor(Math.log10(target));
-  const dist = [5, 2, 1].map(m => m * pow).find(v => v <= target) || pow;
-  items.push({ label: dist >= 1 ? `${dist} km` : `${Math.round(dist * 1000)} m`, bar: dist / kmPerPx });
-
-  let s = u * (body === 'Caveat' ? 1.7 : 1.3);
-  const sw = 3.2, gap = 0.7, sep = 2.6;               // in units of the text size
-  const width = () => { ctx.font = `600 ${s}px "${body}", sans-serif`; return items.reduce((n, i) => n + (i.bar || sw * s) + gap * s + ctx.measureText(i.label).width, 0) + sep * s * (items.length - 1); };
-  spaced(ctx, 0);
-  for (let i = 0; i < 20 && width() > maxW; i++) s *= 0.94;
-  width();                                          // leaves the font at the size that fits
-  let x = left;
-  const my = y - s * 0.33;
-  ctx.save(); ctx.textAlign = 'left';
-  for (const it of items) {
-    const len = it.bar || sw * s;
-    if (it.bar) {
-      ctx.strokeStyle = fg; ctx.lineWidth = Math.max(1, u * 0.12); ctx.beginPath();
-      ctx.moveTo(x, my - s * 0.3); ctx.lineTo(x, my + s * 0.3); ctx.moveTo(x, my); ctx.lineTo(x + len, my); ctx.moveTo(x + len, my - s * 0.3); ctx.lineTo(x + len, my + s * 0.3); ctx.stroke();
-    } else {
-      ctx.lineCap = 'round';
-      for (const [c, lw] of [[it.e === '#ffffff' ? '#8a968f' : it.e, it.route ? 0.62 : 0.46], [it.c, it.route ? 0.46 : 0.3]]) {
-        ctx.strokeStyle = c; ctx.lineWidth = u * lw; ctx.beginPath(); ctx.moveTo(x, my); ctx.lineTo(x + len, my); ctx.stroke();
-      }
-    }
-    x += len + gap * s;
-    ctx.fillStyle = fg; ctx.fillText(it.label, x, y);
-    x += ctx.measureText(it.label).width + sep * s;
+  // The key, bottom left: a row for each kind of line on this map.
+  const col = TRAIL_COLOURS[d.trails.colour], edgeOf = col.casing === '#ffffff' ? '#ffffff' : undefined;
+  const colours = { walk: col.walk, bike: col.bike, '4wd': TRAIL_COLORS.fourwd }, rows = [];
+  for (const use of usesOf(d)) {
+    if (use === '4wd') { if (found.any4wd) rows.push([use, FOURWD_LABEL]); } else rows.push([use, use === 'walk' ? 'Walking' : 'Bike-friendly', edgeOf]);
   }
-  ctx.restore();
+  d.routes.forEach((r, i) => { colours[`route${i}`] = r.colour; rows.push([`route${i}`, r.name || 'Our route', '#ffffff']); });
+  if (d.key && rows.length) {
+    ctx.save(); ctx.font = `700 ${u * 1.15}px "Libre Caslon Text", "Times New Roman", serif`;
+    drawTrailKey(ctx, left, Y + th - edge, u * 1.15, colours, rows);
+    ctx.restore();
+  }
 }
-
 // ---- Share links ------------------------------------------------------------------------------------
 
 async function pipe(bytes, stream) {

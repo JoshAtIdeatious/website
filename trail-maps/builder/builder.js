@@ -3,7 +3,7 @@
 // nominal size and shrunk to fit, so line widths, labels and names land in the same spots.
 import {
   SIZES, LIMITS, LOOKS, TRAIL_COLOURS, ROUTE_COLOURS, PIN_ICONS, DEFAULT_DESIGN, SHEET,
-  cleanDesign, designGeometry, designToState, designTopo, AERIAL_MIN_ZOOM, MOSAIC, loadFourwd, drawDesign, loadDesignFonts, sheetLayout,
+  cleanDesign, designGeometry, designToState, designTopo, AERIAL_MIN_ZOOM, MOSAIC, loadTrails, drawDesign, loadDesignFonts, sheetLayout,
   zoomForKm, kmForZoom, coordText, linesFromGeoJSON, boundsOfLines, packDesign, unpackDesign,
 } from '../js/design.js';
 import { buildStyle, attachIcons } from '../js/style.js';
@@ -153,10 +153,10 @@ function readMap() {
   design.km = +kmForZoom(map.getZoom(), c.lat).toFixed(3);
   // Line widths and detail follow the area covered.
   if (shownKm !== design.km) restyle();
-  syncControls(); drawOver(); save(); checkPhoto(); place4wd();
+  syncControls(); drawOver(); save(); checkPhoto(); checkTrails();
 }
-// The "4WD access" words follow what's in view.
-function place4wd() { loadFourwd(design).then(moved => { if (moved) { restyle(); drawOver(); } }).catch(err => console.warn(err)); }
+// The "4WD access" words and the finer lines follow what's in view.
+function checkTrails() { loadTrails(design).then(moved => { if (moved) { restyle(); drawOver(); } }).catch(err => console.warn(err)); }
 
 function restyle() {
   shownKm = design.km;
@@ -189,7 +189,7 @@ function drawOver() {
 // After any change made in the panel.
 function changed({ style = true, layout = false } = {}) {
   if (layout) { layoutSheet(); if (map) { frameMap(); checkPhoto(); } }
-  if (style) { restyle(); place4wd(); }
+  if (style) { restyle(); checkTrails(); }
   syncControls(); drawOver(); save();
 }
 
@@ -530,5 +530,5 @@ $('#restart').onclick = () => {
 
 go(0); renderSizes(); renderItems(); syncControls();
 startMap();
-place4wd();
+checkTrails();
 window.__builder = { get design() { return design; }, get map() { return map; } };   // for tests
