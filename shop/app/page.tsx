@@ -21,7 +21,7 @@ export default function Home() {
           <Link className="button" href="#regions">Get yours<Marker /></Link>
         </div>
       </section>
-      <p className="credit"><a href="https://cloudless.eox.at">EOxCloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 &amp; 2017), CC BY 4.0. LINZ imagery contains modified Copernicus Sentinel data. <MapCredit /></p>
+      <p className="credit"><MapCredit /></p>
 
       {examples.length > 0 && (
         <section className="examples">
