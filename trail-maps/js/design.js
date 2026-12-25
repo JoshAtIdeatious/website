@@ -10,6 +10,8 @@
 // of one design are the same picture, and both match the preview exactly.
 import { PRESETS } from './sources.js';
 import { SEA_DEFAULT, INK } from './looks.js';
+import { TRAIL_COLORS, TRAIL_STYLE, ROAD_STYLE, FOURWD_LABEL, fourwdWords, drawMarkedTitle, markerWidth } from './trail-lines.js';
+import { fourwdIn } from './fourwd-tiles.js';
 
 export const SIZES = { A1: [594, 841], A0: [841, 1189] };   // mm, portrait. The shop decides what's for sale.
 export const BLEED = 3;                          // mm added to every side for trimming; printers want the picture to run past the cut
@@ -19,22 +21,22 @@ export const LOOKS = {
   photo: 'Aerial photo', illustrated: 'Illustrated', poster: 'Poster', watercolour: 'Watercolour',
 };
 export const TITLE_FONTS = { bold: 'Barlow Condensed', classic: 'Libre Caslon Text', hand: 'Caveat' };
-// [walking, bike-friendly, casing]: the pair has to stay apart for colour-blind eyes too.
+// The walking and bike-friendly lines have to stay apart for colour-blind eyes too. 4WD is always pink.
 export const TRAIL_COLOURS = {
-  ember: { label: 'Ember', walk: '#ff5a36', bike: '#ffd21f', casing: '#3a1a10' },
+  pastel: { label: 'Pastel', walk: TRAIL_COLORS.walk, bike: TRAIL_COLORS.bike, casing: TRAIL_STYLE.casingColor },
   snow: { label: 'Snow', walk: '#ffffff', bike: '#ffb35c', casing: '#26332c' },
   forest: { label: 'Forest', walk: '#1f5a3d', bike: '#e08a55', casing: '#ffffff' },
   ink: { label: 'Ink', walk: '#22362c', bike: '#2f86b5', casing: '#ffffff' },
 };
 export const WEIGHTS = { fine: 0.7, regular: 1, bold: 1.45 };
-// No pink here: magenta means 4WD.
+// No pink here: that means 4WD.
 export const ROUTE_COLOURS = ['#1477d4', '#7b3fe4', '#e8590c', '#12805c', '#111111'];
 export const PIN_ICONS = ['heart', 'star', 'flag', 'dot'];
 
 export const DEFAULT_DESIGN = {
   v: 1, at: [168.6626, -45.0112], km: 16, shape: 'portrait', look: 'photo', photo: 'otago-2017-2019-0.3m',
-  trails: { show: 'all', colour: 'ember', weight: 'regular', names: true },
-  show: { places: true, peaks: true, huts: false, roads: false, contours: false, fourwd: true },
+  trails: { show: 'all', colour: 'pastel', weight: 'regular', names: true },
+  show: { places: true, peaks: true, huts: false, roads: true, contours: false, fourwd: true },
   title: 'Adventure Trails', subtitle: '', font: 'classic', key: false, routes: [], pins: [],
 };
 
@@ -177,34 +179,38 @@ const WIDE = 150;                                  // km: from here on, use coun
 export const MOSAIC = 45;
 export const AERIAL_MIN_ZOOM = 13;
 
-// Roads the public can really drive, from a checked list. OpenStreetMap's tracks can't tell us: many
-// cross private farms or are closed to vehicles. Load it before designToState; without it they're left off.
-export const FOURWD_COLOUR = '#e23fbf';
-let fourwd = null;
-export async function loadFourwd() {
-  if (fourwd) return;
-  const r = await fetch(new URL('../data/4wd.geojson', import.meta.url));
-  if (!r.ok) throw new Error('The 4WD roads didn’t load');
-  fourwd = (await r.json()).features.map(f => (f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates));
+// Where "4WD access" goes, worked out from the trail tiles at one set zoom, so the preview and the
+// print agree. Await loadFourwd before designToState; it resolves to true if the words changed.
+let words = null, wordsNo = 0;
+const has4wd = design => design.show.fourwd && design.km <= WIDE;
+export async function loadFourwd(design) {
+  const no = ++wordsNo;
+  let next = null;
+  if (has4wd(design)) {
+    const { w, h } = sheetLayout(design), [lng, lat] = design.at, reach = design.km / SHEET / 2;
+    const dx = reach * w / (111.32 * Math.cos(lat * RAD)), dy = reach * h / 111.2;
+    const roads = await fourwdIn([lng - dx, lat - dy, lng + dx, lat + dy], Math.max(8, Math.min(12, Math.round(zoomForKm(design.km, lat)))));
+    // Keep clear of the edges, where the title and credits are.
+    const inside = ([x, y]) => Math.abs(x - lng) < dx * 0.9 && Math.abs(y - lat) < dy * 0.88;
+    const kept = roads.flatMap(({ properties, lines }) => lines.flatMap(l => runs(l, inside)).map(coordinates => ({ properties, geometry: { type: 'LineString', coordinates } })));
+    next = { any: kept.length > 0, ...fourwdWords(kept, { mm: design.km * 1000 / SIZES.A1[0] / 111200 }) };
+  }
+  if (no !== wordsNo) return false;                  // a newer view asked since
+  const changed = JSON.stringify(next) !== JSON.stringify(words);
+  words = next;
+  return changed;
 }
-
-// One label spot for each 4WD road that crosses the sheet: the middle of the part you can see.
-// The roads twist too much for a name to follow them.
-export function fourwdLabels(design) {
-  if (!fourwd || !design.show.fourwd || design.km > WIDE) return [];
-  const { w, h } = sheetLayout(design), [lng, lat] = design.at, reach = design.km / SHEET / 2 * 0.9;
-  const dx = reach * w / (111.32 * Math.cos(lat * RAD)), dy = reach * h / 111.2;
-  return fourwd.map(lines => {
-    const seen = lines.flat().filter(([x, y]) => Math.abs(x - lng) < dx && Math.abs(y - lat) < dy);
-    return seen[seen.length >> 1];
-  }).filter(Boolean);
+function runs(line, keep) {
+  const out = []; let cur = [];
+  for (const p of line) { if (keep(p)) cur.push(p); else { if (cur.length > 1) out.push(cur); cur = []; } }
+  return cur.length > 1 ? [...out, cur] : out;
 }
 
 export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
   const { km, look, trails: T, show } = design;
   const wide = km > WIDE, photo = look === 'photo', mosaic = km > MOSAIC && look !== 'illustrated';
   const col = TRAIL_COLOURS[T.colour];
-  const weight = WEIGHTS[T.weight] * Math.min(2.8, Math.max(0.5, 2.5 * (10 / km) ** 0.3));
+  const weight = WEIGHTS[T.weight] * Math.min(2.4, Math.max(0.5, 1.8 * (10 / km) ** 0.22));     // close to the shop's own maps at every scale
   const layers = [];
   const add = (preset, name, style, extra = {}) => {
     const p = PRESETS[preset];
@@ -225,25 +231,22 @@ export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
       ...[r.lines[0][0], r.lines.at(-1).at(-1)].map(c => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } })),
     ] },
   }));
-  const fourwdAt = fourwdLabels(design);
-  if (fourwdAt.length) add('file', '4WD access', {
-    color: FOURWD_COLOUR, width: weight * 1.15, casing: true, casingColor: col.casing, casingWidth: Math.max(0.25, weight * 0.32), bike: 'none',
-    size: weight / 2, labels: true, labelSize: 9.5, labelColor: '#8f1b77', labelFont: 'Open Sans Bold',
-  }, { mode: undefined, data: { type: 'FeatureCollection', features: [
-    ...fourwd.map(lines => ({ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: lines } })),
-    ...fourwdAt.map(c => ({ type: 'Feature', properties: { name: '4WD access' }, geometry: { type: 'Point', coordinates: c } })),
-  ] } });
-  if (T.show !== 'none') add('osm-all', 'Trails', {
-    color: col.walk, bikeColor: col.bike, bike: T.show === 'all' ? 'color' : 'none', show: T.show,
-    hideRoads: T.show !== 'bike', hideTracks: true, width: weight,
-    casing: true, casingColor: col.casing, casingWidth: Math.max(0.25, weight * 0.32),
-    labels: T.names, labelWhat: km > 350 ? 'famous' : km > 45 ? 'routes' : 'names', labelSize: km > 350 ? 10 : 9.5,
+  if (has4wd(design) && words?.features.length) add('file', FOURWD_LABEL, {
+    color: '#000000', width: 0, casing: false, bike: 'none', labels: true, labelSize: 8.5, labelColor: '#8f2a63', labelFont: 'Open Sans Bold',
+  }, { mode: undefined, data: { type: 'FeatureCollection', features: words.features } });
+  const k = weight / TRAIL_STYLE.width;              // outlines and roads keep their proportions to the trails
+  if (show.roads) add('linz-roads', 'Roads', {
+    ...ROAD_STYLE, classes: { highway: true, main: km <= 400, local: km <= 80, gravel: km <= 80, rail: false },
+    width: ROAD_STYLE.width * k, casingWidth: ROAD_STYLE.casingWidth * k,
+  }, { source: 'osm' });
+  const uses = [...(T.show === 'all' ? ['walk', 'bike'] : T.show === 'none' ? [] : [T.show]), ...(has4wd(design) ? ['4wd'] : [])];
+  if (uses.length) add('osm-all', 'Trails', {
+    ...TRAIL_STYLE, uses, color: col.walk, bikeColor: T.show === 'bike' ? col.walk : col.bike, show: T.show === 'none' ? 'all' : T.show,
+    // Trails that follow a road run beside it. With no roads drawn, those stretches would look like tracks.
+    hideRoads: !show.roads && T.show !== 'bike', hideTracks: true, width: weight, casingColor: col.casing, casingWidth: TRAIL_STYLE.casingWidth * k,
+    labels: T.names && T.show !== 'none', labelWhat: km > 350 ? 'famous' : km > 45 ? 'routes' : 'names', labelSize: km > 350 ? 10 : 9.5,
     labelColor: '#22302a', labelFont: 'Open Sans Bold',
   });
-  if (show.roads) add('linz-roads', 'Roads', {
-    classes: { highway: true, main: km <= 400, local: km <= 60, gravel: km <= 60, rail: false },
-    color: '#ffffff', hwyColor: '#f4e2bd', width: wide ? 0.7 : 1.3, opacity: 0.85, casing: !wide, casingColor: '#59615a', casingWidth: 0.4, labels: false,
-  }, { source: 'osm' });
 
   const cat = (on, color, size, font, caps = false) => ({ on, color, size, font, caps });
   return {
@@ -280,7 +283,7 @@ export function designCredits(design) {
   return [
     eox && 'Sentinel-2 cloudless 2016 by EOX, s2maps.eu, contains modified Copernicus Sentinel data 2016 (CC BY 4.0)',
     `© ${linz}${uses('doc') ? ', DOC' : ''} (CC BY 4.0)`,
-    (uses('osm') || fourwdLabels(design).length) && '© OpenStreetMap contributors (ODbL, openstreetmap.org/copyright)',
+    uses('osm') && '© OpenStreetMap contributors (ODbL, openstreetmap.org/copyright)',
     'Modified',
   ].filter(Boolean).join(' · ');
 }
@@ -290,7 +293,7 @@ export const coordText = ([lng, lat]) => `${Math.abs(lat).toFixed(3)}° ${lat < 
 // ---- What goes on top of the map -----------------------------------------------------------
 
 export async function loadDesignFonts(design) {
-  const want = [`${design.font === 'classic' ? 400 : 700} 40px "${TITLE_FONTS[design.font]}"`, '500 20px "Barlow"', '600 20px "Barlow"',
+  const want = [`700 40px "${TITLE_FONTS[design.font]}"`, '500 20px "Barlow"', '600 20px "Barlow"',
     ...(design.look === 'watercolour' ? ['500 20px "Caveat"', '600 20px "Caveat"'] : [])];
   // Pass the text: Google serves macrons (ā ō ū) in a separate file, fetched only when asked for.
   const sample = `${design.title}${design.subtitle}${design.pins.map(p => p.label).join('')}${design.routes.map(r => r.name).join('')}Aūā°©·`;
@@ -325,7 +328,7 @@ function wrap(ctx, str, maxW) {
   return cur ? [...out, cur] : out;
 }
 
-// Draws the pins, a small title top left and small credits bottom right. This is the whole layout,
+// Draws the pins, a small title with its trail marker top left and small credits bottom right. This is the whole layout,
 // so a new one only has to replace this function. Same signature as the studio's drawFurniture, so
 // renderPrint can use either. Call loadDesignFonts first. geo comes from designGeometry.
 export function drawDesign(ctx, state, geo, grain) {
@@ -368,8 +371,9 @@ export function drawDesign(ctx, state, geo, grain) {
   y = Y + edge;
   if (title) {
     const caps = d.font === 'bold', str = caps ? title.toLocaleUpperCase('en-NZ') : title;
-    const s = fitFont(ctx, str, d.font === 'classic' ? 400 : 700, TITLE_FONTS[d.font], u * (d.font === 'hand' ? 3 : 2.2), maxW, caps ? 0.09 : 0.01);
-    halo(s); y += s * 0.75; ctx.fillText(str, left, y); y += u * 1.1;
+    const size = u * (d.font === 'hand' ? 3 : 2.2), s = fitFont(ctx, str, 700, TITLE_FONTS[d.font], size, maxW - markerWidth(size), caps ? 0.09 : 0.01);
+    ctx.save(); ctx.globalAlpha = 1; drawMarkedTitle(ctx, str, left, y, s); ctx.restore();
+    y += s * 0.92 + u * 0.9;
   }
   if (sub) {
     const s = fitFont(ctx, sub, 500, body, u * (wc ? 1.7 : 1.2), maxW, 0.03);
@@ -385,7 +389,7 @@ function drawKey(ctx, state, geo, { left, y, u, fg, body, maxW }) {
   const d = state.design, col = TRAIL_COLOURS[d.trails.colour], items = [];
   if (d.trails.show === 'all') items.push({ label: 'Walking', c: col.walk, e: col.casing }, { label: 'Bike-friendly', c: col.bike, e: col.casing });
   else if (d.trails.show !== 'none') items.push({ label: d.trails.show === 'bike' ? 'Bike trails' : 'Walking trails', c: col.walk, e: col.casing });
-  if (fourwdLabels(d).length) items.push({ label: '4WD access', c: FOURWD_COLOUR, e: col.casing });
+  if (has4wd(d) && words?.any) items.push({ label: FOURWD_LABEL, c: TRAIL_COLORS.fourwd, e: col.casing });
   for (const r of d.routes) items.push({ label: r.name || 'Our route', c: r.colour, e: '#ffffff', route: true });
   // Scale bar: a round distance close to 12% of the short side.
   const kmPerPx = d.km / (u * 100), target = kmPerPx * u * 12, pow = 10 ** Math.floor(Math.log10(target));

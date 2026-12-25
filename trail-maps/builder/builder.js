@@ -3,7 +3,7 @@
 // nominal size and shrunk to fit, so line widths, labels and names land in the same spots.
 import {
   SIZES, LIMITS, LOOKS, TRAIL_COLOURS, ROUTE_COLOURS, PIN_ICONS, DEFAULT_DESIGN, SHEET,
-  cleanDesign, designGeometry, designToState, designTopo, AERIAL_MIN_ZOOM, MOSAIC, loadFourwd, fourwdLabels, drawDesign, loadDesignFonts, sheetLayout,
+  cleanDesign, designGeometry, designToState, designTopo, AERIAL_MIN_ZOOM, MOSAIC, loadFourwd, drawDesign, loadDesignFonts, sheetLayout,
   zoomForKm, kmForZoom, coordText, linesFromGeoJSON, boundsOfLines, packDesign, unpackDesign,
 } from '../js/design.js';
 import { buildStyle, attachIcons } from '../js/style.js';
@@ -146,18 +146,20 @@ function startMap() {
   checkPhoto();
 }
 
-let shownKm = null, shown4wd = '';
+let shownKm = null;
 function readMap() {
   const c = map.getCenter();
   design.at = [+c.lng.toFixed(5), +c.lat.toFixed(5)];
   design.km = +kmForZoom(map.getZoom(), c.lat).toFixed(3);
-  // Line widths and detail follow the area covered; the 4WD labels follow what's in view.
-  if (shownKm !== design.km || shown4wd !== `${fourwdLabels(design)}`) restyle();
-  syncControls(); drawOver(); save(); checkPhoto();
+  // Line widths and detail follow the area covered.
+  if (shownKm !== design.km) restyle();
+  syncControls(); drawOver(); save(); checkPhoto(); place4wd();
 }
+// The "4WD access" words follow what's in view.
+function place4wd() { loadFourwd(design).then(moved => { if (moved) { restyle(); drawOver(); } }).catch(err => console.warn(err)); }
 
 function restyle() {
-  shownKm = design.km; shown4wd = `${fourwdLabels(design)}`;
+  shownKm = design.km;
   if (!map) return;
   const st = designToState(design);
   if (st.terrain.contours && !topo) loadTopoStyle().then(s => { topo = designTopo(s); restyle(); }).catch(() => toast('Contours didn’t load. Try switching them off and on.'));
@@ -187,7 +189,7 @@ function drawOver() {
 // After any change made in the panel.
 function changed({ style = true, layout = false } = {}) {
   if (layout) { layoutSheet(); if (map) { frameMap(); checkPhoto(); } }
-  if (style) restyle();
+  if (style) { restyle(); place4wd(); }
   syncControls(); drawOver(); save();
 }
 
@@ -528,5 +530,5 @@ $('#restart').onclick = () => {
 
 go(0); renderSizes(); renderItems(); syncControls();
 startMap();
-loadFourwd().then(restyle).catch(err => console.warn(err));
+place4wd();
 window.__builder = { get design() { return design; }, get map() { return map; } };   // for tests

@@ -22,7 +22,8 @@ export const ROAD_STYLE = {
 export const linePitch = s => s.width + (s.casing ? s.casingWidth : Math.max(0.4, s.width * 0.25));
 
 // MapLibre layers for one trail source. `base` is { source, 'source-layer'? }, `shown` an
-// optional filter for the walking and biking lines (4WD roads always show).
+// optional filter for the walking and biking lines (4WD roads always show). s.uses picks which
+// lines to draw; without it, s.show does.
 // The first use a trail has sits on the trail itself; the others run beside it. Where a trail
 // follows a road that is drawn too, all of them run beside the road. roadWidth is that road's
 // full width with its outline, as an expression (0 where there is none).
@@ -34,21 +35,41 @@ export function trailLines(id, base, shown, s, roadWidth = 0) {
   const bike = and(['all', ['!=', ['get', '_4wd_road'], true], is('_bike')]);
   const one = f => ['case', f, 1, 0];
   const pitch = linePitch(s);
+  const on = s.uses || (s.show === 'bike' || s.show === 'walk' ? [s.show] : ['walk', 'bike', '4wd']);
   const beside = n => ['+', ['case', ['>', roadWidth, 0], ['+', ['/', roadWidth, 2], s.width / 2], 0], ['*', pitch, n]];
   const uses = [
     { k: 'walk', filter: walk, color: s.color, offset: beside(0) },
-    { k: 'bike', filter: bike, color: s.bikeColor, offset: beside(one(walk)) },
-    { k: '4wd', filter: fourwd, color: s.fourwdColor || TRAIL_COLORS.fourwd, offset: beside(['+', one(walk), one(bike)]) },
-  ].filter(u => s.show === 'bike' ? u.k === 'bike' : s.show === 'walk' ? u.k === 'walk' : true);
+    { k: 'bike', filter: bike, color: s.bikeColor, offset: beside(on.includes('walk') ? one(walk) : 0) },
+    { k: '4wd', filter: fourwd, color: s.fourwdColor || TRAIL_COLORS.fourwd, offset: beside(['+', on.includes('walk') ? one(walk) : 0, on.includes('bike') ? one(bike) : 0]) },
+  ].filter(u => on.includes(u.k));
   const line = (u, name, color, width, opacity) => ({
     id: `${id}-${u.k}${name}`, type: 'line', ...base, filter: u.filter, layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': color, 'line-width': width, 'line-offset': s.show === 'bike' || s.show === 'walk' ? beside(0) : u.offset, 'line-opacity': opacity },
+    paint: { 'line-color': color, 'line-width': width, 'line-offset': u.offset, 'line-opacity': opacity },
   });
   return [
     ...(s.casing ? uses.map(u => line(u, '-casing', s.casingColor, s.width + s.casingWidth * 2, s.opacity)) : []),
     ...uses.slice().reverse().map(u => line(u, '', u.color, s.width, s.opacity)),
   ];
 }
+
+// The small title: the trails' orange with a white outline, and the triangle trail marker on its
+// left. Set ctx.font first (ts is its size); x and y are the top left corner.
+export function drawMarkedTitle(ctx, text, x, y, ts, color = TRAIL_COLORS.walk) {
+  const h = ts * 0.92, tx = x + markerWidth(ts);
+  ctx.save(); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.lineJoin = 'round';
+  const cap = ctx.measureText('A').actualBoundingBoxAscent, base = y + h / 2 + cap / 2;
+  const marker = new Path2D(`M${x} ${y}L${x + h * 0.82} ${y + h / 2}L${x} ${y + h}Z`);
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = ts * 0.15;
+  ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = ts * 0.25;
+  ctx.stroke(marker); ctx.strokeText(text, tx, base);
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color; ctx.lineWidth = ts * 0.02;
+  ctx.fill(marker); ctx.stroke(marker); ctx.fillText(text, tx, base);
+  ctx.restore();
+}
+// The marker and the gap after it.
+export const markerWidth = ts => ts * (0.92 * 0.82 + 0.42);
 
 // Where to write "4WD access". Real tracks bend too tightly for words, so this returns short
 // straightened lines beside a few of the longest, spread out over the sheet.
