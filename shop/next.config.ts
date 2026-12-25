@@ -5,6 +5,7 @@ const config: NextConfig = {
   turbopack: { root: import.meta.dirname },
   outputFileTracingRoot: import.meta.dirname,
   outputFileTracingIncludes: { '/api/**': ['./content/**'] },
+  images: { localPatterns: [{ pathname: '/maps/**' }] },
   poweredByHeader: false,
 }
 export default config

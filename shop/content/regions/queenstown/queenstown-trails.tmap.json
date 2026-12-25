@@ -5,12 +5,30 @@
   "region": "queenstown",
   "slug": "queenstown-trails",
   "order": 1,
-  "status": "existing",
-  "title": "Queenstown Trails",
-  "blurb": "The trails around town, Arrowtown and the Remarkables, over the latest aerial photos.",
-  "detail": [
-   168.83,
-   -44.945
+  "title": "Queenstown and Arrowtown",
+  "blurb": "The trails around town, Arrowtown and the Remarkables.",
+  "looks": {
+   "satellite-summer": "draft",
+   "illustrated-summer": "draft"
+  },
+  "places": [
+   "Queenstown",
+   "Frankton",
+   "Arthurs Point",
+   "Kelvin Heights",
+   "Ben Lomond",
+   "Bob’s Peak",
+   "Arrowtown",
+   "Lake Hayes",
+   "Jacks Point",
+   "Coronet Peak",
+   "The Remarkables",
+   "Moke Lake",
+   "Coronet Loop",
+   "Twin Rivers Trail",
+   "Crown Range",
+   "Lake Alta",
+   "Wharehuanui Trail"
   ]
  },
  "state": {
@@ -22,33 +40,6 @@
    "zoom": 11.6
   },
   "layers": [
-   {
-    "id": "p",
-    "preset": "osm-peaks",
-    "name": "Peaks",
-    "source": "osm",
-    "kind": "point",
-    "visible": true,
-    "style": {
-     "color": "#5b3a1a",
-     "size": 4,
-     "opacity": 1,
-     "casing": true,
-     "casingColor": "#ffffff",
-     "labels": true,
-     "labelSize": 9,
-     "labelColor": "#1b1b1b",
-     "icon": "peak",
-     "colorBy": "single",
-     "labelFont": "Open Sans Bold",
-     "labelField": "name_ele"
-    },
-    "data": null,
-    "mode": "tiles",
-    "modeChosen": true,
-    "expanded": false,
-    "attribution": ""
-   },
    {
     "id": "t",
     "preset": "osm-all",
@@ -88,7 +79,7 @@
    "dpi": 300,
    "scaleMode": "fixed",
    "scale": 40000,
-   "title": "Queenstown Trails",
+   "title": "Queenstown and Arrowtown",
    "subtitle": "Walking and biking from town to Arrowtown",
    "format": "pdf",
    "quality": "target",
@@ -97,9 +88,13 @@
    "creditsPlacement": "strip"
   },
   "terrain": {
-   "labels": true,
+   "labels": false,
    "hillshade": false,
    "contours": false
+  },
+  "imagery": {
+   "base": "otago-2017-2019-0.3m",
+   "fillGaps": true
   }
  }
 }

@@ -9,7 +9,7 @@ export async function sendToPrinter(o: Order, env = process.env): Promise<string
     try { gelato = await gelatoDraft(o, env) } catch (e) { problem = `Gelato didn’t take it: ${(e as Error).message}` }
   }
   await sendMail({
-    subject: `${problem ? 'Needs a hand: ' : ''}New order, ${o.map.title} ${o.size} ${MATERIALS[o.material].order}${o.quantity > 1 ? ` × ${o.quantity}` : ''}`,
+    subject: `${problem ? 'Needs a hand: ' : ''}New order, ${o.map.name} ${o.size} ${MATERIALS[o.material].order}${o.quantity > 1 ? ` × ${o.quantity}` : ''}`,
     replyTo: o.email,
     key: o.id,
     text: orderText(o, gelato, problem),
@@ -21,7 +21,7 @@ export function orderText(o: Order, gelato: string, problem: string) {
   const a = o.address
   return [
     problem || (gelato && `Waiting for your OK in Gelato as draft ${gelato}.`),
-    `${o.map.title}, ${o.size} ${o.map.orientation}, ${MATERIALS[o.material].order}, quantity ${o.quantity}`,
+    `${o.map.name}, ${o.size} ${o.map.orientation}, ${MATERIALS[o.material].order}, quantity ${o.quantity}`,
     `Paid ${o.paid}. Came from: ${o.from}`,
     `Print file: ${o.printFile ?? 'none saved yet for this size and material, so render it from Trail Map Studio'}`,
     `Send to:\n${[o.name, a.line1, a.line2, `${a.city} ${a.postcode}`.trim(), a.country].filter(Boolean).join('\n')}`,
@@ -43,7 +43,7 @@ async function gelatoDraft(o: Order, env: NodeJS.ProcessEnv): Promise<string> {
       orderReferenceId: o.id,
       customerReferenceId: o.email,
       currency: 'NZD',
-      items: [{ itemReferenceId: `${o.map.slug}-${o.size}-${o.material}`, productUid: product, quantity: o.quantity, files: [{ type: 'default', url: o.printFile }] }],
+      items: [{ itemReferenceId: `${o.map.file}-${o.size}-${o.material}`, productUid: product, quantity: o.quantity, files: [{ type: 'default', url: o.printFile }] }],
       shippingAddress: {
         firstName, lastName: rest.join(' ') || firstName, addressLine1: o.address.line1, addressLine2: o.address.line2,
         city: o.address.city, state: o.address.state, postCode: o.address.postcode, country: o.address.country, email: o.email, phone: o.phone,
