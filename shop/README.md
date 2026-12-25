@@ -16,6 +16,8 @@ Every shop map is drawn clean, whatever its saved settings say: the map, its tra
 
 Each region page shows its first six maps by `order`. A map's `status` is `draft` until you change it to `live` (`existing` marks the three that were already on sale); a live Stripe key refuses drafts, and any size whose price in `content/prices.json` isn't `confirmed`.
 
+The home page's example maps, under the flyover, are listed in `content/home.json` as `region/map`. Two upright maps and a wide one fill the row best.
+
 ## The rooms
 
 `tools/rooms.mjs` hangs each map in real photographs (`tools/rooms/`), at close to true size, unframed, with the room's own light falling on it. To add a room, add a photo and its measurements there and its name in `region-shop.tsx`. The photos are under the free [Unsplash License](https://unsplash.com/license) (commercial use, no credit needed; not Unsplash+):
