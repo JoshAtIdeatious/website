@@ -44,11 +44,6 @@ export function Picker({ art, prices, choice, onChoose, whole, before, children 
         <div className="views" role="group" aria-label="See it another way">
           {views.map(v => <button key={v.key} type="button" aria-pressed={v.on} aria-label={v.name} title={v.name} onClick={v.go}>{v.pic}</button>)}
         </div>
-        <p className="stage__note">
-          {view === 'room' && `A real room, with the ${size} drawn to scale. Accurate to about 5%.`}
-          {view === 'close' && MATERIALS[material].about}
-          {view === 'whole' && 'The whole sheet, edge to edge.'}
-        </p>
       </section>
 
       <div className="choose choose--make">
@@ -79,6 +74,7 @@ export function Picker({ art, prices, choice, onChoose, whole, before, children 
             )
           })}
         </fieldset>
+        <p className="about" aria-live="polite">{MATERIALS[material].about}</p>
 
         <p className="buy__what" aria-live="polite">{art.title}, {size} {MATERIALS[material].order}, {cm(size)}{material === 'framed' ? ' plus the frame' : ''}</p>
         {children}
