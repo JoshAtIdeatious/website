@@ -320,7 +320,8 @@ export class MotionPanel {
     const poses = new Map<string, { p: Vec3; q: [number, number, number, number] }>();
     for (const b of w.bodies) { const p = w.pose(b.id); if (p) poses.set(b.id, p); }
     this.app.vp.setMotionPoses(poses);
-    // Joint markers ride on the first part of their joint
+    // Joint markers ride on the first part of their joint, and hide while it plays so the mechanism is in clear view
+    this.markers.visible = !this.playing;
     const q = new THREE.Quaternion(), t = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
     for (const g of this.markers.children) {
       const pose = poses.get(g.userData.part);
@@ -337,6 +338,8 @@ export class MotionPanel {
     this.playing = false;
     cancelAnimationFrame(this.raf);
     this.world?.release();
+    this.markers.visible = true;
+    this.app.vp.invalidate();
     this.render();
   }
 
@@ -347,6 +350,7 @@ export class MotionPanel {
     this.world?.free();
     this.world = null;
     this.app.vp.setMotionPoses(null);
+    this.markers.visible = true;
     for (const g of this.markers.children) { g.matrixAutoUpdate = true; g.matrix.identity(); g.position.set(0, 0, 0); g.quaternion.identity(); g.updateMatrix(); }
     this.app.vp.invalidate();
     if (this.isOpen) this.render();

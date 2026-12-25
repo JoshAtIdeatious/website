@@ -151,11 +151,11 @@ export class MotionWorld {
     const n = Math.max(1, Math.round(seconds / STEP));
     for (let i = 0; i < n; i++) {
       if (this.grab) {
-        // A soft spring from the grabbed point to the pointer, with damping, scaled to the part's mass
+        // A firm spring from the grabbed point to the pointer, with damping, scaled to the part's mass
         const b = this.grab.body, m = b.mass() || 0.01;
         const pw = this.worldPoint(b, this.grab.local);
         const v = b.velocityAtPoint(pw);
-        const k = m * 400, c = m * 40;
+        const k = m * 1500, c = m * 80;
         b.resetForces(true);
         b.addForceAtPoint({ x: k * (this.grab.target[0] * MM - pw.x) - c * v.x, y: k * (this.grab.target[1] * MM - pw.y) - c * v.y, z: k * (this.grab.target[2] * MM - pw.z) - c * v.z + (this.world.gravity.z ? m * 9.81 : 0) }, pw, true);
       }
