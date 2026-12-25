@@ -54,11 +54,11 @@ export function Designer({ linzKey, prices, workbench, credit }: Props) {
       const { url, error } = await res.json()
       if (url) { location.href = url; return }
       setState({ error })
-    } catch { setState({ error: 'You seem to be offline. Your map is saved here, so try again when you’re back.' }) }
+    } catch { setState({ error: 'No connection. Your design is saved. Try again when you’re online.' }) }
   }
   async function share() {
     try { await navigator.clipboard.writeText(await builder.current!.link()); setState({ said: 'Link copied.' }) }
-    catch { setState({ said: 'Your browser wouldn’t let us copy the link.' }) }
+    catch { setState({ said: 'The link couldn’t be copied.' }) }
   }
 
   return (
@@ -70,9 +70,9 @@ export function Designer({ linzKey, prices, workbench, credit }: Props) {
           <Picker art={{ ...hung.art, title: 'Your map' }} prices={prices} choice={choice} onChoose={c => { setChoice(c); setState({}) }}
             whole={<img className="hung__whole" src={hung.art.whole} alt="Your map, the whole sheet" />}
             before={<>
-              <button type="button" className="hung__back" onClick={() => setHung(null)}>Change the design</button>
-              <h1>Your map, on a wall</h1>
-              <p className="lede">Try it in a few rooms, then pick a size and what it’s made of.</p>
+              <button type="button" className="hung__back" onClick={() => setHung(null)}>Edit design</button>
+              <h1>Preview and order</h1>
+              <p className="lede">Choose a size and material.</p>
             </>}>
             <div className="buy">
               <p className="buy__price"><b>{dollars(price.cents)}</b> delivered anywhere in NZ</p>
@@ -82,7 +82,7 @@ export function Designer({ linzKey, prices, workbench, credit }: Props) {
             <p className="small">Made to order by Ideatious. Pay by card through Stripe, no account needed.</p>
             <div className="hung__share">
               <button type="button" className="button button--quiet" onClick={share}>Copy a link to this design</button>
-              <p className="small" role="status">{state.said ?? 'Good for a second opinion. The link holds the whole design, any route you added included.'}</p>
+              <p className="small" role="status">{state.said}</p>
             </div>
           </Picker>
           {credit}

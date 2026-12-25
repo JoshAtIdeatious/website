@@ -128,7 +128,7 @@ export function tileScaleFor(pr, detail = 0) {
 // giant canvas is needed: that's how PDFs go beyond the browser's ~250 MP canvas limit.
 // `furniture` draws whatever sits on top of the map (title, key, credits); a customer design has its own.
 export async function renderPrint({ state, key, topo, geo, onProgress, signal, onChunk, furniture = drawFurniture }) {
-  const { devW, devH, pr, exportZoom, center } = geo;
+  const { devW, devH, pr, exportZoom, center, bearing = 0 } = geo;     // bearing: which way is up, clockwise from north
   if (!onChunk && (devW > 32000 || devH > 32000 || devW * devH > 250e6)) {
     throw new Error(`That’s ${devW}×${devH} px, too big for one image. Lower the DPI or paper size, or export a PDF.`);
   }
@@ -168,7 +168,7 @@ export async function renderPrint({ state, key, topo, geo, onProgress, signal, o
   const cx = (center.lng + 180) / 360 * worldSize;
   const sinLat = Math.sin(center.lat * Math.PI / 180);
   const cy = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * worldSize;
-  const left = cx - (devW / pr) / 2, top = cy - (devH / pr) / 2;
+  const cos = Math.cos(bearing * Math.PI / 180), sin = Math.sin(bearing * Math.PI / 180);
   const unproj = (x, y) => {
     const lng = x / worldSize * 360 - 180;
     const n = Math.PI - 2 * Math.PI * y / worldSize;
@@ -188,7 +188,8 @@ export async function renderPrint({ state, key, topo, geo, onProgress, signal, o
         const cw = Math.min(inner, devW - x0), ch = Math.min(inner, devH - y0);
         const sx = x0 - pad, sy = y0 - pad, sw = partW, sh = partH;
         const cssW = sw / pr, cssH = sh / pr;
-        const ctr = unproj(left + (sx + sw / 2) / pr, top + (sy + sh / 2) / pr);
+        const px = (sx + sw / 2 - devW / 2) / pr, py = (sy + sh / 2 - devH / 2) / pr;     // the part's middle from the sheet's
+        const ctr = unproj(cx + px * cos - py * sin, cy + px * sin + py * cos);
 
         if (!map || holder.dataset.size !== `${sw}x${sh}`) {
           if (map) map.remove();
@@ -196,7 +197,7 @@ export async function renderPrint({ state, key, topo, geo, onProgress, signal, o
           holder.style.height = `${cssH}px`;
           holder.dataset.size = `${sw}x${sh}`;
           map = new maplibregl.Map({
-            container: holder, style, center: ctr, zoom: exportZoom, pixelRatio: pr,
+            container: holder, style, center: ctr, zoom: exportZoom, bearing, pixelRatio: pr,
             interactive: false, attributionControl: false, preserveDrawingBuffer: true,
             // World copies on: with them off, MapLibre pulls any viewport that crosses 180°
             // back west, so parts of an NZ sheet near the antimeridian drew the wrong place.

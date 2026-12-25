@@ -6,7 +6,7 @@ const fail = (error: string) => Response.json({ error }, { status: 400 })
 
 export async function POST(request: Request) {
   const text = await request.text().catch(() => '')
-  if (text.length > 300_000) return fail('This design is too big. Try a shorter or simpler route.')
+  if (text.length > 20_000) return fail('This design is too big.')
   let body: any = null
   try { body = JSON.parse(text) } catch { /* answered below */ }
   const price = prices().find(p => p.size === body?.size && p.material === body?.material)
