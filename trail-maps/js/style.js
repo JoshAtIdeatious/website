@@ -3,7 +3,7 @@ import { GLYPHS, tileUrl, demUrl, topoVectorUrl, baseSource } from './linz.js';
 import { GRADES, PRESETS } from './sources.js';
 import { TILES_URL, ROADS_URL } from './data.js';
 import { trailLines } from './trail-lines.js';
-import { applyLook, fxTiles, SEA_DEFAULT } from './looks.js';
+import { applyLook, fxTiles, fadeTiles, SEA_DEFAULT } from './looks.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
@@ -331,6 +331,7 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
     }
     layers[0].paint['background-color'] = colour;
   }
+  if (img.fade && sources.fill) sources.base = { ...sources.base, tiles: fadeTiles(sources.base.tiles, img.fade) };
   // Flat-colour looks need relief to read as terrain, so they always get hillshade.
   const shade = t.hillshade || lookMode === 'illustrated' || lookMode === 'poster';
   const shadeStrength = t.hillshade ? t.hillshadeStrength : 0.35;

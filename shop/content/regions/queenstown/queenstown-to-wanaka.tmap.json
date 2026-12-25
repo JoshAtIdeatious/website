@@ -113,7 +113,21 @@
     "raster-brightness-min": 0.225,
     "raster-brightness-max": 0.838,
     "raster-hue-rotate": 15
+   },
+   "fade": {
+    "from": [
+     169.2442,
+     -44.9
+    ],
+    "to": [
+     168.9271,
+     -45.25
+    ],
+    "km": 5
    }
+  },
+  "sea": {
+   "natural": false
   }
  }
 }

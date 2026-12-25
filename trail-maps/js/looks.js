@@ -56,6 +56,7 @@ async function seaMask(z, x, y, w, h, signal) {
 export function registerFx() {
   if (registered) return;
   registered = true;
+  registerFade();
   maplibregl.addProtocol('fx', async (params, abort) => {
     // fx://<mode>/<strength>/<z>/<x>/<y>@<real tile url>
     const m = params.url.match(/^fx:\/\/(\w+)\/([\d.]+)\/(\d+)\/(\d+)\/(\d+)@(.+)$/);
@@ -85,6 +86,41 @@ export function registerFx() {
     g.putImageData(im, 0, 0);
     const blob = await c.convertToBlob({ type: 'image/png' });
     return { data: await blob.arrayBuffer() };
+  });
+}
+
+// ---- Soft joins ----------------------------------------------------------------------
+// Where a LINZ set stops part way across a sheet, fade it out over some kilometres instead of
+// leaving a hard edge against the photos that fill the gap. fade = { from, to, km }: two
+// [lon, lat] points along the edge, with the set on the right-hand side going from one to the other.
+export const fadeTiles = (tiles, { from, to, km }) => tiles.map(t => `fade://${[...from, ...to, km].join(',')}/{z}/{x}/{y}@${t}`);
+function registerFade() {
+  maplibregl.addProtocol('fade', async (params, abort) => {
+    const m = params.url.match(/^fade:\/\/([-\d.,]+)\/(\d+)\/(\d+)\/(\d+)@(.+)$/);
+    if (!m) throw new Error('bad fade url');
+    const [lon1, lat1, lon2, lat2, km] = m[1].split(',').map(Number), [z, x, y] = [+m[2], +m[3], +m[4]];
+    const res = await fetchRetry(unwrapNet(m[5]), { signal: abort.signal });
+    if (!res.ok) throw new Error(`tile ${res.status}`);
+    const blob = await res.blob();
+    if (res.status === 204 || !blob.size) return { data: await emptyTile() };
+    const kx = 111.32 * Math.cos((lat1 + lat2) / 2 * Math.PI / 180), dx = (lon2 - lon1) * kx, dy = (lat2 - lat1) * 111.32, d = Math.hypot(dx, dy);
+    const inside = (lon, lat) => ((lat2 - lat) * 111.32 * dx - (lon2 - lon) * kx * dy) / d;     // km from the edge, into the set
+    const [w, n] = tileLonLat(z, x, y), [e, s] = tileLonLat(z, x + 1, y + 1);
+    const [nw, ne, sw, se] = [inside(w, n), inside(e, n), inside(w, s), inside(e, s)];
+    if (Math.min(nw, ne, sw, se) >= km) return { data: await blob.arrayBuffer() };
+    if (Math.max(nw, ne, sw, se) <= 0) return { data: await emptyTile() };
+    const bmp = await createImageBitmap(blob), c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext('2d');
+    g.drawImage(bmp, 0, 0);
+    const im = g.getImageData(0, 0, c.width, c.height);
+    for (let j = 0, i = 3; j < c.height; j++) {
+      const v = (j + 0.5) / c.height, a = nw + (sw - nw) * v, b = ne + (se - ne) * v;
+      for (let k = 0; k < c.width; k++, i += 4) {
+        const t = Math.min(1, Math.max(0, (a + (b - a) * (k + 0.5) / c.width) / km));
+        im.data[i] *= t * t * (3 - 2 * t);
+      }
+    }
+    g.putImageData(im, 0, 0);
+    return { data: await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer() };
   });
 }
 

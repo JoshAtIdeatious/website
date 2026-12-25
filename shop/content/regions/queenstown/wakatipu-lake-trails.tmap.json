@@ -126,6 +126,10 @@
    "labels": true,
    "hillshade": false,
    "contours": false
+  },
+  "imagery": {
+   "base": "otago-2017-2019-0.3m",
+   "fillGaps": true
   }
  }
 }
