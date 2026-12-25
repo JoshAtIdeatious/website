@@ -137,7 +137,12 @@ video.hero__film[data-started] { opacity: 1; }
   .sizes b { display: block; }
 }
 @media (max-width: 370px) {
-  .hero__card h1 { font-size: 1.7rem; }
+  .hero__card h1 { font-size: 1.45rem; }
+}
+@media (max-width: 340px) {
+  .hero__card { padding: 1rem; gap: .6rem; }
+  .hero__card h1 { font-size: 1.25rem; }
+  .hero__card p { font-size: .9rem; }
 }
 @media (max-height: 500px) and (min-width: 701px) {
   .hero__card { max-width: 45%; padding: 1rem 1.25rem; gap: .6rem; }
