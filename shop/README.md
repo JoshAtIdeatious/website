@@ -8,15 +8,23 @@ Sells printed maps made in Trail Map Studio (`../trail-maps`). A Next.js site; G
 ## Add a map or a region
 
 1. In the Studio, set the map up on the Print tab (title, A1, fixed scale), then **Project > Save project file**.
-2. `npm run add-map -- ~/Downloads/my-map.tmap.json "Wānaka" "One line about it"`. A new region name makes a new page, `/wanaka`. Adding a map with the same title replaces the old one; to drop a map, delete its file in `content/regions/`.
-3. `npm run maps` renders the pictures the page needs. Visitors can see a replaced picture for a few hours, until the site's image cache catches up.
-4. `node tools/render.cjs master <config> <out.pdf>` renders the 300 dpi print file (`PAPER=A0` or `A2` for those). It runs edge to edge with 3 mm of bleed on every side, so an A1 file is 600 × 847 mm and trims to A1. Keep these out of git: the repository is public.
+2. `npm run add-map -- ~/Downloads/my-map.tmap.json "Wānaka" "One line about it"`. A new region name makes a new page, `/wanaka`. Adding a map with the same title replaces the old one; to drop a map, delete its file in `content/regions/`. Then list the towns, tracks and peaks on it under `shop.places` in that file: people search for a map by them.
+3. `npm run maps` renders the pictures the page needs. It also updates `content/drawn.json`, which puts each picture's fingerprint in its address so nobody is shown an old one.
+4. `node tools/render.cjs master <config> <out.pdf>` renders the 300 dpi print file (`PAPER=A0` or `A2` for those, `LOOK=illustrated-summer` for another look). It runs edge to edge with 3 mm of bleed on every side, so an A1 file is 600 × 847 mm and trims to A1. Keep these out of git: the repository is public.
 
 Every shop map is drawn clean, whatever its saved settings say: the map, its trails, a small "Adventure Trails" title, a small key to the line colours and small see-through credits, with no panels, legend box, scale or north arrow. The title in the Studio only names the map in the shop. This is `CLEAN` in `tools/render.cjs`. The colours, side-by-side lines, white roads and "4WD access" wording come from `trail-maps/js/trail-lines.js`, which every map shares. Trails packed too tightly to tell apart, like a bike park on a small-scale map, are drawn as single fine lines (`crowdedTrails` there). Which tracks count as 4WD is `fourwd()` in `trail-maps/js/sources.js`: every OpenStreetMap vehicle track that isn't tagged private, closed or for bikes and walkers. Most tracks carry no access tag at all, so a pink line is not proof that the public may drive it.
 
-Each region page shows its first six maps by `order`. A map's `status` is `draft` until Josh has checked it at full print detail and said yes; only then change it to `live`. A live Stripe key refuses drafts, and any size whose price in `content/prices.json` isn't `confirmed`.
+Each region page offers its first six maps by `order`.
 
-The home page's example maps, under the flyover, are listed in `content/home.json` as `region/map`. Two upright maps and a wide one fill the row best.
+## Styles and seasons
+
+A saved map is one place, drawn in several looks: a style (Satellite, Illustrated) and a season (Summer, Winter). The saved map itself is satellite in summer. Every other look is a small file in `content/looks/`, such as `illustrated-summer.json`, laid over any map when it is drawn. The names are in `lib/looks.ts`.
+
+Each map lists its looks under `shop.looks`, each `draft` until Josh has checked that look of that map at full print detail and said yes; only then change it to `live`. A live Stripe key refuses drafts, and any size whose price in `content/prices.json` isn't `confirmed`. The page asks for a season only where a map has more than one. Print files in `PRINT_FILES` are named the same way as the pictures: `queenstown-trails-illustrated-A1`.
+
+A map that is renamed or merged into another goes under `moved` in its `region.json`, so old links and unfinished orders still find it.
+
+The home page's example maps, under the flyover, are listed in `content/home.json` as `region/map` or `region/map/style`. Two upright maps and a wide one fill the row best.
 
 ## Sizes and materials
 

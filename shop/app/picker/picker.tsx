@@ -1,6 +1,7 @@
 'use client'
 // Size, then material, with a live picture of each. It knows nothing about regions or
-// checkout: give it a map and prices, and it says what was chosen. The map builder can use it too.
+// checkout: give it a map and prices, and it says what was chosen. `before` goes above the
+// picture on a phone, and `options` straight after it. The map builder can use it too.
 import { useState, type ReactNode } from 'react'
 import { MATERIALS, sizeCm, type Material, type Price, type Size } from '../../lib/products.ts'
 import { ROOMS } from '../../lib/rooms.ts'
@@ -8,10 +9,10 @@ import type { Art } from './draw.ts'
 import { Preview } from './preview.tsx'
 
 export type Choice = { size: Size; material: Material }
-type Props = { art: Art; prices: Omit<Price, 'confirmed'>[]; choice: Choice; onChoose: (c: Choice) => void; whole: ReactNode; before: ReactNode; children: ReactNode }
+type Props = { art: Art; prices: Omit<Price, 'confirmed'>[]; choice: Choice; onChoose: (c: Choice) => void; whole: ReactNode; before: ReactNode; options?: ReactNode; children: ReactNode }
 const dollars = (cents: number) => `$${(cents / 100).toLocaleString('en-NZ', { minimumFractionDigits: cents % 100 ? 2 : 0 })}`
 
-export function Picker({ art, prices, choice, onChoose, whole, before, children }: Props) {
+export function Picker({ art, prices, choice, onChoose, whole, before, options, children }: Props) {
   const { size, material } = choice
   const [room, setRoom] = useState(ROOMS[0]), [view, setView] = useState<'room' | 'close' | 'whole'>('room')
   const sizes = [...new Set(prices.map(p => p.size))], materials = (Object.keys(MATERIALS) as Material[]).filter(m => prices.some(p => p.material === m))
@@ -47,6 +48,7 @@ export function Picker({ art, prices, choice, onChoose, whole, before, children 
       </section>
 
       <div className="choose choose--make">
+        {options}
         <fieldset className="sizes">
           <legend>Size</legend>
           {sizes.map(s => (

@@ -4,13 +4,24 @@
  "shop": {
   "region": "queenstown",
   "slug": "queenstown-up-close",
-  "order": 7,
-  "status": "draft",
+  "order": 2,
   "title": "Queenstown Up Close",
   "blurb": "Town, Ben Lomond, the bike park and Frankton Arm, close enough to find your street.",
-  "detail": [
-   168.655,
-   -45.03
+  "looks": {
+   "satellite-summer": "draft",
+   "illustrated-summer": "draft"
+  },
+  "places": [
+   "Queenstown",
+   "Frankton",
+   "Arthurs Point",
+   "Kelvin Heights",
+   "Ben Lomond",
+   "Bob’s Peak",
+   "Queenstown Hill",
+   "Fernhill",
+   "Queenstown Bike Park",
+   "Shotover River"
   ]
  },
  "state": {

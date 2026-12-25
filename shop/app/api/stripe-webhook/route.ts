@@ -25,7 +25,7 @@ export async function POST(request: Request) {
     const payment = session.payment_intent as Stripe.PaymentIntent | null
     if (payment?.metadata.printer) return new Response('Already sent')
 
-    const map = findMap(session.metadata.region, session.metadata.map)
+    const map = findMap(session.metadata.region, session.metadata.map, session.metadata.style, session.metadata.season)
     if (!map) throw new Error(`Paid for a map that’s no longer in the shop: ${session.metadata.map}`)
     const printer = await sendToPrinter(toOrder(session, map, JSON.parse(process.env.PRINT_FILES || '{}')))
     if (payment) await client.paymentIntents.update(payment.id, { metadata: { printer } })

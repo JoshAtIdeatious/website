@@ -4,50 +4,51 @@
  "shop": {
   "region": "queenstown",
   "slug": "wakatipu-lake-trails",
-  "order": 2,
-  "status": "draft",
-  "title": "Wakatipu Lake Trails",
+  "order": 3,
+  "title": "Lake Wakatipu",
   "blurb": "The whole lake on one sheet, with every trail that climbs away from it.",
-  "detail": [
-   168.7,
-   -45.0
+  "looks": {
+   "satellite-summer": "draft",
+   "illustrated-summer": "draft"
+  },
+  "places": [
+   "Queenstown",
+   "Frankton",
+   "Arthurs Point",
+   "Kelvin Heights",
+   "Ben Lomond",
+   "Bob’s Peak",
+   "Arrowtown",
+   "Lake Hayes",
+   "Jacks Point",
+   "Coronet Peak",
+   "The Remarkables",
+   "Moke Lake",
+   "Coronet Loop",
+   "Twin Rivers Trail",
+   "Glenorchy",
+   "Kinloch",
+   "Kingston",
+   "Gibbston",
+   "Paradise",
+   "Skippers",
+   "Macetown",
+   "Walter Peak",
+   "Routeburn Track",
+   "Greenstone Track",
+   "Caples Track",
+   "Crown Range"
   ]
  },
  "state": {
   "view": {
    "center": [
-    168.56,
+    168.635,
     -45.03
    ],
    "zoom": 10
   },
   "layers": [
-   {
-    "id": "h",
-    "preset": "doc-huts",
-    "name": "DOC huts",
-    "source": "doc",
-    "kind": "point",
-    "visible": true,
-    "style": {
-     "color": "#d9480f",
-     "size": 6,
-     "opacity": 1,
-     "casing": true,
-     "casingColor": "#ffffff",
-     "labels": true,
-     "labelSize": 11,
-     "labelColor": "#1b1b1b",
-     "icon": "hut",
-     "colorBy": "single",
-     "labelFont": "Open Sans Bold"
-    },
-    "data": null,
-    "mode": "tiles",
-    "modeChosen": true,
-    "expanded": false,
-    "attribution": ""
-   },
    {
     "id": "t",
     "preset": "osm-all",
@@ -87,7 +88,7 @@
    "dpi": 300,
    "scaleMode": "fixed",
    "scale": 110000,
-   "title": "Wakatipu Lake Trails",
+   "title": "Lake Wakatipu",
    "subtitle": "Queenstown, Arrowtown, Glenorchy and Kinloch",
    "format": "pdf",
    "quality": "target",
@@ -96,9 +97,13 @@
    "creditsPlacement": "strip"
   },
   "terrain": {
-   "labels": true,
+   "labels": false,
    "hillshade": false,
    "contours": false
+  },
+  "imagery": {
+   "base": "otago-2017-2019-0.3m",
+   "fillGaps": true
   }
  }
 }

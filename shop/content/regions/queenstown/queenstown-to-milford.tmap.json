@@ -3,21 +3,53 @@
  "version": 1,
  "shop": {
   "region": "queenstown",
-  "slug": "queenstown-to-wanaka",
-  "order": 3,
-  "status": "draft",
-  "title": "Queenstown to Wānaka",
-  "blurb": "Two towns, the ranges between them, and all the ways over.",
-  "detail": [
-   169.1,
-   -44.7
+  "slug": "queenstown-to-milford",
+  "order": 5,
+  "title": "Queenstown to Milford Sound",
+  "blurb": "Over the Main Divide to the sea, by the Routeburn, Greenstone, Caples, Hollyford and Milford tracks.",
+  "looks": {
+   "satellite-summer": "draft",
+   "illustrated-summer": "draft"
+  },
+  "places": [
+   "Queenstown",
+   "Frankton",
+   "Arthurs Point",
+   "Kelvin Heights",
+   "Ben Lomond",
+   "Bob’s Peak",
+   "Arrowtown",
+   "Lake Hayes",
+   "Jacks Point",
+   "Coronet Peak",
+   "The Remarkables",
+   "Moke Lake",
+   "Coronet Loop",
+   "Twin Rivers Trail",
+   "Milford Sound",
+   "Glenorchy",
+   "Kinloch",
+   "Paradise",
+   "Skippers",
+   "Macetown",
+   "The Divide",
+   "Key Summit",
+   "Mackinnon Pass",
+   "Homer Tunnel",
+   "Lake Marian",
+   "Milford Track",
+   "Routeburn Track",
+   "Greenstone Track",
+   "Caples Track",
+   "Hollyford Track",
+   "Fiordland"
   ]
  },
  "state": {
   "view": {
    "center": [
-    168.885,
-    -44.85
+    168.27,
+    -44.815
    ],
    "zoom": 11
   },
@@ -31,7 +63,7 @@
     "visible": true,
     "style": {
      "color": "#ff5a2b",
-     "width": 1.35,
+     "width": 1.6,
      "opacity": 1,
      "dash": "solid",
      "casing": true,
@@ -57,11 +89,11 @@
   ],
   "print": {
    "paper": "A1",
-   "orientation": "portrait",
+   "orientation": "landscape",
    "dpi": 300,
    "scaleMode": "fixed",
-   "scale": 85000,
-   "title": "Queenstown to Wānaka",
+   "scale": 108000,
+   "title": "Queenstown to Milford Sound",
    "subtitle": "",
    "format": "pdf",
    "quality": "target",
@@ -75,29 +107,13 @@
    "contours": false
   },
   "imagery": {
-   "base": "otago-2017-2019-0.3m",
-   "fillGaps": true,
-   "fillPaint": {
-    "raster-saturation": -0.45,
-    "raster-contrast": 0.362,
-    "raster-brightness-min": 0.225,
-    "raster-brightness-max": 0.838,
-    "raster-hue-rotate": 15.0
-   },
-   "fade": {
-    "from": [
-     169.2442,
-     -44.9
-    ],
-    "to": [
-     168.9271,
-     -45.25
-    ],
-    "km": 5
-   }
+   "base": "eox-s2-2016",
+   "brightness": 0.04
   },
   "sea": {
-   "natural": false
+   "natural": true,
+   "colour": "#0c2440",
+   "glow": 0.12
   }
  }
 }
