@@ -8,7 +8,7 @@ export const cleanFrom = (v: unknown) => (typeof v === 'string' ? v.toLowerCase(
 /** Why this can't be sold for real money yet, or null when it can. */
 export function notForSale(map: MapItem, price: Price, secretKey: string): string | null {
   if (!/^(sk|rk)_live_/.test(secretKey)) return null
-  if (map.status === 'draft') return `${map.title} is still a draft`
+  if (map.status !== 'live') return `${map.title} hasn’t been checked for sale yet`
   if (!price.confirmed) return `The ${price.size} ${MATERIALS[price.material].order} price hasn’t been confirmed`
   return null
 }

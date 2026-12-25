@@ -14,7 +14,7 @@ Sells printed maps made in Trail Map Studio (`../trail-maps`). A Next.js site; G
 
 Every shop map is drawn clean, whatever its saved settings say: the map, its trails, a small "Adventure Trails" title and small see-through credits, with no legend, scale or north arrow. The title in the Studio only names the map in the shop. This is `CLEAN` in `tools/render.cjs`. The colours, side-by-side lines, white roads and "4WD access" wording come from `trail-maps/js/trail-lines.js`, which every map shares. Which tracks count as 4WD is `fourwd()` in `trail-maps/js/sources.js`: every OpenStreetMap vehicle track that isn't tagged private, closed or for bikes and walkers. Most tracks carry no access tag at all, so a pink line is not proof that the public may drive it.
 
-Each region page shows its first six maps by `order`. A map's `status` is `draft` until you change it to `live` (`existing` marks the three that were already on sale); a live Stripe key refuses drafts, and any size whose price in `content/prices.json` isn't `confirmed`.
+Each region page shows its first six maps by `order`. A map's `status` is `draft` until Josh has checked it at full print detail and said yes; only then change it to `live`. A live Stripe key refuses drafts, and any size whose price in `content/prices.json` isn't `confirmed`.
 
 The home page's example maps, under the flyover, are listed in `content/home.json` as `region/map`. Two upright maps and a wide one fill the row best.
 

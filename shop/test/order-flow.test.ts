@@ -90,12 +90,16 @@ test('Unknown maps, sizes and odd paths are refused', async () => {
   assert.equal(calls.length, 0)
 })
 
-test('A live key can’t sell drafts or unconfirmed prices', async () => {
+test('A live key can’t sell unchecked maps or unconfirmed prices', async () => {
+  const { getRegion, prices } = await import('../lib/catalogue.ts')
+  const { notForSale } = await import('../lib/orders.ts')
+  const { maps } = getRegion('queenstown')!
+  for (const status of ['draft', 'live', undefined] as any[]) for (const confirmed of [true, false])
+    assert.equal(notForSale({ ...maps[0], status }, { ...prices()[0], confirmed }, 'sk_live_x') === null, status === 'live' && confirmed)
+
   process.env.STRIPE_SECRET_KEY = 'sk_live_x'
-  assert.equal((await buy({ map: 'queenstown-watercolour' })).status, 409)
-  assert.equal((await buy({ size: 'A0' })).status, 409)
-  assert.equal((await buy({ material: 'canvas' })).status, 409)
-  assert.equal((await buy()).status, 200)
+  for (const m of maps.filter(m => m.status !== 'live')) assert.equal((await buy({ map: m.slug })).status, 409)
+  assert.equal(calls.length, 0)
 })
 
 test('A paid order is emailed once with the print file, address and quantity', async () => {
