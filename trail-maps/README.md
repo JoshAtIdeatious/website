@@ -78,12 +78,24 @@ The shop's map setups are in `shop/content/regions/`; open one with Project > Op
 - PNG (DPI embedded), JPEG, or PDF at the exact page size. Optional world file (EPSG:3857) to take the image back into QGIS.
 - Renders in a single GPU pass up to 8192 px a side, so the result is seamless. Bigger sheets render in overlapping equal-sized parts with deterministic label placement, so nothing is cut at the joins.
 
+## Customer designs (the shop's map builder)
+
+Visitors to the shop design their own map at `/design` (page and ordering: see "The map builder" in `shop/README.md`). It draws with the studio's sources, styles and exporter, from this folder.
+
+- **A design** is a small JSON object. `js/design.js` checks it (`cleanDesign`), turns it into a studio state (`designToState`), works out the sheet (`designGeometry`) and draws the pins, credits and any words (`drawDesign`, the whole layout). Maps start clean: a small title top left, a small key bottom left and small credits bottom right, which the licences need. It runs in Node too, so a server can check an order with the same code. Cap: 120 KB.
+- **Preview and print match** because both lay out one nominal sheet and only change the pixel density. Every size of one design is the same picture.
+- **Print file:** `node trail-maps/tools/render-design.cjs design.json out.pdf A1 300` (size, dpi). The map runs edge to edge, with 3 mm extra on every side for trimming, so an A1 file is 600 × 847 mm. A fifth value changes the bleed; a canvas needs 40. Set `LINZ_KEY` to our own key for anything sold. It exits with an error if any map tiles went missing. `tools/render-design.html` does the same by hand.
+- **Search** uses `shop/public/map/places.json`, built from the trail data by `tools/build-places.mjs`. Rebuild it now and then.
+- **Photos** come from one LINZ survey (`js/surveys.js` picks it, the visitor can change the year). The combined aerial layer lays town photos over regional ones with hard edges that show in print but not in a small preview.
+- **Lines** come from `js/trail-lines.js`, which the shop's maps use too: walking, bike-friendly and 4WD side by side, with white roads over them. What counts as 4WD is `fourwd()` in `js/sources.js`. Most tracks carry no access tag, so a pink line is no proof the public may drive there. The "4WD access" words are placed from the trail tiles at one set zoom (`js/trail-tiles.js`), so the preview and the print agree.
+- Areas wider than 45 km use the EOX satellite mosaic, because LINZ's aerial layer changes to different imagery when zoomed out and the preview wouldn't match the print.
+
 ## Deploying
 
 Run `python3 trail-maps/tools/stamp-version.py` before committing changes. It versions every JS and CSS URL (with an import map), so browsers never mix cached old files with new ones.
 
 ## LINZ API key
 
-On first load the app makes a temporary developer key, the same way basemaps.linz.govt.nz does. For a site you sell from, request a free permanent key from LINZ and paste it into Settings.
+On first load the app makes a temporary developer key, the same way basemaps.linz.govt.nz does. For a site you sell from, request a free permanent key from LINZ and paste it into Settings (for the map builder, set `LINZ_KEY` in the shop).
 
 Shortcuts: `[` / `]` step through older/newer imagery for the area, `F` toggles the print frame.

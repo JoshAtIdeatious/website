@@ -13,6 +13,7 @@ export async function sendToPrinter(o: Order, env = process.env): Promise<string
     replyTo: o.email,
     key: o.id,
     text: orderText(o, gelato, problem),
+    attachment: o.design && { filename: 'design.json', content: Buffer.from(o.design.json).toString('base64') },
   }, env)
   return gelato ? `gelato:${gelato}` : 'email'
 }
@@ -23,7 +24,9 @@ export function orderText(o: Order, gelato: string, problem: string) {
     problem || (gelato && `Waiting for your OK in Gelato as draft ${gelato}.`),
     `${o.map.name}, ${o.size} ${o.map.orientation}, ${MATERIALS[o.material].order}, quantity ${o.quantity}`,
     `Paid ${o.paid}. Came from: ${o.from}`,
-    `Print file: ${o.printFile ?? 'none saved yet for this size and material, so render it from Trail Map Studio'}`,
+    o.design
+      ? `Look at the design: ${o.design.link}\n\nMake its print file from the attached design.json, then check it closely before it goes to print:\nnode trail-maps/tools/render-design.cjs design.json map.pdf ${o.size} 300${o.material === 'canvas' ? ' 40' : ''}`
+      : `Print file: ${o.printFile ?? 'none saved yet for this size and material, so render it from Trail Map Studio'}`,
     `Send to:\n${[o.name, a.line1, a.line2, `${a.city} ${a.postcode}`.trim(), a.country].filter(Boolean).join('\n')}`,
     `Contact: ${[o.email, o.phone].filter(Boolean).join(', ')}`,
     `Stripe order: ${o.id}`,

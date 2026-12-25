@@ -126,7 +126,8 @@ export function tileScaleFor(pr, detail = 0) {
 // Renders the sheet. Normally into one big canvas (returned). With onChunk, each part
 // is finished (map + title/legend/credits) and handed over separately instead, so no
 // giant canvas is needed: that's how PDFs go beyond the browser's ~250 MP canvas limit.
-export async function renderPrint({ state, key, topo, geo, onProgress, signal, onChunk }) {
+// `furniture` draws whatever sits on top of the map (title, key, credits); a customer design has its own.
+export async function renderPrint({ state, key, topo, geo, onProgress, signal, onChunk, furniture = drawFurniture }) {
   const { devW, devH, pr, exportZoom, center } = geo;
   if (!onChunk && (devW > 32000 || devH > 32000 || devW * devH > 250e6)) {
     throw new Error(`That’s ${devW}×${devH} px, too big for one image. Lower the DPI or paper size, or export a PDF.`);
@@ -221,7 +222,7 @@ export async function renderPrint({ state, key, topo, geo, onProgress, signal, o
           pc.drawImage(src, 0, 0, src.width, src.height, sx, sy, sw, sh);
           pc.restore();
           pc.save(); pc.beginPath(); pc.rect(x0, y0, ow, oh); pc.clip();
-          await drawFurniture(pc, state, geo);
+          await furniture(pc, state, geo);
           pc.restore();
           await onChunk(part, x0, y0, ow, oh, n, rows * cols);
           part.width = part.height = 0;
@@ -239,7 +240,7 @@ export async function renderPrint({ state, key, topo, geo, onProgress, signal, o
   }
   if (onChunk) return null;
   onProgress?.('Adding title, legend and scale bar…', 1);
-  await drawFurniture(ctx, state, geo);
+  await furniture(ctx, state, geo);
   return out;
 }
 
@@ -666,6 +667,9 @@ export async function pdfWriter(state, geo) {
   const { W, H } = geo.paper;
   const doc = new JsPDF({ unit: 'mm', format: [W, H], orientation: W > H ? 'landscape' : 'portrait', compress: true });
   doc.setProperties({ title: p.title || 'Map', creator: 'Trail Map Studio' });
+  // Tells the printer where to cut.
+  const cut = geo.paper.bleed * 72 / 25.4;
+  if (cut) doc.getPageInfo(1).pageContext.trimBox = { bottomLeftX: cut, bottomLeftY: cut, topRightX: W * 72 / 25.4 - cut, topRightY: H * 72 / 25.4 - cut };
   let q = null, fits = true;
   return {
     async add(part, x0, y0, w, h) {

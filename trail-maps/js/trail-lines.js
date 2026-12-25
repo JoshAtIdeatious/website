@@ -22,18 +22,13 @@ export const ROAD_STYLE = {
 export const linePitch = s => s.width + (s.casing ? s.casingWidth : Math.max(0.4, s.width * 0.25));
 
 // MapLibre layers for one trail source. `base` is { source, 'source-layer'? }, `shown` an
-// optional filter for the walking and biking lines (4WD roads always show).
+// optional filter for the walking and biking lines (4WD roads always show). s.uses picks which
+// lines to draw; without it, s.show does.
 // The first use a trail has sits on the trail itself; the others run beside it. Where a trail
 // follows a road that is drawn too, all of them run beside the road. roadWidth is that road's
 // full width with its outline, as an expression (0 where there is none).
 // s.fine lists trails (by _id) packed too tightly for that: see crowdedTrails.
 export function trailLines(id, base, shown, s, roadWidth = 0) {
-  if (s.fine?.length) {
-    const packed = ['in', ['get', '_id'], ['literal', s.fine]], roomy = ['!', packed];
-    const { fine, ...rest } = s;
-    const wide = trailLines(id, base, shown, rest, roadWidth).map(l => ({ ...l, filter: ['all', roomy, l.filter] }));
-    return [...wide, ...fineLines(id, base, shown ? ['all', packed, ['any', ['has', '_4wd'], shown]] : packed, s)];
-  }
   const is = k => ['==', ['get', k], true];
   const and = f => (shown ? ['all', shown, f] : f);
   const fourwd = ['has', '_4wd'];
@@ -41,29 +36,35 @@ export function trailLines(id, base, shown, s, roadWidth = 0) {
   const bike = and(['all', ['!=', ['get', '_4wd_road'], true], is('_bike')]);
   const one = f => ['case', f, 1, 0];
   const pitch = linePitch(s);
+  const on = s.uses || (s.show === 'bike' || s.show === 'walk' ? [s.show] : ['walk', 'bike', '4wd']);
   const beside = n => ['+', ['case', ['>', roadWidth, 0], ['+', ['/', roadWidth, 2], s.width / 2], 0], ['*', pitch, n]];
   const uses = [
     { k: 'walk', filter: walk, color: s.color, offset: beside(0) },
-    { k: 'bike', filter: bike, color: s.bikeColor, offset: beside(one(walk)) },
-    { k: '4wd', filter: fourwd, color: s.fourwdColor || TRAIL_COLORS.fourwd, offset: beside(['+', one(walk), one(bike)]) },
-  ].filter(u => s.show === 'bike' ? u.k === 'bike' : s.show === 'walk' ? u.k === 'walk' : true);
+    { k: 'bike', filter: bike, color: s.bikeColor, offset: beside(on.includes('walk') ? one(walk) : 0) },
+    { k: '4wd', filter: fourwd, color: s.fourwdColor || TRAIL_COLORS.fourwd, offset: beside(['+', on.includes('walk') ? one(walk) : 0, on.includes('bike') ? one(bike) : 0]) },
+  ].filter(u => on.includes(u.k));
   const line = (u, name, color, width, opacity) => ({
     id: `${id}-${u.k}${name}`, type: 'line', ...base, filter: u.filter, layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': color, 'line-width': width, 'line-offset': s.show === 'bike' || s.show === 'walk' ? beside(0) : u.offset, 'line-opacity': opacity },
+    paint: { 'line-color': color, 'line-width': width, 'line-offset': u.offset, 'line-opacity': opacity },
   });
-  return [
+  const lines = [
     ...(s.casing ? uses.map(u => line(u, '-casing', s.casingColor, s.width + s.casingWidth * 2, s.opacity)) : []),
     ...uses.slice().reverse().map(u => line(u, '', u.color, s.width, s.opacity)),
   ];
+  if (!s.fine?.length || !uses.length) return lines;
+  const packed = ['in', ['get', '_id'], ['literal', s.fine]];
+  return [...lines.map(l => ({ ...l, filter: ['all', ['!', packed], l.filter] })), ...fineLines(id, base, packed, uses, s)];
 }
 
 // One thin line per trail, in the colour of its main use, so a bike park or a forest full of
-// trails still shows its trails and not a solid patch.
+// trails still shows its trails and not a solid patch. s.fineScale suits sheets that aren't laid out at paper size.
 const FINE = { width: 0.75, casing: 0.22 };
-function fineLines(id, base, filter, s) {
-  const color = ['case', ['has', '_4wd'], s.fourwdColor || TRAIL_COLORS.fourwd, ['==', ['get', '_bike'], true], s.bikeColor, s.color];
-  const line = (name, c, width) => ({ id: `${id}-fine${name}`, type: 'line', ...base, filter: ['all', filter, ['!=', ['get', '_4wd_road'], true]],
-    layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c, 'line-width': width, 'line-opacity': s.opacity } });
+function fineLines(id, base, packed, uses, s) {
+  const main = uses.slice().reverse(), k = s.fineScale || 1;      // 4WD, then biking, then walking
+  const color = main.length > 1 ? ['case', ...main.slice(0, -1).flatMap(u => [u.filter, u.color]), main[main.length - 1].color] : main[0].color;
+  const filter = ['all', packed, ['!=', ['get', '_4wd_road'], true], ['any', ...uses.map(u => u.filter)]];
+  const line = (name, c, width) => ({ id: `${id}-fine${name}`, type: 'line', ...base, filter,
+    layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c, 'line-width': width * k, 'line-opacity': s.opacity } });
   return [...(s.casing ? [line('-casing', s.casingColor, FINE.width + FINE.casing * 2)] : []), line('', color, FINE.width)];
 }
 
@@ -227,18 +228,18 @@ export const markerWidth = ts => ts * (0.92 + 0.36);
 
 // The key: what each line colour means, straight on the map with no panel behind it. Black outlines,
 // like the title's, keep it readable on dark photos and pale drawn maps alike. Set ctx.font first
-// (fs is its size); x and bottom are its bottom left corner.
+// (fs is its size); x and bottom are its bottom left corner. rows are [use, words, outline colour if not black].
 export const TRAIL_KEY = [['walk', 'Walking'], ['bike', 'Bike-friendly'], ['fourwd', FOURWD_LABEL]];
-export function drawTrailKey(ctx, x, bottom, fs, colors = TRAIL_COLORS) {
+export function drawTrailKey(ctx, x, bottom, fs, colors = TRAIL_COLORS, rows = TRAIL_KEY) {
   const row = fs * 1.65, len = fs * 1.9, thick = fs * 0.3, edge = fs * 0.09;
   ctx.save(); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.lineJoin = ctx.lineCap = 'round';
   const cap = ctx.measureText('A').actualBoundingBoxAscent;
-  TRAIL_KEY.forEach(([use, words], i) => {
-    const y = bottom - row * (TRAIL_KEY.length - i - 0.5), color = colors[use] || TRAIL_COLORS[use];
+  rows.forEach(([use, words, outline = '#000000'], i) => {
+    const y = bottom - row * (rows.length - i - 0.5), color = colors[use] || TRAIL_COLORS[use];
     const line = new Path2D(`M${x + thick / 2} ${y}L${x + len} ${y}`);
-    ctx.strokeStyle = '#000000'; ctx.lineWidth = thick + edge * 2; ctx.stroke(line);
+    ctx.strokeStyle = outline; ctx.lineWidth = thick + edge * 2; ctx.stroke(line);
     ctx.strokeStyle = color; ctx.lineWidth = thick; ctx.stroke(line);
-    ctx.strokeStyle = '#000000'; ctx.lineWidth = edge * 2.2; ctx.strokeText(words, x + len + fs * 0.7, y + cap / 2);
+    ctx.strokeStyle = outline; ctx.lineWidth = edge * 2.2; ctx.strokeText(words, x + len + fs * 0.7, y + cap / 2);
     ctx.fillStyle = color; ctx.fillText(words, x + len + fs * 0.7, y + cap / 2);
   });
   ctx.restore();

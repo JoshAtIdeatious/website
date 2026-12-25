@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+  <meta charset="UTF-8">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Print a customer design</title>
+  <!-- Turns a paid order's design into its print file. For our own use: don't put this page on the public shop.
+       tools/render-design.cjs drives it without a screen; opened by hand, it takes a design's link or JSON. -->
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=Libre+Caslon+Text:wght@700&family=Caveat:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
+  <style>
+    body { font: 16px/1.5 Barlow, sans-serif; color: #22362c; background: #fafcf9; max-width: 640px; margin: 40px auto; padding: 0 20px; }
+    textarea { width: 100%; height: 140px; font: 14px ui-monospace, monospace; }
+    label { display: inline-block; margin: 12px 16px 12px 0; }
+    select, input, button { font: inherit; padding: 6px 10px; }
+    input { width: 80px; }
+    button { background: #e08a55; border: 0; border-radius: 8px; padding: 10px 20px; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <h1>Print a customer design</h1>
+  <p>Paste the design’s link, or its JSON from the order.</p>
+  <textarea id="src" aria-label="Design link or JSON" spellcheck="false"></textarea>
+  <div>
+    <label>Size <select id="size"></select></label>
+    <label>dpi <input id="dpi" type="number" value="300"></label>
+    <label>Bleed (mm, 40 for canvas) <input id="bleed" type="number" value="3" step="0.5"></label>
+    <label>File <select id="format"><option>pdf</option><option>png</option><option>jpg</option></select></label>
+  </div>
+  <button id="go" type="button">Make the print file</button>
+  <p id="msg" role="status"></p>
+  <script type="module">
+    import { SIZES, BLEED, cleanDesign, unpackDesign, designGeometry, designToState, designTopo, drawDesign, loadDesignFonts, loadTrails } from '../js/design.js';
+    import { renderPrint, pdfWriter, encode, download } from '../js/export.js';
+    import { getKey, loadTopoStyle } from '../js/linz.js';
+    import { register } from '../js/data.js';
+    import { registerNet } from '../js/net.js';
+    import { registerFx, setFxKey } from '../js/looks.js';
+
+    const $ = s => document.querySelector(s), key = getKey();
+    registerNet(); registerFx(); setFxKey(key); register();
+
+    // Resolves to { blob, ext, incomplete }. incomplete means some map tiles never arrived: don't print it.
+    async function renderDesign(input, { size = 'A1', dpi = 300, bleed = BLEED, format = 'pdf', onProgress } = {}) {
+      const design = cleanDesign(input);
+      await loadTrails(design);
+      const state = designToState(design, { dpi, format });
+      const geo = designGeometry(design, { size, dpi, bleed });
+      const topo = state.terrain.contours ? designTopo(await loadTopoStyle()) : null;
+      await loadDesignFonts(design);
+      const furniture = async (ctx, st, g) => drawDesign(ctx, st, g);
+      if (format === 'pdf') {
+        const pdf = await pdfWriter(state, geo);
+        await renderPrint({ state, key, topo, geo, onProgress, furniture, onChunk: (part, x, y, w, h) => pdf.add(part, x, y, w, h) });
+        return { ...pdf.finish(), incomplete: !!geo.incomplete };
+      }
+      const canvas = await renderPrint({ state, key, topo, geo, onProgress, furniture });
+      return { ...await encode(canvas, state), incomplete: !!geo.incomplete };
+    }
+    window.renderDesign = renderDesign;
+
+    $('#size').innerHTML = Object.keys(SIZES).map(s => `<option>${s}</option>`).join('');
+    $('#go').onclick = async () => {
+      const src = $('#src').value.trim(), btn = $('#go');
+      btn.disabled = true;
+      try {
+        const design = src.startsWith('{') ? JSON.parse(src) : await unpackDesign(src.split('#d=').pop());
+        const size = $('#size').value, format = $('#format').value;
+        const r = await renderDesign(design, { size, format, dpi: +$('#dpi').value, bleed: +$('#bleed').value, onProgress: m => { $('#msg').textContent = m; } });
+        download(r.blob, `${(design.title || 'map').replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase()}-${size}.${r.ext}`);
+        $('#msg').textContent = r.incomplete ? 'Saved, but some of the map never arrived. Run it again before printing.' : `Saved, ${(r.blob.size / 1e6).toFixed(1)} MB.`;
+      } catch (err) { console.error(err); $('#msg').textContent = `That didn’t work: ${err.message}`; }
+      btn.disabled = false;
+    };
+  </script>
+</body>
+</html>

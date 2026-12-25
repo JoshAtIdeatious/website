@@ -27,6 +27,7 @@ function devKeyAgeDays(key) {
 }
 
 export function getKey() {
+  if (globalThis.TM_CONFIG?.linzKey) return globalThis.TM_CONFIG.linzKey;   // a site's own permanent key (the shop's map builder)
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(KEY_STORE) || 'null'); } catch { /* ignore */ }
   if (saved && saved.custom && saved.key) return saved.key;

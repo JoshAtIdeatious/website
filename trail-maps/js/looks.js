@@ -247,6 +247,7 @@ async function naturalSea(z, x, y, w, h) {
   const cx = Math.floor(x / sub), cy = Math.floor(y / sub);
   const tiles = await Promise.all([-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => demSea(zz, cx + dx, cy + dy))));
   if (!tiles[4]) return null;
+  if (!tiles.some(t => !t || t.includes(1))) return null;   // inland: skip the pixel work below, which would find nothing
   const M = new Float32Array(768 * 768);               // 3×3 tiles of context, 1 = sea
   tiles.forEach((t, i) => {
     const ox = (i % 3) * 256, oy = Math.floor(i / 3) * 256;
