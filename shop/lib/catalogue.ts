@@ -60,4 +60,10 @@ export function findMap(region: unknown, slug: unknown): MapItem | null {
   return getRegion(region)?.maps.find(m => m.slug === slug) ?? null
 }
 
+/** The maps on the home page, as "region/map" in content/home.json. One that's gone is skipped. */
+export function exampleMaps(): MapItem[] {
+  const { examples } = read(join(ROOT, 'home.json')) as { examples: string[] }
+  return examples.map(e => findMap(...(e.split('/') as [string, string]))).filter(m => m !== null)
+}
+
 export const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`
