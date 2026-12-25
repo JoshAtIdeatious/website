@@ -41,33 +41,6 @@
   },
   "layers": [
    {
-    "id": "p",
-    "preset": "osm-peaks",
-    "name": "Peaks",
-    "source": "osm",
-    "kind": "point",
-    "visible": true,
-    "style": {
-     "color": "#5b3a1a",
-     "size": 4,
-     "opacity": 1,
-     "casing": true,
-     "casingColor": "#ffffff",
-     "labels": true,
-     "labelSize": 9,
-     "labelColor": "#1b1b1b",
-     "icon": "peak",
-     "colorBy": "single",
-     "labelFont": "Open Sans Bold",
-     "labelField": "name_ele"
-    },
-    "data": null,
-    "mode": "tiles",
-    "modeChosen": true,
-    "expanded": false,
-    "attribution": ""
-   },
-   {
     "id": "t",
     "preset": "osm-all",
     "name": "Trails",
@@ -115,7 +88,7 @@
    "creditsPlacement": "strip"
   },
   "terrain": {
-   "labels": true,
+   "labels": false,
    "hillshade": false,
    "contours": false
   },

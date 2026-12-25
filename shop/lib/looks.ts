@@ -3,7 +3,7 @@
 import type { Look, MapItem } from './catalogue.ts'
 
 export const STYLES = {
-  satellite: { name: 'Satellite', line: 'Real photos from above' },
+  satellite: { name: 'Satellite', line: 'Satellite and aerial imagery' },
   illustrated: { name: 'Illustrated', line: 'Forest, rock, snow and water as clean shapes' },
 }
 export const SEASONS = {
