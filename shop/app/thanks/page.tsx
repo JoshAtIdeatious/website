@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { findMap } from '../../lib/catalogue.ts'
+import { MATERIALS, type Material } from '../../lib/products.ts'
 import { stripe } from '../../lib/stripe.ts'
 
 export const metadata: Metadata = { title: 'Thank you', robots: { index: false } }
@@ -15,7 +16,7 @@ export default async function Thanks({ searchParams }: { searchParams: Promise<{
   return (
     <div className="note">
       <h1>Thank you. Clear some wall.</h1>
-      <p>{map ? `${map.title} (${session.metadata?.size})` : 'Your map'} is off to be printed{session.customer_details?.email ? `, and we’ll write to ${session.customer_details.email} if we need anything` : ''}.</p>
+      <p>{map ? `${map.title} (${session.metadata?.size} ${MATERIALS[(session.metadata?.material ?? 'paper') as Material].order})` : 'Your map'} is off to be made{session.customer_details?.email ? `, and we’ll write to ${session.customer_details.email} if we need anything` : ''}.</p>
       <Link className="button" href={map ? `/${map.region}` : '/'}>Back to the maps</Link>
     </div>
   )

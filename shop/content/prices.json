@@ -1,7 +1,20 @@
 {
   "currency": "nzd",
+  "note": "Placeholders, all but the A1 print. Josh will set the real ones; a live Stripe key refuses any that isn't confirmed. A material left out of a size isn't sold in it: framed A0 isn't offered by the printers looked at so far.",
   "sizes": {
-    "A1": { "cents": 7900, "confirmed": true },
-    "A0": { "cents": 12900, "confirmed": false }
+    "A2": {
+      "paper": { "cents": 5900, "confirmed": false },
+      "canvas": { "cents": 14900, "confirmed": false },
+      "framed": { "cents": 14900, "confirmed": false }
+    },
+    "A1": {
+      "paper": { "cents": 7900, "confirmed": true },
+      "canvas": { "cents": 22900, "confirmed": false },
+      "framed": { "cents": 22900, "confirmed": false }
+    },
+    "A0": {
+      "paper": { "cents": 12900, "confirmed": false },
+      "canvas": { "cents": 37900, "confirmed": false }
+    }
   }
 }

@@ -9,8 +9,8 @@ Sells printed maps made in Trail Map Studio (`../trail-maps`). A Next.js site; G
 
 1. In the Studio, set the map up on the Print tab (title, A1, fixed scale), then **Project > Save project file**.
 2. `npm run add-map -- ~/Downloads/my-map.tmap.json "Wānaka" "One line about it"`. A new region name makes a new page, `/wanaka`. Adding a map with the same title replaces the old one; to drop a map, delete its file in `content/regions/`.
-3. `npm run maps` renders the pictures the page shows, including the map hanging in each room. Visitors can see a replaced picture for a few hours, until the site's image cache catches up.
-4. `node tools/render.cjs master <config> <out.pdf>` renders the 300 dpi print file (`PAPER=A0` for A0). It runs edge to edge with 3 mm of bleed on every side, so an A1 file is 600 × 847 mm and trims to A1. Keep these out of git: the repository is public.
+3. `npm run maps` renders the pictures the page needs. Visitors can see a replaced picture for a few hours, until the site's image cache catches up.
+4. `node tools/render.cjs master <config> <out.pdf>` renders the 300 dpi print file (`PAPER=A0` or `A2` for those). It runs edge to edge with 3 mm of bleed on every side, so an A1 file is 600 × 847 mm and trims to A1. Keep these out of git: the repository is public.
 
 Every shop map is drawn clean, whatever its saved settings say: the map, its trails, a small "Adventure Trails" title and small see-through credits, with no legend, scale or north arrow. The title in the Studio only names the map in the shop. This is `CLEAN` in `tools/render.cjs`. The colours, side-by-side lines, white roads and "4WD access" wording come from `trail-maps/js/trail-lines.js`, which every map shares. Which tracks count as 4WD is `fourwd()` in `trail-maps/js/sources.js`: every OpenStreetMap vehicle track that isn't tagged private, closed or for bikes and walkers. Most tracks carry no access tag at all, so a pink line is not proof that the public may drive it.
 
@@ -18,11 +18,24 @@ Each region page shows its first six maps by `order`. A map's `status` is `draft
 
 The home page's example maps, under the flyover, are listed in `content/home.json` as `region/map`. Two upright maps and a wide one fill the row best.
 
+## Sizes and materials
+
+What's sold is in three places: `lib/products.ts` (sizes, materials and their wording), `content/prices.json` (leave a material out of a size and it shows as not made in that size) and `MADE` in `lib/pictures.ts` (how thick each one is). Prices marked `"confirmed": false` are placeholders.
+
+`app/picker/` is the size and material step. It takes a map and prices and says what was chosen, so the map builder can use it as well. The previews are drawn in the visitor's browser by `lib/pictures.ts`, from:
+
+- `public/rooms/`: the room photos.
+- `public/maps/<region>/<map>-sheet.webp` and `-corner.webp`: the map with 5 cm extra all round.
+- `public/materials/`: each material's corner with no map on it, rendered in Blender by `tools/materials/scene.py` and packed by `encode.py` (both say how to run them).
+
+Canvas sides show the map carrying on past its edge, because mirroring the edge would show the title backwards. So a canvas print file needs 40 mm extra on every side: `SIDES=1 node tools/render.cjs master ...`. The paper weight, 32 mm canvas depth and laminate come from NZ printers' websites. The frame's 20 × 30 mm is a guess. Check them all against the printer that's chosen.
+
 ## The rooms
 
-`tools/rooms.mjs` hangs each map in real photographs (`tools/rooms/`), at close to true size, unframed, with the room's own light falling on it. To add a room, add a photo and its measurements there and its name in `region-shop.tsx`. The photos are under the free [Unsplash License](https://unsplash.com/license) (commercial use, no credit needed; not Unsplash+):
+`lib/rooms.ts` says where the camera stood in each photo and what the scale was measured from. Maps are drawn at true size, give or take about 5%, with the room's own light falling on them. To add a room, put the photo in `tools/rooms/`, its measurements in `lib/rooms.ts`, and run `npm run maps`. The photos are under the free [Unsplash License](https://unsplash.com/license) (commercial use, no credit needed; not Unsplash+):
 
-- Living room: [Julia](https://unsplash.com/photos/aX1TTOuq83M).
+- Living room: [Raphael](https://unsplash.com/photos/5h_LuBDilto), with the painting taken off the wall.
+- Sunny corner: [Julia](https://unsplash.com/photos/aX1TTOuq83M).
 - Fireplace: [Cole Ankney](https://unsplash.com/photos/cfUbiZFaIqQ), with most of the mantel cleared, the wall extended upwards and [Clay Banks's boots](https://unsplash.com/photos/BSL837tTPAw) added.
 - Hallway: [Clay Banks](https://unsplash.com/photos/ka3Gq_CYz-0), with two prints taken off the wall.
 - Front hall: [Clay Banks](https://unsplash.com/photos/wKrfpXTN07Q).
