@@ -39,11 +39,13 @@ WEST_EDGE = [                                # west day up to this line (lat, lo
 ]                                                                            # where its darker shade would show
 WEST_BLEND = 0.06                            # degrees over which one becomes the other
 PATCHES = [                                  # (lon, lat, radius km, day): cloud on the main day, or its shadow
+                                             # Where two overlap, the day listed first wins
+    (168.268, -44.824, 1.5, 'west'), (168.500, -44.863, 1.5, 'west'),        # west of Glenorchy, and the Richardson Mountains
+    (168.548, -45.119, 1.8, 'west'),                                         # south of the lake
     (168.890, -44.950, 2.7, 'sep9'), (168.984, -44.947, 2.2, 'sep9'),        # Crown Range, above Arrow Junction and the Kawarau
     (168.782, -44.924, 0.7, 'sep9'), (168.803, -44.906, 0.7, 'sep9'), (168.803, -44.938, 0.7, 'sep9'),   # Coronet Peak to Arrowtown
     (168.763, -44.902, 1.5, 'sep9'),
-    (168.571, -45.119, 1.0, 'sep9'), (168.582, -45.182, 1.7, 'sep9'),        # south of the lake
-    (168.268, -44.824, 1.5, 'west'), (168.500, -44.863, 1.5, 'west'),        # west of Glenorchy, and the Richardson Mountains
+    (168.588, -45.148, 5.5, 'sep9'), (168.668, -45.087, 0.8, 'sep9'),        # south of the lake
 ]
 BOXES = [                                    # (west, south, east, north, day): the same, for wider stretches
     (168.755, -45.115, 168.870, -45.015, 'sep9'),                            # The Remarkables
@@ -123,6 +125,10 @@ def ramp(v, a, b):
     return t * t * (3 - 2 * t)
 
 
+def open_water(green, nir):
+    return np.clip((green - nir) / (green + nir + 1e-4) / 0.2, 0, 1) * np.clip((0.06 - nir) / 0.02, 0, 1)
+
+
 def ground(box, w, h):
     """The chosen days joined into one picture, and where there is any."""
     xs = np.linspace(box[0], box[2], w, endpoint=False) + (box[2] - box[0]) / w / 2
@@ -149,6 +155,10 @@ def ground(box, w, h):
                             np.minimum(lat[:, None] - south, north - lat[:, None]) * 111.2)
         patches[day] = np.maximum(patches.get(day, 0), ramp(inside, -EDGE_KM, 0))
     left = main.copy()
+    if max(k.max() for k in patches.values()) > 0:      # lakes change colour from day to day, so patches stop at the shore
+        a, _ = read_day('main', box, w, h)
+        shore = 1 - open_water(a[1], a[3])
+        patches = {day: k * shore for day, k in patches.items()}
     for day, k in patches.items():
         add(day, left * k)
         left = left * (1 - k)
@@ -176,7 +186,7 @@ def picture(a):
     red, green, blue, nir, swir = a
     ndsi = (green - swir) / (green + swir + 1e-4)
     snow = np.clip((ndsi - 0.25) / 0.3, 0, 1) * np.clip((green - 0.09) / 0.10, 0, 1)
-    water = np.clip((green - nir) / (green + nir + 1e-4) / 0.2, 0, 1) * np.clip((0.06 - nir) / 0.02, 0, 1) * (1 - snow)
+    water = open_water(green, nir) * (1 - snow)
     # Beside bright snow the satellite's own haze correction takes out too much blue, leaving a mustard rim. Put it back.
     blue = np.maximum(blue, np.where(snow < 0.5, 0.74 * green, 0))
     # The same correction drives deep shade to pure navy. Ease dark land (not lakes) towards a neutral, slightly lifted shade.
