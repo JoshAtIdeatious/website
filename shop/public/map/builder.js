@@ -3,7 +3,7 @@
 // nominal size and shrunk to fit, so line widths, labels and names land in the same spots.
 import {
   SIZES, LIMITS, TRAIL_COLOURS, DEFAULT_DESIGN, SHEET,
-  cleanDesign, designGeometry, designToState, designTopo, MOSAIC, SEAMLESS, looksSoft, loadTrails, loadPhoto, drawDesign, loadDesignFonts, sheetLayout,
+  autoOutline, outlineName, cleanDesign, designGeometry, designToState, designTopo, MOSAIC, SEAMLESS, looksSoft, loadTrails, loadPhoto, drawDesign, loadDesignFonts, sheetLayout,
   zoomForKm, kmForZoom, turnOf, sheetBox, coordText, packDesign, unpackDesign,
 } from './js/design.js';
 import { buildStyle, attachIcons } from './js/style.js';
@@ -238,8 +238,13 @@ $('#back').onclick = () => go(step - 1);
 
 // ---- Simple controls: data-group="path" buttons and data-check="path" boxes -----------------------------
 
-const read = path => path.split('.').reduce((o, k) => o[k], design);
-const write = (path, v) => { const ks = path.split('.'), last = ks.pop(); ks.reduce((o, k) => o[k], design)[last] = v; };
+// The outline button shows what's drawn; choosing the one that reads best goes back to following the style.
+const read = path => path === 'trails.outline' ? outlineName(design) : path.split('.').reduce((o, k) => o[k], design);
+const write = (path, v) => {
+  if (path === 'trails.outline' && v === autoOutline(design)) v = 'auto';
+  const ks = path.split('.'), last = ks.pop();
+  ks.reduce((o, k) => o[k], design)[last] = v;
+};
 
 $('#trail-colours').innerHTML = Object.entries(TRAIL_COLOURS).map(([k, c]) => `<button type="button" data-v="${k}"><svg viewBox="0 0 80 52"><rect width="80" height="52" fill="#81927c"/>
   ${[['walk', 'M8 19C26 6 40 32 72 14'], ['bike', 'M8 40C30 26 46 50 72 34']].map(([w, p]) => `<path d="${p}" fill="none" stroke="${c.casing}" stroke-width="7" stroke-linecap="round"/><path d="${p}" fill="none" stroke="${c[w]}" stroke-width="4.4" stroke-linecap="round"/>`).join('')}</svg>${c.label}</button>`).join('');
