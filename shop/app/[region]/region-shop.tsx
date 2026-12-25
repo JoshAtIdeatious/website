@@ -81,7 +81,7 @@ export function RegionShop({ region, elsewhere, prices }: { region: Region; else
         {seasons.map(s => (
           <label key={s}>
             <input type="radio" name="season" checked={s === map.season} onChange={() => draw(map, map.style, s)} />
-            <span className="looks__card">{picture(map.style, s)}<b>{SEASONS[s].name}</b></span>
+            <span className="looks__card">{picture(map.style, s)}<b>{SEASONS[s].name}</b>{SEASONS[s].line[map.style] && <span className="looks__line">{SEASONS[s].line[map.style]}</span>}</span>
           </label>
         ))}
       </fieldset>

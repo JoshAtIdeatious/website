@@ -9,7 +9,9 @@
   "blurb": "Over the Main Divide to the sea, by the Routeburn, Greenstone, Caples, Hollyford and Milford tracks.",
   "looks": {
    "satellite-summer": "draft",
-   "illustrated-summer": "draft"
+   "illustrated-summer": "draft",
+   "satellite-winter": "draft",
+   "illustrated-winter": "draft"
   },
   "places": [
    "Queenstown",

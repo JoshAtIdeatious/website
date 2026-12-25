@@ -30,16 +30,26 @@ GRID = ['59GLL', '58GGR', '58GGQ', '59GLK', '58GGS', '59GLM', '58GFR', '58GFQ', 
 DAYS = {
     'main': ('S2B', '20190830'),             # Queenstown, Wānaka and the lakes: a clear day all over
     'west': ('S2B', '20190902'),             # Milford and Fiordland, three days later, equally clear
-    'sep9': ('S2B', '20190909'),             # these two only fill the few places the main day had cloud
+    'sep9': ('S2B', '20190909'),             # these two only fill the places the main day had cloud
     'sep14': ('S2A', '20190914'),
 }
-WEST_FROM = (168.18, 168.30)                 # west day up to the first longitude, main day from the second, blended between
+WEST_EDGE = [                                # west day up to this line (lat, lon), main day beyond it. It reaches east past
+    (-45.54, 168.47), (-45.15, 168.585), (-45.05, 168.30),                   # the main day's cloud south of the lake and
+    (-44.78, 168.30), (-44.70, 168.73), (-44.36, 168.85),                    # up the Rees, but stays clear of Queenstown,
+]                                                                            # where its darker shade would show
+WEST_BLEND = 0.06                            # degrees over which one becomes the other
 PATCHES = [                                  # (lon, lat, radius km, day): cloud on the main day, or its shadow
-    (168.902, -44.941, 1.45, 'sep14'), (168.878, -44.966, 1.3, 'sep14'),     # Crown Range, above Arrow Junction
-    (168.838, -45.034, 1.0, 'sep9'), (168.829, -45.093, 1.1, 'sep9'),        # The Remarkables
+    (168.890, -44.950, 2.7, 'sep9'), (168.984, -44.947, 2.2, 'sep9'),        # Crown Range, above Arrow Junction and the Kawarau
     (168.782, -44.924, 0.7, 'sep9'), (168.803, -44.906, 0.7, 'sep9'), (168.803, -44.938, 0.7, 'sep9'),   # Coronet Peak to Arrowtown
-    (168.571, -45.119, 1.0, 'sep9'), (168.411, -44.6145, 1.3, 'sep9'),       # south of the lake, and up the Rees
+    (168.763, -44.902, 1.5, 'sep9'),
+    (168.571, -45.119, 1.0, 'sep9'), (168.582, -45.182, 1.7, 'sep9'),        # south of the lake
+    (168.268, -44.824, 1.5, 'west'), (168.500, -44.863, 1.5, 'west'),        # west of Glenorchy, and the Richardson Mountains
 ]
+BOXES = [                                    # (west, south, east, north, day): the same, for wider stretches
+    (168.755, -45.115, 168.870, -45.015, 'sep9'),                            # The Remarkables
+    (168.800, -45.540, 169.430, -45.150, 'sep9'),                            # the Nevis and the Garvie Mountains
+]
+EDGE_KM = 1.2                                # how softly a box's edges blend
 ZOOMS, GUTTER, BLOCK = range(8, 15), 8, 6
 R = 20037508.342789244
 os.environ.update(GDAL_DISABLE_READDIR_ON_OPEN='EMPTY_DIR', GDAL_HTTP_MAX_RETRY='5', GDAL_HTTP_RETRY_DELAY='1', GDAL_CACHEMAX='900')
@@ -118,7 +128,8 @@ def ground(box, w, h):
     xs = np.linspace(box[0], box[2], w, endpoint=False) + (box[2] - box[0]) / w / 2
     ys = np.linspace(box[3], box[1], h, endpoint=False) - (box[3] - box[1]) / h / 2
     lon, lat = lonlat(xs, 0)[0], lonlat(0, ys)[1]
-    main = np.broadcast_to(ramp(lon, *WEST_FROM), (h, w))
+    edge = np.interp(lat, *zip(*WEST_EDGE))[:, None]
+    main = ramp(lon[None], edge - WEST_BLEND, edge)
     out, weight = np.zeros((len(BANDS), h, w), np.float32), np.zeros((h, w), np.float32)
 
     def add(day, k):
@@ -132,6 +143,11 @@ def ground(box, w, h):
     for plon, plat, km, day in PATCHES:
         dist = np.hypot((lon[None] - plon) * 111.32 * math.cos(math.radians(plat)), (lat[:, None] - plat) * 111.2)
         patches[day] = np.maximum(patches.get(day, 0), 1 - ramp(dist, km, km * 1.35))
+    for west, south, east, north, day in BOXES:
+        km = 111.32 * math.cos(math.radians((south + north) / 2))
+        inside = np.minimum(np.minimum(lon[None] - west, east - lon[None]) * km,
+                            np.minimum(lat[:, None] - south, north - lat[:, None]) * 111.2)
+        patches[day] = np.maximum(patches.get(day, 0), ramp(inside, -EDGE_KM, 0))
     left = main.copy()
     for day, k in patches.items():
         add(day, left * k)

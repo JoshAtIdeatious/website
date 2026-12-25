@@ -9,7 +9,9 @@
   "blurb": "Town, Ben Lomond, the bike park and Frankton Arm, close enough to find your street.",
   "looks": {
    "satellite-summer": "draft",
-   "illustrated-summer": "draft"
+   "illustrated-summer": "draft",
+   "satellite-winter": "draft",
+   "illustrated-winter": "draft"
   },
   "places": [
    "Queenstown",
