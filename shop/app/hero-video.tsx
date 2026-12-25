@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 
 const TALL = '(max-width: 700px), (max-width: 900px) and (orientation: portrait)'
 /** Raise the number when the files change, so nobody is shown an old copy. */
-const file = (name: string) => `/hero/${name}?v=5`
+const file = (name: string) => `/hero/${name}?v=6`
 
 /** The flyover behind the home page headline. It plays once and stops on its last frame, with a button to replay it. The still shows first, and stays for people who ask for less motion or less data. */
 export function HeroVideo() {
