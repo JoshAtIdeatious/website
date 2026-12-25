@@ -193,15 +193,16 @@ for (const l of labels) if (l.tag) {
 } else l.show = (layout === 'tall' && l.showTall) || l.show || [-9, R.seconds + 9];
 
 function drawLabels(c, cam, t) {
-  const drawn = [];
+  const drawn = [], top = (R.menu?.[layout] || 0) * VH;      // the page's menu lies over the top of the picture: names stay below it
   for (const l of labels) {
-    const [px, py] = project(cam, F, l.world), [on, off] = l.show, { w, h, pad, image } = l.pic, lift = l.tag ? 62 * ease((t - on) / .6) : 0;
-    const alpha = (R.wall ? 1 - ease((t - R.wall.pull[0] - .7) / .8) : 1) * ease((t - on) / .5) * ease((off - t) / .5) * ease(px / 70) * ease((VW - px) / 70) * ease((py - (l.tag ? 112 : 40)) / 50) * ease((VH - py) / 40);
+    const [px, py] = project(cam, F, l.world), [on, off] = l.show, { w, h, pad, image } = l.pic, under = l.under === true || l.under === layout, rise = ease((t - on) / .6), lift = l.tag ? 62 * rise : 0;
+    const rest = l.tag ? (under ? py + 40 : py - 62 - h) : l.water ? py - h / 2 : py + (l.below ? 24 : -22) - h / 2;
+    const alpha = (R.wall ? 1 - ease((t - R.wall.pull[0] - .7) / .8) : 1) * ease((t - on) / .5) * ease((off - t) / .5) * ease(px / 70) * ease((VW - px) / 70) * ease((rest - top - (l.tag ? 6 : 1)) / 40) * ease((VH - py) / 40);
     if (alpha <= 0) continue;
-    const x = Math.max(16, Math.min(VW - w - 16, px - w / 2)), y = l.tag ? py - lift - h : l.water ? py - h / 2 : py + (l.below ? 24 : -22) - h / 2;
+    const x = Math.max(16, Math.min(VW - w - 16, px - w / 2)), y = l.tag ? (under ? py + 40 * rise : py - lift - h) : rest;
     c.save(); c.globalAlpha = alpha;
     if (l.tag) {
-      c.strokeStyle = C.paper; c.lineWidth = 2; c.beginPath(); c.moveTo(px, py); c.lineTo(px, y + h); c.stroke();
+      c.strokeStyle = C.paper; c.lineWidth = 2; c.beginPath(); c.moveTo(px, py); c.lineTo(px, under ? y : y + h); c.stroke();
       c.fillStyle = l.colour; c.strokeStyle = C.ink; c.beginPath(); c.arc(px, py, 6, 0, 7); c.fill(); c.stroke();
     } else if (!l.water) { c.fillStyle = '#fff'; c.beginPath(); if (l.peak) { c.moveTo(px, py - 8); c.lineTo(px + 7, py + 4); c.lineTo(px - 7, py + 4); } else c.arc(px, py, 5, 0, 7); c.fill(); }
     c.drawImage(image, x - pad, y - pad, image.width / K, image.height / K);

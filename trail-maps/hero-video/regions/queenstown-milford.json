@@ -10,26 +10,27 @@
     { "at": [168.400, -44.915], "zoom": 11.45 },
     { "at": [168.270, -44.795], "zoom": 11.4 }
   ],
+  "menu": { "wide": 0.09, "tall": 0.13 },
   "reach": [167.61, -45.27, 168.95, -44.53],
   "trails": [
     { "name": "Twin Rivers Trail",  "at": [168.7854, -45.0109], "from": [168.870, -45.010], "tag": "Bike-friendly",  "draw": [0, 2.2] },
     { "name": "Lake Hayes Trail",   "at": [168.8052, -44.9720], "from": [168.812, -44.992], "tag": "Bike-friendly",  "draw": [-0.6, 1.2] },
-    { "name": "Coronet Loop Trail", "at": [168.7816, -44.9268], "from": [168.835, -44.938], "tag": "Bike-friendly",  "draw": [-0.4, 3.2] },
+    { "name": "Coronet Loop Trail", "at": [168.7816, -44.9268], "from": [168.835, -44.938], "tag": "Bike-friendly",  "draw": [-0.4, 3.2], "under": true, "untilTall": 0.1 },
     { "name": "Frankton Track",     "at": [168.6891, -45.0287], "from": [168.735, -45.020], "tag": "Bike-friendly",  "draw": [1, 3.2] },
-    { "name": "Skippers Road",      "at": [168.70196, -44.93476], "from": [168.71232, -44.94174], "file": "scenes/4wd.json", "tag": "4WD access", "draw": [0.4, 3.6] },
+    { "name": "Skippers Road",      "at": [168.70196, -44.93476], "from": [168.71232, -44.94174], "file": "scenes/4wd.json", "tag": "4WD access", "draw": [0.4, 3.6], "under": true },
     { "name": "Macetown Road",      "at": [168.83466, -44.93212], "from": [168.829, -44.937], "file": "scenes/4wd.json", "tag": "4WD access", "draw": [-1, 1.6], "quiet": true },
     { "name": "Ben Lomond Track",   "at": [168.6332, -45.0075], "from": [168.655, -45.025], "tag": "Day walk",       "draw": [2, 4], "until": 4.5 },
     { "name": "Moke Lake Loop Track", "at": [168.5713, -44.9975], "from": [168.574, -45.010], "join": [168.5700, -45.0115, 168.5800, -44.9965], "tag": "Day walk", "draw": [3, 5.2] },
-    { "name": "Mount McIntosh Loop Track", "at": [168.430, -44.832], "from": [168.403, -44.863], "tag": "Day walk", "draw": [5.4, 8] },
+    { "name": "Mount McIntosh Loop Track", "at": [168.430, -44.832], "from": [168.403, -44.863], "tag": "Day walk", "draw": [5.4, 8], "untilTall": 0.1 },
     { "name": "Greenstone Track",   "at": [168.3123, -44.9436], "from": [168.340, -44.940], "tag": "Multi-day hike", "draw": [5.8, 8.6] },
     { "name": "Caples Track",       "at": [168.2695, -44.8893], "from": [168.320, -44.930], "tag": "Multi-day hike", "draw": [6.4, 9.2] },
-    { "name": "Routeburn Track",    "at": [168.1938, -44.7297], "from": [168.275, -44.718], "tag": "Great Walk",     "draw": [7.4, 10], "untilTall": 0.1 },
+    { "name": "Routeburn Track",    "at": [168.1938, -44.7297], "from": [168.275, -44.718], "tag": "Great Walk",     "draw": [7.4, 10], "under": "wide", "untilTall": 0.1 },
     { "name": "Hollyford Track",    "at": [168.1281, -44.6895], "from": [168.130, -44.720], "tag": "Multi-day hike", "draw": [8.6, 11.4], "quiet": true },
     { "name": "Milford Track",      "at": [167.8879, -44.6911], "from": [167.900, -44.660], "tag": "Great Walk",     "draw": [9, 12], "quiet": true }
   ],
   "places": [
     { "name": "Queenstown",    "at": [168.6626, -45.0312], "below": true },
-    { "name": "Arrowtown",     "at": [168.8330, -44.9420] },
+    { "name": "Arrowtown",     "at": [168.8330, -44.9420], "below": true },
     { "name": "Glenorchy",     "at": [168.3860, -44.8505] },
     { "name": "Milford Sound / Piopiotahi", "at": [167.8620, -44.6100], "water": true },
     { "name": "Mitre Peak",    "at": [167.8557, -44.6325], "peak": true }
@@ -44,6 +45,6 @@
     "credit": "Imagery and data: Toitū Te Whenua LINZ, CC BY 4.0 · Trails © OpenStreetMap contributors",
     "flight": 12, "pull": [10.8, 16.6], "paper": [12.1, 13.2], "room": [13.4, 14.4], "turn": [13.1, 15.4],
     "wide": { "x": 0.76348, "y": 0.48217, "width": 0.32635 },
-    "tall": { "x": 0.4797, "y": 0.2744, "width": 0.78375 }
+    "tall": { "x": 0.4797, "y": 0.30107, "width": 0.78375 }
   }
 }
