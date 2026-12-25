@@ -145,6 +145,14 @@ const noGround = { ...DEFAULT_OPTIONS, ground: false };
   check(Math.abs(sa - 30) < 1 && Math.abs(lo - 30 * d[0]) < 1 && Math.abs(hi - 30 / d[0]) < 1, `universal joint at 25°: driven at ${sa.toFixed(1)} turns/min, the other shaft swings between ${lo.toFixed(1)} and ${hi.toFixed(1)} (theory 27.2 to 33.1)`);
   check(drift < 1.5, `its cross stays on centre (drifted ${drift.toFixed(2)} mm after two turns)`);
   void turns;
+  // A hard pull by hand must not drag the joint apart, and the motor must take over again once it's let go
+  w.grabAt("b", [30 * d[0], 30 * d[1], 6]);
+  let worst = 0;
+  for (let i = 0; i < 240; i++) { w.dragTo([30 + i, 150 * Math.sin(i / 20), 200]); w.advance(1 / 60); worst = Math.max(worst, Math.hypot(...w.pose("cross")!.p)); }
+  w.release();
+  w.advance(1);
+  check(worst < 0.5, `a hard pull on a shaft doesn't drag the joint apart (cross moved at most ${worst.toFixed(2)} mm)`);
+  check(Math.abs(w.speed("a")!.spin - 30) < 1, `after letting go the motor is back at ${w.speed("a")!.spin.toFixed(1)} turns/min`);
   w.free();
 }
 

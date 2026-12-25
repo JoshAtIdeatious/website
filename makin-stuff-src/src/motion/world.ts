@@ -45,6 +45,9 @@ const MM = 0.001;
 /** Physics step, seconds. Small, so stiff little mechanisms stay stable. */
 export const STEP = 1 / 240;
 
+/** The hardest a hand can pull on a part, as a multiple of the part's own weight. */
+const GRAB_G = 4;
+
 let rapierReady: Promise<Rapier> | null = null;
 function loadRapier(): Promise<Rapier> {
   return (rapierReady ??= import("@dimforge/rapier3d-compat").then(async (m) => {
@@ -70,6 +73,9 @@ export class MotionWorld {
     const world = (this.world = new R.World({ x: 0, y: 0, z: opts.gravity ? -9.81 : 0 }));
     world.timestep = STEP;
     world.numSolverIterations = 12; // jointed mechanisms need more than the default to stay tight
+    // Closed loops of joints (a universal joint, a four-bar) need the inner solver run several times a step,
+    // or a hard pull drags the joints apart and they stay apart.
+    (world as any).numInternalPgsIterations = 8;
     if (opts.ground) {
       const ground = world.createRigidBody(R.RigidBodyDesc.fixed());
       world.createCollider(R.ColliderDesc.cuboid(50, 50, 0.5).setTranslation(0, 0, -0.5).setFriction(opts.friction).setRestitution(opts.bounce), ground);
@@ -156,8 +162,17 @@ export class MotionWorld {
         const pw = this.worldPoint(b, this.grab.local);
         const v = b.velocityAtPoint(pw);
         const k = m * 1500, c = m * 80;
-        b.resetForces(true);
-        b.addForceAtPoint({ x: k * (this.grab.target[0] * MM - pw.x) - c * v.x, y: k * (this.grab.target[1] * MM - pw.y) - c * v.y, z: k * (this.grab.target[2] * MM - pw.z) - c * v.z + (this.world.gravity.z ? m * 9.81 : 0) }, pw, true);
+        // The pull is capped (a hand, not a winch): an unlimited pull would drag joints apart
+        let fx = k * (this.grab.target[0] * MM - pw.x), fy = k * (this.grab.target[1] * MM - pw.y), fz = k * (this.grab.target[2] * MM - pw.z);
+        const f = Math.hypot(fx, fy, fz), cap = m * GRAB_G * 9.81;
+        if (f > cap) { fx *= cap / f; fy *= cap / f; fz *= cap / f; }
+        // Damping stays on top of the capped pull, so a long pull settles to a steady speed instead of spinning the part up
+        let dx = -c * v.x, dy = -c * v.y, dz = -c * v.z;
+        const dmp = Math.hypot(dx, dy, dz);
+        if (dmp > 2 * cap) { dx *= (2 * cap) / dmp; dy *= (2 * cap) / dmp; dz *= (2 * cap) / dmp; }
+        fx += dx; fy += dy; fz += dz;
+        b.resetForces(true); b.resetTorques(true); // both: a force at a point also adds a turning force, which would otherwise pile up every step
+        b.addForceAtPoint({ x: fx, y: fy, z: fz + (this.world.gravity.z ? m * 9.81 : 0) }, pw, true);
       }
       this.world.step();
       this.time += STEP;
@@ -202,7 +217,7 @@ export class MotionWorld {
     return true;
   }
   dragTo(point: Vec3) { if (this.grab) this.grab.target = point; }
-  release() { if (this.grab) { this.grab.body.resetForces(true); this.grab = null; } }
+  release() { if (this.grab) { this.grab.body.resetForces(true); this.grab.body.resetTorques(true); this.grab = null; } }
 
   free() { this.world.free(); }
 }
