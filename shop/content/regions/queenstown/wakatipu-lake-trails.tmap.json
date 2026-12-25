@@ -9,7 +9,9 @@
   "blurb": "The whole lake on one sheet, with every trail that climbs away from it.",
   "looks": {
    "satellite-summer": "draft",
-   "illustrated-summer": "draft"
+   "illustrated-summer": "draft",
+   "satellite-winter": "draft",
+   "illustrated-winter": "draft"
   },
   "places": [
    "Queenstown",

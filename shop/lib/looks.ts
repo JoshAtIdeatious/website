@@ -6,9 +6,10 @@ export const STYLES = {
   satellite: { name: 'Satellite', line: 'Satellite and aerial imagery' },
   illustrated: { name: 'Illustrated', line: 'Forest, rock, snow and water as clean shapes' },
 }
+// Winter in Satellite is a blend (see trail-maps/README.md), so never call it a photograph taken in winter.
 export const SEASONS = {
-  summer: { name: 'Summer' },
-  winter: { name: 'Winter' },
+  summer: { name: 'Summer', line: { satellite: '', illustrated: '' } },
+  winter: { name: 'Winter', line: { satellite: 'Real winter snow from satellite, sharpened with aerial photos', illustrated: 'The real winter snow line, in white' } },
 }
 export type Style = keyof typeof STYLES
 export type Season = keyof typeof SEASONS
