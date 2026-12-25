@@ -10,7 +10,6 @@
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
-  <script src="../builder/config.js"></script>
   <style>
     body { font: 16px/1.5 Barlow, sans-serif; color: #22362c; background: #fafcf9; max-width: 640px; margin: 40px auto; padding: 0 20px; }
     textarea { width: 100%; height: 140px; font: 14px ui-monospace, monospace; }
@@ -27,14 +26,14 @@
   <div>
     <label>Size <select id="size"></select></label>
     <label>dpi <input id="dpi" type="number" value="300"></label>
-    <label>Bleed (mm) <input id="bleed" type="number" value="3" step="0.5"></label>
+    <label>Bleed (mm, 40 for canvas) <input id="bleed" type="number" value="3" step="0.5"></label>
     <label>File <select id="format"><option>pdf</option><option>png</option><option>jpg</option></select></label>
   </div>
   <button id="go" type="button">Make the print file</button>
   <p id="msg" role="status"></p>
   <script type="module">
     import { SIZES, BLEED, cleanDesign, unpackDesign, designGeometry, designToState, designTopo, drawDesign, loadDesignFonts, loadTrails } from '../js/design.js';
-    import { renderPrint, pdfWriter, encode, download, paperGrain } from '../js/export.js';
+    import { renderPrint, pdfWriter, encode, download } from '../js/export.js';
     import { getKey, loadTopoStyle } from '../js/linz.js';
     import { register } from '../js/data.js';
     import { registerNet } from '../js/net.js';
@@ -51,7 +50,7 @@
       const geo = designGeometry(design, { size, dpi, bleed });
       const topo = state.terrain.contours ? designTopo(await loadTopoStyle()) : null;
       await loadDesignFonts(design);
-      const furniture = async (ctx, st, g) => drawDesign(ctx, st, g, paperGrain);
+      const furniture = async (ctx, st, g) => drawDesign(ctx, st, g);
       if (format === 'pdf') {
         const pdf = await pdfWriter(state, geo);
         await renderPrint({ state, key, topo, geo, onProgress, furniture, onChunk: (part, x, y, w, h) => pdf.add(part, x, y, w, h) });

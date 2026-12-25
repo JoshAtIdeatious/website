@@ -38,6 +38,18 @@ What's sold is in three places: `lib/products.ts` (sizes, materials and their wo
 
 Canvas sides show the map carrying on past its edge, because mirroring the edge would show the title backwards. So a canvas print file needs 40 mm extra on every side: `SIDES=1 node tools/render.cjs master ...`. The paper weight, 32 mm canvas depth and laminate come from NZ printers' websites. The frame's 20 × 30 mm is a guess. Check them all against the printer that's chosen.
 
+## The map builder
+
+`/design` lets people design their own map, see it on a wall and buy it. It stands on its own for now: only `/request` links to it.
+
+- `app/design/` is the page. `workbench.tsx` lays out the steps, `public/map/builder.js` runs them, and `designer.tsx` hands the finished map to `app/picker/` with pictures drawn in the visitor's browser.
+- The map drawing is Trail Map Studio's own code, so the preview matches the print. `tools/copy-map-code.mjs` copies it from `../trail-maps/js` into `public/map` before every dev, build and test; the copy isn't in git. `js/design.js` there checks a design and lays out the sheet.
+- MapLibre is held at 4.7.1 because prints are drawn with that version. `npm audit` flags it for a hole in its popups and credits box; the builder uses neither, so keep it that way.
+- No Season step: the winter imagery only covers Milford to Wānaka, and isn't online.
+- Links: `?region=wanaka` opens on a place, `#d=...` holds a whole shared design, `?order=...` opens a paid order's design.
+- The design is kept in pieces in the order's Stripe metadata (`lib/custom.ts`). The order email has it attached with the command that makes the print file.
+- To sell them for real: set `LINZ_KEY` to our own permanent LINZ Basemaps key, then change `STATUS` in `lib/custom.ts` to `live`. Until both, a live Stripe key refuses them.
+
 ## The rooms
 
 `lib/rooms.ts` says where the camera stood in each photo and what the scale was measured from. Maps are drawn at true size, give or take about 5%, with the room's own light falling on them. To add a room, put the photo in `tools/rooms/`, its measurements in `lib/rooms.ts`, and run `npm run maps`. The photos are under the free [Unsplash License](https://unsplash.com/license) (commercial use, no credit needed; not Unsplash+):
@@ -66,6 +78,6 @@ Everything goes in accounts belonging to Ideatious.
 4. **Stripe**: Developers > API keys for `STRIPE_SECRET_KEY`. Then add a webhook to `<site>/api/stripe-webhook` for `checkout.session.completed` and `checkout.session.async_payment_succeeded`; its signing secret is `STRIPE_WEBHOOK_SECRET`. Redeploy after changing any variable. Test and live mode each have their own key, webhook and secret.
 5. Buy a map with Stripe's test card, then swap in the live keys, set `SITE_URL=https://trailmap.nz`, move the domain across and set `PUBLIC=1` to let search engines in.
 
-Ask LINZ for a permanent Basemaps key before rendering prints for sale.
+Ask LINZ for a permanent Basemaps key before rendering prints for sale, and set it as `LINZ_KEY` for the map builder.
 
 `npm test` runs the order flow against stand-ins for Stripe, Resend and Gelato.

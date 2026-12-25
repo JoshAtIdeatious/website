@@ -1,22 +1,19 @@
-// The map builder: visitors frame a place, choose a look, add their own route and words,
-// and order it as a print. The map on screen is the print sheet itself, laid out at its
+// The map builder's workings: visitors frame a place, choose a look, and add their own route and
+// words. app/design/ has its page, and takes over once there's a map to hang. The map on screen is the print sheet itself, laid out at its
 // nominal size and shrunk to fit, so line widths, labels and names land in the same spots.
 import {
-  SIZES, LIMITS, LOOKS, TRAIL_COLOURS, ROUTE_COLOURS, PIN_ICONS, DEFAULT_DESIGN, SHEET,
+  SIZES, LIMITS, TRAIL_COLOURS, ROUTE_COLOURS, PIN_ICONS, DEFAULT_DESIGN, SHEET,
   cleanDesign, designGeometry, designToState, designTopo, AERIAL_MIN_ZOOM, MOSAIC, loadTrails, drawDesign, loadDesignFonts, sheetLayout,
   zoomForKm, kmForZoom, coordText, linesFromGeoJSON, boundsOfLines, packDesign, unpackDesign,
-} from '../js/design.js';
-import { buildStyle, attachIcons } from '../js/style.js';
-import { getKey, loadTopoStyle } from '../js/linz.js';
-import { register as registerPmtiles } from '../js/data.js';
-import { registerNet } from '../js/net.js';
-import { registerFx, setFxKey } from '../js/looks.js';
-import { surveysFor } from '../js/surveys.js';
-import { parseFile } from '../js/sources.js';
+} from './js/design.js';
+import { buildStyle, attachIcons } from './js/style.js';
+import { getKey, loadTopoStyle } from './js/linz.js';
+import { register as registerPmtiles } from './js/data.js';
+import { registerNet } from './js/net.js';
+import { registerFx, setFxKey } from './js/looks.js';
+import { surveysFor } from './js/surveys.js';
+import { parseFile } from './js/sources.js';
 
-const $ = s => document.querySelector(s);
-const $$ = s => [...document.querySelectorAll(s)];
-const CFG = globalThis.TM_CONFIG || {};
 const STORE = 'tm.builder.v1';
 const clone = o => structuredClone(o);
 
@@ -32,15 +29,26 @@ const REGIONS = [
 
 // ---- State -----------------------------------------------------------------------------------
 
+registerNet(); registerFx(); registerPmtiles();
+
+// Brings the page inside root to life. onHang({ design, art }) is called with a finished design and its
+// pictures (see picturesOf). Returns { stop, link, reopen }.
+export async function startBuilder(root, { onHang, signal }) {
+const $ = s => root.querySelector(s);
+const $$ = s => [...root.querySelectorAll(s)];
 let design = clone(DEFAULT_DESIGN);
 // The place's name is only offered as a hint in an empty title box: maps start with the shop's small title.
 let place = 'Queenstown';
-let size = 'A1';
-const params = new URLSearchParams(location.search);
-const from = (params.get('from') || sessionStorage.getItem('tm.from') || '').slice(0, 80);
-if (from) sessionStorage.setItem('tm.from', from);
+const params = new URLSearchParams(location.search), order = params.get('order');
 
 async function startingDesign() {
+  // An order's own design, from the link in its email. Looking at it leaves the visitor's own saved one alone.
+  if (order) {
+    try {
+      const res = await fetch(`/api/custom-design?order=${encodeURIComponent(order)}`);
+      design = cleanDesign((await res.json()).design); return;
+    } catch { toast('That order’s design didn’t open, so here’s a fresh one.'); }
+  }
   const linked = new URLSearchParams(location.hash.slice(1)).get('d');
   if (linked) {
     try { design = await unpackDesign(linked); history.replaceState(null, '', location.pathname + location.search); return; }
@@ -63,6 +71,7 @@ async function startingDesign() {
 
 let saveTimer;
 function save() {
+  if (order) return;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     try { localStorage.setItem(STORE, JSON.stringify({ design, place, region: params.get('region')?.toLowerCase() })); } catch { /* private mode or full */ }
@@ -78,8 +87,9 @@ function toast(msg, ms = 5000) {
 // ---- Map ---------------------------------------------------------------------------------------
 
 await startingDesign();
+if (signal.aborted) return null;
 const key = getKey();
-registerNet(); registerFx(); setFxKey(key); registerPmtiles();
+setFxKey(key);
 let map = null, topo = null, scale = 1;
 const dpr = () => Math.min(2.5, window.devicePixelRatio || 1);
 
@@ -88,10 +98,10 @@ function styleNow(pr) {
   let tileScale = Math.max(-2, Math.min(3, Math.ceil(Math.log2(pr) - 0.05)));
   const st = designToState(design);
   // …but never so far out that LINZ swaps in different imagery from the print's.
-  if (design.look !== 'illustrated' && design.km <= MOSAIC) tileScale = Math.max(tileScale, Math.min(2, Math.ceil(AERIAL_MIN_ZOOM - 1.5 - zoomForKm(design.km, design.at[1]))));
+  if (design.look === 'satellite' && design.km <= MOSAIC) tileScale = Math.max(tileScale, Math.min(2, Math.ceil(AERIAL_MIN_ZOOM - 1.5 - zoomForKm(design.km, design.at[1]))));
   const style = buildStyle(st, { key, topo, tileScale });
   // Close in, a calm green-grey shows while photos load, not the sea colour the print uses for gaps.
-  if (design.look === 'photo' && design.km <= MOSAIC) style.layers[0].paint['background-color'] = '#93a08f';
+  if (design.look === 'satellite' && design.km <= MOSAIC) style.layers[0].paint['background-color'] = '#93a08f';
   return style;
 }
 
@@ -117,7 +127,7 @@ function startMap() {
   layoutSheet();
   try {
     map = new maplibregl.Map({
-      container: 'map', style: styleNow(scale * dpr()), center: design.at, zoom: zoomForKm(design.km, design.at[1]),
+      container: $('#map'), style: styleNow(scale * dpr()), center: design.at, zoom: zoomForKm(design.km, design.at[1]),
       pixelRatio: scale * dpr(), attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false,
       fadeDuration: 0, keyboard: true, doubleClickZoom: true,
       // Limits at the latitude where they're tightest, so a view can never be outside what a design allows.
@@ -196,11 +206,14 @@ function changed({ style = true, layout = false } = {}) {
 $('#zoom-in').onclick = () => map?.zoomIn();
 $('#zoom-out').onclick = () => map?.zoomOut();
 let sizeTimer;
-new ResizeObserver(() => { clearTimeout(sizeTimer); sizeTimer = setTimeout(() => { layoutSheet(); if (map) frameMap(); }, 80); }).observe($('#stage'));
+const watching = new ResizeObserver(() => {
+  if (!$('#stage').clientWidth) return;               // hidden while the map hangs on the wall
+  clearTimeout(sizeTimer); sizeTimer = setTimeout(() => { layoutSheet(); if (map) frameMap(); }, 80); });
+watching.observe($('#stage'));
 
 // ---- Steps ---------------------------------------------------------------------------------------
 
-const STEPS = ['place', 'look', 'trails', 'yours', 'words', 'order'];
+const STEPS = ['place', 'look', 'trails', 'yours', 'words'];
 let step = 0;
 function go(i, focus = false) {
   if (mode) endMode();
@@ -213,21 +226,18 @@ function go(i, focus = false) {
   if (focus) $(`#t-${STEPS[step]}`).focus();
   $('.body').scrollTop = 0;
   $('#back').hidden = step === 0;
-  $('#next').hidden = step === STEPS.length - 1;
-  if (step < STEPS.length - 1) $('#next').textContent = `Next: ${$(`#t-${STEPS[step + 1]}`).textContent.toLowerCase()}`;
+  $('#next').textContent = step < STEPS.length - 1 ? `Next: ${$(`#t-${STEPS[step + 1]}`).textContent.toLowerCase()}` : 'See it on your wall';
 }
 STEPS.forEach((s, i) => { $(`#t-${s}`).onclick = () => go(i); });
 $('.steps').onkeydown = e => { if (e.key === 'ArrowRight') go(step + 1, true); else if (e.key === 'ArrowLeft') go(step - 1, true); };
-$('#next').onclick = () => go(step + 1);
+$('#next').onclick = () => (step < STEPS.length - 1 ? go(step + 1) : hang());
 $('#back').onclick = () => go(step - 1);
-if (CFG.homeUrl) $('#home').href = CFG.homeUrl;
 
 // ---- Simple controls: data-group="path" buttons and data-check="path" boxes -----------------------------
 
 const read = path => path.split('.').reduce((o, k) => o[k], design);
 const write = (path, v) => { const ks = path.split('.'), last = ks.pop(); ks.reduce((o, k) => o[k], design)[last] = v; };
 
-$('#looks').innerHTML = Object.entries(LOOKS).map(([k, l]) => `<button type="button" data-v="${k}"><img src="looks/${k}.jpg" alt="">${l}</button>`).join('');
 $('#trail-colours').innerHTML = Object.entries(TRAIL_COLOURS).map(([k, c]) => `<button type="button" data-v="${k}"><svg viewBox="0 0 80 52"><rect width="80" height="52" fill="#81927c"/>
   ${[['walk', 'M8 19C26 6 40 32 72 14'], ['bike', 'M8 40C30 26 46 50 72 34']].map(([w, p]) => `<path d="${p}" fill="none" stroke="${c.casing}" stroke-width="7" stroke-linecap="round"/><path d="${p}" fill="none" stroke="${c[w]}" stroke-width="4.4" stroke-linecap="round"/>`).join('')}</svg>${c.label}</button>`).join('');
 
@@ -240,7 +250,7 @@ $$('[data-group]').forEach(g => g.addEventListener('click', e => {
 $$('[data-check]').forEach(c => c.addEventListener('change', () => { write(c.dataset.check, c.checked); changed({ style: c.dataset.check !== 'key' }); }));
 
 function syncControls() {
-  $('#photo-pick').hidden = !surveys.length || design.look === 'illustrated';
+  $('#photo-pick').hidden = !surveys.length || design.look !== 'satellite';
   $$('[data-group]').forEach(g => g.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === read(g.dataset.group))));
   $$('[data-check]').forEach(c => { c.checked = read(c.dataset.check); });
   $('#trail-style').hidden = design.trails.show === 'none';
@@ -277,7 +287,7 @@ function checkPhoto() {
   })();
 }
 function renderPhotos() {
-  $('#photo-pick').hidden = !surveys.length || design.look === 'illustrated';
+  $('#photo-pick').hidden = !surveys.length || design.look !== 'satellite';
   $('#photos').replaceChildren(...[...surveys, { id: 'mix', label: 'Newest mix' }].map(s => {
     const b = document.createElement('button');
     b.type = 'button'; b.textContent = s.label; b.setAttribute('aria-pressed', s.id === design.photo);
@@ -292,7 +302,7 @@ const KINDS = { t: 'Town', p: 'Place', m: 'Peak', h: 'Hut', r: 'Trail', w: 'Trai
 const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 let places = null;
 function loadPlaces() {
-  places ||= fetch('places.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(j => j.places.map(p => [...p, fold(p[0])]));
+  places ||= fetch('/map/places.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(j => j.places.map(p => [...p, fold(p[0])]));
   places.catch(() => { places = null; });
   return places;
 }
@@ -392,7 +402,7 @@ function drawnLine() {
 }
 $('#hint-undo').onclick = () => { mode.pts.pop(); drawnLine(); };
 $('#hint-done').onclick = endMode;
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && mode) endMode(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && mode) endMode(); }, { signal });
 
 const nextColour = () => ROUTE_COLOURS.find(c => !design.routes.some(r => r.colour === c)) || ROUTE_COLOURS[0];
 const roomForRoute = () => { if (design.routes.length < LIMITS.routes) return true; toast(`${LIMITS.routes} routes is the limit. Remove one first.`); return false; };
@@ -476,43 +486,56 @@ $('#closeup').onclick = () => {
 $('#close-x').onclick = () => $('#close-dlg').close();
 $('#close-dlg').addEventListener('close', () => { closeMap?.remove(); closeMap = null; $('#close-map').replaceChildren(); });
 
-// ---- Order --------------------------------------------------------------------------------------------------------------
+// ---- On the wall ------------------------------------------------------------------------------------------------------
 
-let prices = null;
-const money = c => new Intl.NumberFormat('en-NZ', { style: 'currency', currency: (prices?.currency || 'nzd').toUpperCase(), minimumFractionDigits: c % 100 ? 2 : 0 }).format(c / 100);
-function renderSizes() {
-  const on = prices ? Object.keys(SIZES).filter(s => prices.sizes?.[s]?.cents > 0) : Object.keys(SIZES);
-  if (!on.includes(size)) size = on[0];
-  $('#sizes').innerHTML = on.map(s => `<label><input type="radio" name="size" value="${s}" ${s === size ? 'checked' : ''}>
-    <span><strong>${s}</strong><small>${SIZES[s].join(' × ')} mm</small></span>${prices ? `<b>${money(prices.sizes[s].cents)}</b>` : ''}</label>`).join('');
-  $('#order').textContent = prices ? `Order this print, ${money(prices.sizes[size].cents)}` : 'Order this print';
+// The pictures the shop's size and material step needs (app/picker): the sheet with 5 cm more map all
+// round, its top left corner in detail, and the sheet as it's cut. MARGIN and CORNER are lib/pictures.ts's, in cm.
+const MARGIN = 5, CORNER = { width: 53, height: 49, perCm: 40 }, SHEET_PX = 1400;
+async function picturesOf() {
+  const [short] = SIZES.A1, perMm = SHEET / short, geo = dpi => designGeometry(design, { dpi, bleed: MARGIN * 10 });
+  const { W, H } = geo(1).paper;
+  const draw = async (w, h, pxPerMm) => {              // the top left w × h mm of the sheet and its margin
+    const host = document.createElement('div');
+    Object.assign(host.style, { position: 'fixed', left: '-99999px', top: '0', width: `${w * perMm}px`, height: `${h * perMm}px` });
+    document.body.append(host);
+    const zoom = zoomForKm(design.km, design.at[1]), pr = pxPerMm / perMm;
+    const m = new maplibregl.Map({ container: host, style: styleNow(pr), center: design.at, zoom, pixelRatio: pr, preserveDrawingBuffer: true, interactive: false, attributionControl: false, fadeDuration: 0, maxCanvasSize: [8192, 8192] });
+    try {
+      attachIcons(m);
+      m.jumpTo({ center: m.unproject([(w - W / 2) * perMm, (h - H / 2) * perMm]) });
+      await new Promise((ok, no) => { m.once('idle', ok); setTimeout(() => no(new Error('the map took too long')), 90_000); });
+      const c = document.createElement('canvas'), ctx = c.getContext('2d'), g = geo(pxPerMm * 25.4);
+      c.width = Math.round(w * pxPerMm); c.height = Math.round(h * pxPerMm);
+      ctx.drawImage(m.getCanvas(), 0, 0, c.width, c.height);
+      drawDesign(ctx, { design }, g);
+      return c;
+    } finally { m.remove(); host.remove(); }
+  };
+  const url = c => new Promise((ok, no) => c.toBlob(b => (b ? ok(URL.createObjectURL(b)) : no(new Error('no picture'))), 'image/jpeg', 0.92));
+  await loadDesignFonts(design);
+  const [sheet, corner] = await Promise.all([draw(W, H, SHEET_PX / W), draw(CORNER.width * 10, CORNER.height * 10, CORNER.perCm / 10)]);
+  const cut = document.createElement('canvas'), edge = MARGIN * 10 * SHEET_PX / W;
+  cut.width = Math.round(sheet.width - edge * 2); cut.height = Math.round(sheet.height - edge * 2);
+  cut.getContext('2d').drawImage(sheet, -edge, -edge);
+  const [a, b, d] = await Promise.all([sheet, corner, cut].map(url));
+  return { sheet: a, corner: b, whole: d, orientation: design.shape };
 }
-$('#sizes').onchange = e => { size = e.target.value; renderSizes(); $(`#sizes [value=${size}]`).focus(); };
-if (CFG.pricesUrl) fetch(CFG.pricesUrl).then(r => (r.ok ? r.json() : null)).then(p => { if (Object.values(p?.sizes || {}).some(s => s?.cents > 0)) { prices = p; renderSizes(); } }).catch(() => {});
 
-function orderMsg(t) { $('#order-msg').textContent = t || ''; $('#order-msg').hidden = !t; }
-$('#order').onclick = async () => {
-  const btn = $('#order');
-  btn.disabled = true; orderMsg('');
+let hanging = false;
+async function hang() {
+  if (hanging || !map) return;
+  if (mode) endMode();
+  hanging = true; root.inert = true; $('#hanging').hidden = false;
   try {
     await photoReady;
-    const res = await fetch(CFG.checkoutUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ design: cleanDesign(design), size, from }) });
-    const j = await res.json().catch(() => null);
-    const url = j?.url && new URL(j.url, location.href);
-    if (res.ok && url && (url.protocol === 'https:' || url.origin === location.origin)) { location.assign(url); return; }
-    orderMsg(j?.error || 'Ordering isn’t open yet. Your design is saved on this device, and the link below will bring it back anywhere.');
-  } catch { orderMsg('That didn’t go through, and you haven’t been charged. Check your connection and try again.'); }
-  btn.disabled = false;
-};
-addEventListener('pageshow', e => { if (e.persisted) $('#order').disabled = false; });
+    await loadTrails(design);
+    const done = cleanDesign(design), art = await picturesOf();
+    if (!signal.aborted) onHang({ design: done, art });
+  } catch (err) { console.error(err); toast('Your map didn’t finish loading. Check your connection and try again.'); }
+  hanging = false; root.inert = false; $('#hanging').hidden = true;
+}
 
-$('#share').onclick = async () => {
-  try {
-    const url = `${location.origin}${location.pathname}#d=${await packDesign(design)}`;
-    await navigator.clipboard.writeText(url);
-    toast('Link copied');
-  } catch (err) { toast(err.name === 'NotAllowedError' ? 'Your browser wouldn’t let us copy the link.' : err.message); }
-};
+const link = async () => `${location.origin}${location.pathname}#d=${await packDesign(design)}`;
 $('#restart').onclick = () => {
   if (mode) endMode();
   const before = { design, place };
@@ -528,7 +551,14 @@ $('#restart').onclick = () => {
 
 // ---- Go --------------------------------------------------------------------------------------------------------------------
 
-go(0); renderSizes(); renderItems(); syncControls();
+go(params.has('wall') || order ? STEPS.length - 1 : 0); renderItems(); syncControls();
 startMap();
 checkTrails();
-window.__builder = { get design() { return design; }, get map() { return map; } };   // for tests
+if (params.has('wall') || order) hang();             // back from the payment page, or looking at an order
+if (params.has('wall')) history.replaceState(history.state, '', location.pathname);     // once is enough: a reload goes back to designing
+return {
+  link,
+  stop() { watching.disconnect(); map?.remove(); closeMap?.remove(); map = null; },
+  get design() { return design; }, get map() { return map; },      // for tests
+};
+}

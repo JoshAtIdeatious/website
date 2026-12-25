@@ -1,5 +1,6 @@
 import type Stripe from 'stripe'
 import { findMap } from '../../../lib/catalogue.ts'
+import { customPrint, designOf } from '../../../lib/custom.ts'
 import { toOrder } from '../../../lib/orders.ts'
 import { sendToPrinter } from '../../../lib/printer.ts'
 import { stripe } from '../../../lib/stripe.ts'
@@ -25,9 +26,12 @@ export async function POST(request: Request) {
     const payment = session.payment_intent as Stripe.PaymentIntent | null
     if (payment?.metadata.printer) return new Response('Already sent')
 
-    const map = findMap(session.metadata.region, session.metadata.map, session.metadata.style, session.metadata.season)
+    const design = await designOf(session.metadata)
+    const map = design ? customPrint(design) : findMap(session.metadata.region, session.metadata.map, session.metadata.style, session.metadata.season)
     if (!map) throw new Error(`Paid for a map that’s no longer in the shop: ${session.metadata.map}`)
-    const printer = await sendToPrinter(toOrder(session, map, JSON.parse(process.env.PRINT_FILES || '{}')))
+    const order = toOrder(session, map, JSON.parse(process.env.PRINT_FILES || '{}'))
+    if (design) order.design = { json: JSON.stringify(design), link: `${process.env.SITE_URL || new URL(request.url).origin}/design?order=${id}` }
+    const printer = await sendToPrinter(order)
     if (payment) await client.paymentIntents.update(payment.id, { metadata: { printer } })
     return new Response('Sent')
   } catch (e) {

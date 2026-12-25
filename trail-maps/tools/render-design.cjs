@@ -1,5 +1,6 @@
 // Makes the print file for a customer's design, without a screen. Needs playwright.
-// Usage: node trail-maps/tools/render-design.cjs <design.json> <out.pdf|png|jpg> [size=A1] [dpi=300] [bleed mm=3, on every side]
+// Usage: node trail-maps/tools/render-design.cjs <design.json> <out.pdf|png|jpg> [size=A1] [dpi=300] [bleed mm=3, on every side; 40 for a canvas]
+// LINZ_KEY (env) is our own LINZ Basemaps key: use it for anything that gets sold.
 // It serves trail-maps/ itself. Exits 1 if anything failed or any map tiles never arrived,
 // so a gappy sheet can't reach a printer. PART (env) caps each rendered piece in px (default
 // 4096): software-drawn Chromium can return blank frames for very large ones.
@@ -26,6 +27,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
     page.on('console', m => { if (m.text().startsWith('progress ')) console.error(m.text().slice(9)); });
     // Drawn in software, one frame of a big sheet takes most of a second, and MapLibre redraws
     // for every tile that lands. Pace the frames so tiles arrive in batches instead.
+    if (process.env.LINZ_KEY) await page.addInitScript(k => { window.TM_CONFIG = { linzKey: k }; }, process.env.LINZ_KEY);
     await page.addInitScript(() => {
       window.requestAnimationFrame = cb => setTimeout(() => cb(performance.now()), 700);
       window.cancelAnimationFrame = id => clearTimeout(id);

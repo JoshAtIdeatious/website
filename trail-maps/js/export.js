@@ -253,7 +253,7 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 // Subtle watercolour-paper tooth over the whole sheet (multiply, tiled noise).
-export function paperGrain(ctx, w, h, unit) {
+function paperGrain(ctx, w, h, unit) {
   const S = 256, c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d'), im = g.createImageData(S, S);

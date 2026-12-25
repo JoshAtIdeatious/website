@@ -192,6 +192,44 @@ test('With no Gelato product set, the order still reaches the owner, flagged', a
   assert.match(outbox[0].body.subject, /^Needs a hand/)
 })
 
+const { POST: buyCustom } = await import('../app/api/custom-checkout/route.ts')
+const { GET: openDesign } = await import('../app/api/custom-design/route.ts')
+const { DEFAULT_DESIGN, cleanDesign } = await import('../public/map/js/design.js')
+// The longest route the builder allows, wandering about like a real recording.
+const long = { ...DEFAULT_DESIGN, title: 'Our Tāhuna', shape: 'landscape', look: 'illustrated', routes: [{ name: 'Big day', colour: '#1477d4', lines: [Array.from({ length: 4000 }, (_, i) => [168 + i * 0.0004 + Math.sin(i * 7) * 0.003, -45 + Math.cos(i * 11) * 0.004])] }] }
+const order = (o = {}) => buyCustom(new Request('https://shop.test/api/custom-checkout', { method: 'POST', body: JSON.stringify({ design: long, size: 'A0', material: 'canvas', from: 'poster', ...o }) }))
+
+test('A design of someone’s own is paid for, kept with its order and emailed ready to print', async () => {
+  assert.equal((await order()).status, 200)
+  const b = calls[0].body, metadata = Object.fromEntries([...b].flatMap(([k, v]) => { const m = k.match(/^metadata\[(\w+)\]$/); return m ? [[m[1], v]] : [] }))
+  assert.equal(b.get('line_items[0][price_data][unit_amount]'), '37900')
+  assert.match(b.get('line_items[0][price_data][product_data][name]')!, /^Your own map, illustrated, A0 canvas$/)
+  assert.ok(Object.keys(metadata).length <= 50 && Object.values(metadata).every(v => v.length <= 500), 'fits what Stripe keeps')
+  assert.ok(![...b.keys()].some(k => k.startsWith('payment_intent_data[metadata][design')))
+
+  session.metadata = metadata
+  assert.equal(await (await event()).text(), 'Sent')
+  const m = outbox[0].body
+  assert.match(m.subject, /Your own map, illustrated A0 canvas/)
+  assert.match(m.text, /https:\/\/shop\.test\/design\?order=cs_test_1/)
+  assert.match(m.text, /map\.pdf A0 300 40/)
+  assert.deepEqual(JSON.parse(Buffer.from(m.attachments[0].content, 'base64').toString()), cleanDesign(long))
+
+  const opened = await (await openDesign(new Request('https://shop.test/api/custom-design?order=cs_test_1'))).json()
+  assert.deepEqual(opened, { design: cleanDesign(long) })          // and nothing about the buyer
+})
+
+test('Broken designs, odd sizes and a live key are refused', async () => {
+  for (const o of [{ design: null }, { design: { v: 1 } }, { design: { ...long, v: 9 } }, { size: 'A9' }, { material: 'framed' }, { material: undefined }]) assert.equal((await order(o)).status, 400)
+  process.env.STRIPE_SECRET_KEY = 'sk_live_x'
+  assert.equal((await order({ size: 'A1', material: 'paper' })).status, 409)
+  assert.equal(calls.length, 0)
+})
+
+test('A shop map’s order doesn’t open as a design', async () => {
+  for (const id of ['cs_test_1', 'nope', '']) assert.equal((await openDesign(new Request(`https://shop.test/api/custom-design?order=${id}`))).status, 404)
+})
+
 const form = (o: Record<string, string | File>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return ask(new Request('https://shop.test/api/request', { method: 'POST', body: f })) }
 
 test('A custom request is emailed with its GPX, and replies go to the visitor', async () => {

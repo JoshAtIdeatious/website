@@ -1,4 +1,4 @@
-// Builds builder/places.json: the place and trail names the map builder's search box uses.
+// Builds shop/public/map/places.json: the place and trail names the map builder's search box uses.
 // It comes from our own pre-built trail data, so search works as you type without sending
 // anything to a geocoder (OpenStreetMap's public one doesn't allow search-as-you-type).
 //
@@ -81,7 +81,7 @@ for (const [k, boxes] of lines) {
 const order = 'trpmhw';
 out.sort((a, b) => order.indexOf(a[1]) - order.indexOf(b[1]) || b[5] - a[5] || a[0].localeCompare(b[0]));
 const rows = out.map(r => [r[0], r[1], +r[2].toFixed(4), +r[3].toFixed(4), +r[4].toFixed(1)]);
-writeFileSync(new URL('../builder/places.json', import.meta.url), JSON.stringify({
+writeFileSync(new URL('../../shop/public/map/places.json', import.meta.url), JSON.stringify({
   licence: '© OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright). Huts also from the Department of Conservation, CC BY 4.0.',
   places: rows,
 }).replaceAll('],[', '],\n['));

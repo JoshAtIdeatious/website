@@ -1,25 +1,26 @@
 // A customer's map design: a small JSON object, and everything needed to turn it into a
 // Trail Map Studio state, a sheet layout and the words around the map.
 //
-// The map builder (builder/), the print renderer (tools/render-design.html) and the shop's
-// server all use this file, so what's on screen, what's paid for and what's printed agree.
+// The shop's map builder (shop/app/design), the print renderer (tools/render-design.html) and
+// the shop's server all use this file, so what's on screen, what's paid for and what's printed agree.
 // Importing it has no side effects and needs no browser.
 //
 // A design doesn't know its paper size. Every size is laid out on the same nominal sheet
-// (SHEET CSS px on the short side) and only the pixel density changes, so an A1 and an A0
-// of one design are the same picture, and both match the preview exactly.
+// (SHEET CSS px on the short side) and only the pixel density changes, so every size
+// of one design is the same picture, and matches the preview exactly.
 import { PRESETS } from './sources.js';
-import { SEA_DEFAULT, INK } from './looks.js';
+import { SEA_DEFAULT } from './looks.js';
 import { TRAIL_COLORS, TRAIL_STYLE, ROAD_STYLE, FOURWD_LABEL, fourwdWords, crowdedTrails, drawMarkedTitle, markerWidth, drawTrailKey } from './trail-lines.js';
 import { trailsIn } from './trail-tiles.js';
 
-export const SIZES = { A1: [594, 841], A0: [841, 1189] };   // mm, portrait. The shop decides what's for sale.
-export const BLEED = 3;                          // mm added to every side for trimming; printers want the picture to run past the cut
-export const LIMITS = { bytes: 200_000, title: 40, subtitle: 80, name: 40, routes: 6, pins: 8, points: 6000, minKm: 2, maxKm: 1600 };
+export const SIZES = { A2: [420, 594], A1: [594, 841], A0: [841, 1189] };   // mm, portrait. The shop decides what's for sale.
+export const BLEED = 3, SIDES = 40;                          // mm added to every side for trimming; printers want the picture to run past the cut. A canvas needs SIDES, to wrap round its frame
+export const LIMITS = { bytes: 120_000, title: 40, subtitle: 80, name: 40, routes: 6, pins: 8, points: 4000, minKm: 2, maxKm: 1600 };
 
-export const LOOKS = {
-  photo: 'Aerial photo', illustrated: 'Illustrated', poster: 'Poster', watercolour: 'Watercolour',
-};
+// The shop's two styles. No season: winter imagery only covers Milford to Wānaka (season.js).
+export const LOOKS = { satellite: 'Satellite', illustrated: 'Illustrated' };
+// Lines need more help to stand out on a drawn map. The same numbers as shop/content/looks/illustrated-summer.json.
+const DRAWN = { widen: 1.35, casingWidth: 0.8 };
 export const TITLE_FONTS = { bold: 'Barlow Condensed', classic: 'Libre Caslon Text', hand: 'Caveat' };
 // The walking and bike-friendly lines have to stay apart for colour-blind eyes too. 4WD is always pink.
 export const TRAIL_COLOURS = {
@@ -33,10 +34,11 @@ export const WEIGHTS = { fine: 0.7, regular: 1, bold: 1.45 };
 export const ROUTE_COLOURS = ['#1477d4', '#7b3fe4', '#e8590c', '#12805c', '#111111'];
 export const PIN_ICONS = ['heart', 'star', 'flag', 'dot'];
 
+// Clean, like every map in the shop: just the map and its trails. Names are there to switch on.
 export const DEFAULT_DESIGN = {
-  v: 1, at: [168.6626, -45.0112], km: 16, shape: 'portrait', look: 'photo', photo: 'otago-2017-2019-0.3m',
-  trails: { show: 'all', colour: 'pastel', weight: 'regular', names: true },
-  show: { places: true, peaks: true, huts: false, roads: true, contours: false, fourwd: true },
+  v: 1, at: [168.6626, -45.0112], km: 16, shape: 'portrait', look: 'satellite', photo: 'otago-2017-2019-0.3m',
+  trails: { show: 'all', colour: 'pastel', weight: 'regular', names: false },
+  show: { places: false, peaks: false, huts: false, roads: true, contours: false, fourwd: true },
   title: 'Adventure Trails', subtitle: '', font: 'classic', key: true, routes: [], pins: [],
 };
 
@@ -181,6 +183,10 @@ export const MOSAIC = 45;
 export const AERIAL_MIN_ZOOM = 13;
 
 const trailWeight = (T, km) => WEIGHTS[T.weight] * Math.min(2.4, Math.max(0.5, 1.8 * (10 / km) ** 0.22));     // close to the shop's own maps at every scale
+const lineWidths = ({ trails, km, look }) => {
+  const w = trailWeight(trails, km), k = w / TRAIL_STYLE.width, drawn = look === 'illustrated';
+  return { width: w * (drawn ? DRAWN.widen : 1), casingWidth: k * (drawn ? DRAWN.casingWidth : TRAIL_STYLE.casingWidth) };
+};
 const usesOf = ({ trails: T, show, km }) => [...(T.show === 'all' ? ['walk', 'bike'] : T.show === 'none' ? [] : [T.show]), ...(show.fourwd && km <= WIDE ? ['4wd'] : [])];
 
 // Two things depend on every trail on the sheet: where "4WD access" goes, and which trails are packed
@@ -203,9 +209,9 @@ export async function loadTrails(design) {
     // Only the lines this design draws count towards the crowding, at their width on an A1.
     const drawn = trails.map(({ properties: p, geometry }) => ({ geometry, properties: { ...p, _walk: p._walk && uses.includes('walk'), _bike: p._bike && uses.includes('bike'), _4wd: uses.includes('4wd') && p._4wd } }))
       .filter(({ properties: p }) => p._walk || p._bike || p._4wd);
-    const width = trailWeight(design.trails, design.km) / NOMINAL;
+    const { width, casingWidth } = lineWidths(design);
     next = { any4wd: roads.length > 0, words: fourwdWords(roads, { mm }).features,
-      fine: crowdedTrails(drawn, { ...TRAIL_STYLE, width, casingWidth: TRAIL_STYLE.casingWidth * width / TRAIL_STYLE.width }, { mm }).sort() };
+      fine: crowdedTrails(drawn, { ...TRAIL_STYLE, width: width / NOMINAL, casingWidth: casingWidth / NOMINAL }, { mm }).sort() };
   }
   if (no !== foundNo) return false;                  // a newer view asked since
   const changed = JSON.stringify(next) !== JSON.stringify(found);
@@ -219,8 +225,8 @@ function runs(line, keep) {
 }
 
 export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
-  const { km, look, trails: T, show } = design;
-  const wide = km > WIDE, photo = look === 'photo', mosaic = km > MOSAIC && look !== 'illustrated';
+  const { km, trails: T, show } = design, drawn = design.look === 'illustrated';
+  const wide = km > WIDE, mosaic = km > MOSAIC && !drawn;
   const col = TRAIL_COLOURS[T.colour];
   const weight = trailWeight(T, km);
   const layers = [];
@@ -255,20 +261,20 @@ export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
   if (uses.length) add('osm-all', 'Trails', {
     ...TRAIL_STYLE, uses, fine: found.fine, fineScale: NOMINAL * WEIGHTS[T.weight], color: col.walk, bikeColor: col.bike, show: T.show === 'none' ? 'all' : T.show,
     // Trails that follow a road run beside it. With no roads drawn, those stretches would look like tracks.
-    hideRoads: !show.roads && T.show !== 'bike', hideTracks: true, width: weight, casingColor: col.casing, casingWidth: TRAIL_STYLE.casingWidth * k,
+    hideRoads: !show.roads && T.show !== 'bike', hideTracks: true, ...lineWidths(design), casingColor: col.casing,
     labels: T.names && T.show !== 'none', labelWhat: km > 350 ? 'famous' : km > 45 ? 'routes' : 'names', labelSize: km > 350 ? 10 : 9.5,
     labelColor: '#22302a', labelFont: 'Open Sans Bold',
   });
 
   const cat = (on, color, size, font, caps = false) => ({ on, color, size, font, caps });
   return {
-    imagery: { base: mosaic ? 'eox-s2-2016' : (look !== 'illustrated' && design.photo !== 'mix' && design.photo) || 'aerial', opacity: 1, brightness: 0, contrast: 0, saturation: 0, fillGaps: true, s2: {} },
+    imagery: { base: mosaic ? 'eox-s2-2016' : (!drawn && design.photo !== 'mix' && design.photo) || 'aerial', opacity: 1, brightness: 0, contrast: 0, saturation: 0, fillGaps: true, s2: {} },
     terrain: {
       hillshade: false, hillshadeStrength: 0.35, contours: show.contours && km <= 60,
-      contourColor: photo ? '#fff3dd' : '#b5703a', contourOpacity: photo ? 0.45 : 0.55, labels: show.places || show.peaks,
+      contourColor: drawn ? '#b5703a' : '#fff3dd', contourOpacity: drawn ? 0.55 : 0.45, labels: show.places || show.peaks,
     },
     labelFont: 'Open Sans Bold',
-    look: { mode: look, strength: 1 },
+    look: { mode: drawn ? 'illustrated' : 'photo', strength: 1 },
     sea: { natural: true, colour: SEA_DEFAULT, glow: 0.45 },
     places: {
       halo: '#ffffff', haloWidth: 1.5,
@@ -305,8 +311,7 @@ export const coordText = ([lng, lat]) => `${Math.abs(lat).toFixed(3)}° ${lat < 
 // ---- What goes on top of the map -----------------------------------------------------------
 
 export async function loadDesignFonts(design) {
-  const want = [`700 40px "${TITLE_FONTS[design.font]}"`, '700 40px "Libre Caslon Text"', '500 20px "Barlow"', '600 20px "Barlow"',
-    ...(design.look === 'watercolour' ? ['500 20px "Caveat"', '600 20px "Caveat"'] : [])];
+  const want = [`700 40px "${TITLE_FONTS[design.font]}"`, '700 40px "Libre Caslon Text"', '500 20px "Barlow"', '600 20px "Barlow"'];
   // Pass the text: Google serves macrons (ā ō ū) in a separate file, fetched only when asked for.
   const sample = `${design.title}${design.subtitle}${design.pins.map(p => p.label).join('')}${design.routes.map(r => r.name).join('')}Aūā°©· Walking Bike-friendly ${FOURWD_LABEL}`;
   await Promise.all(want.map(f => document.fonts.load(f, sample).catch(() => {})));
@@ -343,12 +348,10 @@ function wrap(ctx, str, maxW) {
 // Draws the pins, a small title with its trail marker top left, the key bottom left and small credits bottom right. This is the whole layout,
 // so a new one only has to replace this function. Same signature as the studio's drawFurniture, so
 // renderPrint can use either. Call loadDesignFonts first. geo comes from designGeometry.
-export function drawDesign(ctx, state, geo, grain) {
+export function drawDesign(ctx, state, geo) {
   const d = state.design, { bleed, w, h } = geo.paper;
   const mm = v => v / 25.4 * geo.dpi, u = mm(Math.min(w, h) / 100);      // 1% of the short side
   const X = mm(bleed), Y = mm(bleed), tw = mm(w), th = mm(h), k = geo.pr;
-  const wc = d.look === 'watercolour', ink = wc ? INK : '#22362c';
-  const body = wc ? 'Caveat' : 'Barlow';
   ctx.save();
   ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
 
@@ -360,16 +363,14 @@ export function drawDesign(ctx, state, geo, grain) {
     ctx.strokeStyle = '#ffffff'; ctx.lineWidth = u * 0.5; ctx.stroke();
     ctx.fillStyle = '#d6453d'; ctx.fill();
     if (p.label.trim()) {
-      ctx.font = `600 ${u * 1.75}px "${body}", sans-serif`; ctx.textAlign = 'center';
+      ctx.font = `600 ${u * 1.75}px "Barlow", sans-serif`; ctx.textAlign = 'center';
       ctx.strokeStyle = 'rgba(255,255,255,0.94)'; ctx.lineWidth = u * 0.5;
       ctx.strokeText(p.label.trim(), x, y + u * 3.1); ctx.fillStyle = '#22302a'; ctx.fillText(p.label.trim(), x, y + u * 3.1);
     }
   }
 
-  if (wc && grain) grain(ctx, geo.devW, geo.devH, u);
-
   // Straight onto the map with a soft halo, no boxes: white on photos, ink on pale maps.
-  const light = d.look !== 'photo', fg = light ? ink : '#ffffff', edge = u * 3;
+  const light = d.look === 'illustrated', fg = light ? '#22362c' : '#ffffff', edge = u * 3;
   const halo = size => { ctx.shadowColor = light ? 'rgba(251,248,241,0.95)' : 'rgba(10,18,14,0.85)'; ctx.shadowBlur = size * 0.5; };
   ctx.fillStyle = fg; ctx.globalAlpha = light ? 0.8 : 0.85;
 
@@ -388,7 +389,7 @@ export function drawDesign(ctx, state, geo, grain) {
     y += s * 0.92 + u * 0.9;
   }
   if (sub) {
-    const s = fitFont(ctx, sub, 500, body, u * (wc ? 1.7 : 1.2), maxW, 0.03);
+    const s = fitFont(ctx, sub, 500, 'Barlow', u * 1.2, maxW, 0.03);
     halo(s); y += s * 0.75; ctx.fillText(sub, left, y); y += u * 1.1;
   }
   spaced(ctx, 0);
@@ -412,8 +413,37 @@ export function drawDesign(ctx, state, geo, grain) {
 async function pipe(bytes, stream) {
   return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 }
+// Routes are most of a design, so each line is kept as the steps between its points (Google's polyline
+// letters, 5 decimals). That is about a third the size, which is what lets an order's payment record hold it.
+export function packLine(line) {
+  let out = '', was = [0, 0];
+  for (const p of line) {
+    const at = p.map(v => Math.round(v * 1e5));
+    at.forEach((v, i) => {
+      let d = v - was[i];
+      d = d < 0 ? -d * 2 - 1 : d * 2;
+      for (; d >= 32; d = Math.floor(d / 32)) out += String.fromCharCode((d % 32 + 32) + 63);
+      out += String.fromCharCode(d + 63);
+    });
+    was = at;
+  }
+  return out;
+}
+export function unpackLine(str) {
+  const nums = []; let d = 0, unit = 1;
+  for (const ch of str) {
+    const v = ch.charCodeAt(0) - 63;
+    d += (v % 32) * unit; unit *= 32;
+    if (v < 32) { nums.push(d % 2 ? -(d + 1) / 2 : d / 2); d = 0; unit = 1; }
+  }
+  const out = [], at = [0, 0];
+  for (let i = 0; i + 1 < nums.length; i += 2) { at[0] += nums[i]; at[1] += nums[i + 1]; out.push([at[0] / 1e5, at[1] / 1e5]); }
+  return out;
+}
 export async function packDesign(design) {
-  const z = await pipe(new TextEncoder().encode(JSON.stringify(cleanDesign(design))), new CompressionStream('deflate-raw'));
+  const d = cleanDesign(design);
+  const small = { ...d, routes: d.routes.map(r => ({ ...r, lines: r.lines.map(packLine) })) };
+  const z = await pipe(new TextEncoder().encode(JSON.stringify(small)), new CompressionStream('deflate-raw'));
   let s = '';
   for (let i = 0; i < z.length; i += 0x8000) s += String.fromCharCode(...z.subarray(i, i + 0x8000));
   return btoa(s).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
@@ -430,5 +460,7 @@ export async function unpackDesign(packed) {
     out += dec.decode(value, { stream: true });
     if (out.length > LIMITS.bytes) { reader.cancel(); throw new Error('That design is too big.'); }
   }
-  return cleanDesign(JSON.parse(out + dec.decode()));
+  const d = JSON.parse(out + dec.decode());
+  for (const r of Array.isArray(d?.routes) ? d.routes : []) if (Array.isArray(r?.lines)) r.lines = r.lines.map(l => (typeof l === 'string' ? unpackLine(l) : l));
+  return cleanDesign(d);
 }
