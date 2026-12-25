@@ -109,18 +109,23 @@ async function photoTile(z, x, y, aerial) {
 }
 
 async function snowTile(z, x, y) {
-  const size = z > MAX ? 512 : SIDE, mask = await winterPart('mask', z, x, y, size);
-  if (!mask) return nothing();
+  // 512 px tiles: a print needs four times fewer of them. Up to the deepest zoom that's the four tiles below this one.
+  const size = 512, g = canvas(size), deep = z >= MAX;
+  const parts = await Promise.all(deep ? [winterPart('mask', z, x, y, size)]
+    : [0, 1, 2, 3].map(q => winterPart('mask', z + 1, 2 * x + q % 2, 2 * y + (q >> 1), SIDE)));
+  if (parts.every(p => !p || !p.some((v, i) => i % 4 === 0 && v > 60))) return nothing();   // no snow here
   // The mask is smooth, so cutting it at one level gives a clean drawn edge at any size. Its slope is
   // gentler the further it is enlarged, so the cut has to be steeper to stay sharp.
-  const half = Math.max(0.02, 0.16 / 2 ** Math.max(0, z - MAX + 1));
-  const g = canvas(size), out = g.createImageData(size, size), o = out.data;
-  for (let i = 0; i < o.length; i += 4) {
-    const v = mask[i] / 255;
-    o[i] = 253; o[i + 1] = 254; o[i + 2] = 255;
-    o[i + 3] = 255 * ease(v, 0.5 - half, 0.5 + half);
-  }
-  g.putImageData(out, 0, 0);
+  const half = Math.max(0.02, 0.16 / 2 ** Math.max(0, z - MAX + 2)), side = deep ? size : SIDE;
+  parts.forEach((mask, q) => {
+    if (!mask) return;
+    const out = g.createImageData(side, side), o = out.data;
+    for (let i = 0; i < o.length; i += 4) {
+      o[i] = 253; o[i + 1] = 254; o[i + 2] = 255;
+      o[i + 3] = 255 * ease(mask[i] / 255, 0.5 - half, 0.5 + half);
+    }
+    g.putImageData(out, (q % 2) * SIDE, (q >> 1) * SIDE);
+  });
   return png(g);
 }
 
@@ -138,7 +143,7 @@ export function registerSeason() {
 // Turns a finished style into its winter self. `aerial` is the photos to take fine detail from, best first (null for none).
 export function applyWinter(style, { illustrated, aerial, tileSize }) {
   if (illustrated) {
-    style.sources.snow = { type: 'raster', tiles: ['season://snow/{z}/{x}/{y}@'], tileSize, minzoom: 8, maxzoom: 18 };
+    style.sources.snow = { type: 'raster', tiles: ['season://snow/{z}/{x}/{y}@'], tileSize: tileSize * 2, minzoom: 7, maxzoom: 16 };
     // Above the land cover, below towns, water and the hill shading.
     const at = style.layers.findIndex(l => l.id === 'ill-residential');
     style.layers.splice(at, 0, { id: 'snow', type: 'raster', source: 'snow', paint: { 'raster-fade-duration': 0 } });

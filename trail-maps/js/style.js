@@ -337,7 +337,9 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
   const shade = t.hillshade || lookMode === 'illustrated' || lookMode === 'poster';
   const shadeStrength = t.hillshade ? t.hillshadeStrength : 0.35;
   if (shade) {
-    sources.dem = { type: 'raster-dem', tiles: [demUrl(key)], tileSize: ts, maxzoom: 18, encoding: 'mapbox' };
+    // LINZ's elevation joins detailed surveys to coarse ones, and up close the joins print as thin dark lines and a sudden
+    // change of texture. The illustrated look wants smooth hills, so it stops at the zoom (about 13 m) where neither shows.
+    sources.dem = { type: 'raster-dem', tiles: [demUrl(key)], tileSize: ts, maxzoom: lookMode === 'illustrated' ? 13 : 18, encoding: 'mapbox' };
     layers.push({
       id: 'hillshade', type: 'hillshade', source: 'dem',
       paint: {
