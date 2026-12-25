@@ -1,5 +1,6 @@
 // Print geometry, high-resolution tiled rendering, map furniture and file encoding.
-import { TRAIL_COLORS, drawMarkedTitle } from './trail-lines.js';
+import { isWinter } from './season.js';
+import { TRAIL_COLORS, drawMarkedTitle, drawTrailKey } from './trail-lines.js';
 import { buildStyle, attachIcons, DASHES, ROAD_CLASSES, roadLook, effectiveLook, bikeStripe } from './style.js';
 import { GRADES } from './sources.js';
 import { LEGEND_KEYS } from './looks.js';
@@ -544,17 +545,28 @@ export async function drawFurniture(ctx, state, geo) {
     if (p.creditsPlacement === 'clear') {
       ctx.save(); bare(attrSize);
       ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+      if (isWinter(state) && !drawn) { ctx.shadowColor = 'rgba(20,28,36,0.95)'; ctx.shadowBlur = attrSize * 0.35; }   // white words on snow
       let y = by + credit.h;
       const lines = [[credit.cl, 500, attrSize, credit.lh], [credit.fl, 400, fineSize, credit.flh]];
       for (const [ls, weight, size, lh] of lines.reverse()) {
         ctx.font = `${weight} ${size}px "Barlow", sans-serif`;
-        for (const l of [...ls].reverse()) { y -= lh; ctx.fillText(l, X + tw - margin, y + lh / 2); }
+        for (const l of [...ls].reverse()) {
+          y -= lh;
+          for (let n = isWinter(state) && !drawn ? 3 : 1; n--;) ctx.fillText(l, X + tw - margin, y + lh / 2);
+        }
       }
       ctx.restore();
     } else {
       ctx.fillStyle = panel; roundRect(ctx, bx, by, credit.w, credit.h, unit * 0.4); ctx.fill();
       drawCreditLines(credit, bx + unit, by + attrSize * 0.3);
     }
+  }
+
+  if (p.showKey) {
+    const fs = unit * 1.15, font = `700 ${fs}px "Libre Caslon Text", "Times New Roman", serif`;
+    const t = state.layers.find(l => l.visible && l.kind === 'line' && l.style.bike === 'uses')?.style || {};
+    try { await document.fonts.load(font); } catch { /* falls back to Times */ }
+    ctx.save(); ctx.font = font; drawTrailKey(ctx, X + margin, Y + th - margin, fs, { walk: t.color, bike: t.bikeColor, fourwd: t.fourwdColor }); ctx.restore();
   }
 
   if (p.showCropMarks && geo.paper.bleed > 0) {
