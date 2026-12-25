@@ -62,6 +62,6 @@ const worker = async () => {
   }
 }
 await new Promise(r => setTimeout(r, 800))
-await Promise.all([worker(), worker()])
+await Promise.all([worker(), worker(), worker()])
 server.kill()
 process.exit(failed ? 1 : 0)
