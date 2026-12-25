@@ -3,13 +3,25 @@
 //   node shop/tools/render.cjs preview <config.tmap.json> <out.jpg> [dpi=60]
 //   node shop/tools/render.cjs wrap    <config.tmap.json> <out.jpg> [dpi=120]  (the sheet plus WRAP mm of map all round, for canvas sides and close-ups)
 //   node shop/tools/render.cjs master  <config.tmap.json> <out.pdf> [dpi=300]  (env PAPER=A0 or A2 for the other sizes, SIDES=1 for canvas)
+// LOOK=illustrated-summer lays content/looks/illustrated-summer.json over the map first. Without it, the map is drawn as saved: satellite, in summer.
 // Masters carry 3 mm of extra map on every side, for the printer to trim off; 40 mm for canvas, to go round its sides. The map builder's do too.
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 const { chromium } = require('playwright');
 const [mode, config, out, dpiArg] = process.argv.slice(2);
 if (!['preview', 'wrap', 'master'].includes(mode) || !config || !out) { console.error('usage: render.cjs preview|wrap|master <config> <out> [dpi]'); process.exit(1); }
 // Shop maps are just the map and its trails, with one small title. The credits stay, small and see-through: the data licences need them.
 const CLEAN = { title: 'Adventure Trails', titleStyle: 'small', showTitle: true, showLegend: false, showScale: false, showNorth: false,
   showAttribution: true, shortCredits: true, creditsEdited: false, creditsPlacement: 'clear', legendScale: '0.5' };
+// The saved map, with the look's settings over the top of its own.
+function project() {
+  const saved = JSON.parse(readFileSync(config, 'utf8')), look = process.env.LOOK || 'satellite-summer';
+  if (look !== 'satellite-summer') {
+    const over = JSON.parse(readFileSync(join(__dirname, '../content/looks', `${look}.json`), 'utf8'));
+    for (const [k, v] of Object.entries(over)) saved.state[k] = Array.isArray(v) || typeof v !== 'object' ? v : { ...saved.state[k], ...v };
+  }
+  return { name: 'map.tmap.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(saved)) };
+}
 const RESIZE = { A0: ['A0', Math.SQRT2], A2: ['A2', Math.SQRT1_2] }[process.env.PAPER], BLEED = 3, SIDES = 40, WRAP = 50; // mm. WRAP is MARGIN in lib/pictures.ts
 (async () => {
   const t0 = Date.now();
@@ -18,7 +30,7 @@ const RESIZE = { A0: ['A0', Math.SQRT2], A2: ['A2', Math.SQRT1_2] }[process.env.
   p.on('pageerror', e => console.log('pageerror:', e.message));
   await p.goto(process.env.STUDIO || 'http://localhost:8765/');
   await p.waitForFunction(() => window.__tm && window.__map?.loaded(), null, { timeout: 120000 });
-  await p.setInputFiles('#proj-open', config);
+  await p.setInputFiles('#proj-open', project());
   await p.waitForFunction(() => __tm.state.print.title && __tm.state.print.scaleMode === 'fixed', null, { timeout: 30000 });
   await p.evaluate(async ([mode, dpi, limit, resize, bleed, wrap, clean]) => {
     const pr = __tm.state.print;

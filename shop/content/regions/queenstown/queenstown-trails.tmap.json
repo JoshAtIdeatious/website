@@ -5,13 +5,12 @@
   "region": "queenstown",
   "slug": "queenstown-trails",
   "order": 1,
-  "status": "draft",
-  "title": "Queenstown Trails",
-  "blurb": "The trails around town, Arrowtown and the Remarkables, over the latest aerial photos.",
-  "detail": [
-   168.83,
-   -44.945
-  ]
+  "title": "Queenstown and Arrowtown",
+  "blurb": "The trails around town, Arrowtown and the Remarkables.",
+  "looks": {
+   "satellite-summer": "draft",
+   "illustrated-summer": "draft"
+  }
  },
  "state": {
   "view": {
@@ -88,7 +87,7 @@
    "dpi": 300,
    "scaleMode": "fixed",
    "scale": 40000,
-   "title": "Queenstown Trails",
+   "title": "Queenstown and Arrowtown",
    "subtitle": "Walking and biking from town to Arrowtown",
    "format": "pdf",
    "quality": "target",

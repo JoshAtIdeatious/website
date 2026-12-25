@@ -4,14 +4,13 @@
  "shop": {
   "region": "queenstown",
   "slug": "wakatipu-lake-trails",
-  "order": 2,
-  "status": "draft",
-  "title": "Wakatipu Lake Trails",
+  "order": 3,
+  "title": "Lake Wakatipu",
   "blurb": "The whole lake on one sheet, with every trail that climbs away from it.",
-  "detail": [
-   168.7,
-   -45.0
-  ]
+  "looks": {
+   "satellite-summer": "draft",
+   "illustrated-summer": "draft"
+  }
  },
  "state": {
   "view": {
@@ -87,7 +86,7 @@
    "dpi": 300,
    "scaleMode": "fixed",
    "scale": 110000,
-   "title": "Wakatipu Lake Trails",
+   "title": "Lake Wakatipu",
    "subtitle": "Queenstown, Arrowtown, Glenorchy and Kinloch",
    "format": "pdf",
    "quality": "target",
