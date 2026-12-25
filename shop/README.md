@@ -54,7 +54,7 @@ Buy > Stripe Checkout (NZ addresses only) > `/api/stripe-webhook` > an email to 
 
 ## Home page video
 
-`public/hero/` holds the flyover: `wide` for computers, `tall` for screens up to 700 px, each as H.264 plus a still of the first frame. It is made in `trail-maps/hero-video/` (branch `claude/project-thread-0mxwxb`). To swap it, replace the files under the same names and raise the number in `app/hero-video.tsx`; set `ROOM_AT` there to the second the pale room appears, when the menu's words turn from white to green; the imagery credit is in `app/page.tsx`, and the credits the map data needs are in `app/credit.tsx`. The room it ends in is a photo by [Raphael (Ajani Kamali Akio)](https://unsplash.com/photos/5h_LuBDilto) (Unsplash License). People who ask for less motion or less data get the still and a play button.
+`public/hero/` holds the flyover: `wide` for computers, `tall` for screens up to 700 px, each as H.264 plus a still of the first frame. It is made in `trail-maps/hero-video/` (branch `claude/project-thread-0mxwxb`). To swap it, replace the files under the same names and raise the number in `app/hero-video.tsx`; set `ROOM_AT` there to the second the pale room appears, when the menu's words turn from white to green; the credits the flyover and the maps need are in `app/credit.tsx`. The room it ends in is a photo by [Raphael (Ajani Kamali Akio)](https://unsplash.com/photos/5h_LuBDilto) (Unsplash License). People who ask for less motion or less data get the still and a play button.
 
 ## Going live
 

@@ -89,6 +89,7 @@ video.hero__film[data-started] { opacity: 1; }
 .regions__fan img { height: min(33cqw, 290px); width: auto; flex: none; box-shadow: 0 2px 5px #22362c33, 0 12px 26px #22362c2e; transition: transform .3s; }
 .regions__fan img + img { margin-left: -13%; }
 .regions__fan img:nth-child(1) { transform: rotate(-4deg); }
+.regions__fan img:nth-child(2) { position: relative; z-index: 1; }
 .regions__fan img:nth-child(3) { transform: rotate(4deg); }
 .regions a:hover img:nth-child(1) { transform: rotate(-6deg) translateX(-8px); }
 .regions a:hover img:nth-child(3) { transform: rotate(6deg) translateX(8px); }
