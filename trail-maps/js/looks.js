@@ -92,30 +92,59 @@ export function registerFx() {
 // ---- Soft joins ----------------------------------------------------------------------
 // Where a LINZ set stops part way across a sheet, fade it out over some kilometres instead of
 // leaving a hard edge against the photos that fill the gap. fade = { from, to, km }: two
-// [lon, lat] points along the edge, with the set on the right-hand side going from one to the other.
-export const fadeTiles = (tiles, { from, to, km }) => tiles.map(t => `fade://${[...from, ...to, km].join(',')}/{z}/{x}/{y}@${t}`);
+// [lon, lat] points along a straight edge, with the set on the right-hand side going from one to the other.
+// For an edge that isn't straight, fade = { area, km }: the corners of a shape drawn just inside the
+// set. Run it well past the sheet on the sides where the set carries on.
+export const fadeTiles = (tiles, { from, to, area, km }) => tiles.map(t => `fade://${[...(area ? area.flat() : [...from, ...to]), km].join(',')}/{z}/{x}/{y}@${t}`);
+
+// How many km inside the faded set a point is (negative = outside), for the numbers in a fade:// address.
+function fadeDepth(p) {
+  let mid = 0;
+  for (let i = 1; i < p.length; i += 2) mid += p[i];
+  const kx = 111.32 * Math.cos(mid / (p.length / 2) * Math.PI / 180), ky = 111.32;
+  if (p.length === 4) {
+    const dx = (p[2] - p[0]) * kx, dy = (p[3] - p[1]) * ky, d = Math.hypot(dx, dy);
+    return (lon, lat) => ((p[3] - lat) * ky * dx - (p[2] - lon) * kx * dy) / d;
+  }
+  const c = [];
+  for (let i = 0; i < p.length; i += 2) c.push([p[i] * kx, p[i + 1] * ky]);
+  return (lon, lat) => {
+    const X = lon * kx, Y = lat * ky;
+    let best = Infinity, inside = false;
+    for (let i = 0, j = c.length - 1; i < c.length; j = i++) {
+      const [ax, ay] = c[i], [bx, by] = c[j], dx = bx - ax, dy = by - ay;
+      const t = Math.max(0, Math.min(1, ((X - ax) * dx + (Y - ay) * dy) / (dx * dx + dy * dy)));
+      best = Math.min(best, Math.hypot(X - ax - t * dx, Y - ay - t * dy));
+      if (ay > Y !== by > Y && X < ax + (Y - ay) / dy * dx) inside = !inside;
+    }
+    return inside ? best : -best;
+  };
+}
 function registerFade() {
   maplibregl.addProtocol('fade', async (params, abort) => {
     const m = params.url.match(/^fade:\/\/([-\d.,]+)\/(\d+)\/(\d+)\/(\d+)@(.+)$/);
     if (!m) throw new Error('bad fade url');
-    const [lon1, lat1, lon2, lat2, km] = m[1].split(',').map(Number), [z, x, y] = [+m[2], +m[3], +m[4]];
+    const shape = m[1].split(',').map(Number), km = shape.pop(), [z, x, y] = [+m[2], +m[3], +m[4]];
+    const depth = fadeDepth(shape), [w, n] = tileLonLat(z, x, y), [e, s] = tileLonLat(z, x + 1, y + 1);
+    const mid = depth((w + e) / 2, (n + s) / 2), reach = Math.hypot((e - w) * 111.32 * Math.cos(n * Math.PI / 180), (n - s) * 111.32) / 2 * 1.02;
+    if (mid + reach <= 0) return { data: await emptyTile() };
     const res = await fetchRetry(unwrapNet(m[5]), { signal: abort.signal });
     if (!res.ok) throw new Error(`tile ${res.status}`);
     const blob = await res.blob();
     if (res.status === 204 || !blob.size) return { data: await emptyTile() };
-    const kx = 111.32 * Math.cos((lat1 + lat2) / 2 * Math.PI / 180), dx = (lon2 - lon1) * kx, dy = (lat2 - lat1) * 111.32, d = Math.hypot(dx, dy);
-    const inside = (lon, lat) => ((lat2 - lat) * 111.32 * dx - (lon2 - lon) * kx * dy) / d;     // km from the edge, into the set
-    const [w, n] = tileLonLat(z, x, y), [e, s] = tileLonLat(z, x + 1, y + 1);
-    const [nw, ne, sw, se] = [inside(w, n), inside(e, n), inside(w, s), inside(e, s)];
-    if (Math.min(nw, ne, sw, se) >= km) return { data: await blob.arrayBuffer() };
-    if (Math.max(nw, ne, sw, se) <= 0) return { data: await emptyTile() };
+    if (mid - reach >= km) return { data: await blob.arrayBuffer() };
     const bmp = await createImageBitmap(blob), c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext('2d');
     g.drawImage(bmp, 0, 0);
     const im = g.getImageData(0, 0, c.width, c.height);
+    // Depth changes smoothly, so it is measured every 1/16 of a tile and filled in between.
+    const N = 16, grid = [];
+    for (let j = 0; j <= N; j++) for (let k = 0; k <= N; k++) grid.push(depth(w + (e - w) * k / N, n + (s - n) * j / N));
     for (let j = 0, i = 3; j < c.height; j++) {
-      const v = (j + 0.5) / c.height, a = nw + (sw - nw) * v, b = ne + (se - ne) * v;
+      const v = (j + 0.5) / c.height * N, r = Math.floor(v), fv = v - r;
       for (let k = 0; k < c.width; k++, i += 4) {
-        const t = Math.min(1, Math.max(0, (a + (b - a) * (k + 0.5) / c.width) / km));
+        const u = (k + 0.5) / c.width * N, q = Math.floor(u), fu = u - q, o = r * (N + 1) + q;
+        const d = (grid[o] * (1 - fu) + grid[o + 1] * fu) * (1 - fv) + (grid[o + N + 1] * (1 - fu) + grid[o + N + 2] * fu) * fv;
+        const t = Math.min(1, Math.max(0, d / km));
         im.data[i] *= t * t * (3 - 2 * t);
       }
     }
