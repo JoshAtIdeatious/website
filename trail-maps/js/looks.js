@@ -524,6 +524,10 @@ export function applyLook(style, look) {
     const bg = style.layers.find(l => l.id === 'bg');
     bg.paint['background-color'] = '#a9cfe8';       // sea; land is drawn on top
     style.layers.splice(1, 0, ...illustratedLayers());
+    // Lakes go over the hill shading: elevation surveys disagree a little about a lake's level, and the shading
+    // draws those joins as faint lines and squares across the water.
+    const shade = style.layers.findIndex(l => l.id === 'hillshade');
+    if (shade > 0) style.layers.splice(style.layers.findIndex(l => l.id === 'ill-water'), 0, ...style.layers.splice(shade, 1));
     return style;
   }
 
