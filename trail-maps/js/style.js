@@ -2,6 +2,7 @@
 import { GLYPHS, tileUrl, demUrl, topoVectorUrl, baseSource } from './linz.js';
 import { GRADES, PRESETS } from './sources.js';
 import { TILES_URL, ROADS_URL } from './data.js';
+import { trailLines } from './trail-lines.js';
 import { applyLook, fxTiles, SEA_DEFAULT } from './looks.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -48,7 +49,7 @@ export const FAMOUS_ROUTES = [
   'Heaphy Track', 'Hump Ridge Track',
 ];
 
-function lineLayers(L, srcProps) {
+function lineLayers(L, srcProps, roads) {
   const s = L.style;
   const id = `u-${L.id}`;
   const osm = L.source === 'osm' || L.source === 'file';
@@ -57,6 +58,7 @@ function lineLayers(L, srcProps) {
   if (bikeMode === 'color') color = ['case', ['==', ['get', '_bike'], true], s.bikeColor, color];
   const geomFilter = srcProps['source-layer'] ? null : ['match', ['geometry-type'], ['LineString', 'MultiLineString', 'Polygon', 'MultiPolygon'], true, false];
   const parts = [srcProps.filter, geomFilter].filter(Boolean);
+  if (osm && bikeMode !== 'uses') parts.push(['!=', ['get', '_4wd_road'], true]);
   if (osm && s.show === 'bike') parts.push(['==', ['get', '_bike'], true]);
   if (osm && s.show === 'walk') parts.push(['==', ['get', '_walk'], true]);
   if (osm && s.hideRoads) parts.push(['!=', ['get', '_road'], true]);
@@ -66,7 +68,11 @@ function lineLayers(L, srcProps) {
   const base = { source: srcProps.source, ...(srcProps['source-layer'] ? { 'source-layer': srcProps['source-layer'] } : {}), ...(filter ? { filter } : {}) };
   const round = s.dash === 'dot' || s.dash === 'dashdot';
   const out = [];
-  if (s.casing) {
+  if (bikeMode === 'uses') {
+    const { filter: shown, ...from } = base;
+    out.push(...trailLines(id, from, shown, s, roads ? roadWidthOf(roads.style) : 0));
+  }
+  if (s.casing && bikeMode !== 'uses') {
     out.push({
       id: `${id}-casing`, type: 'line', ...base,
       layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -75,7 +81,7 @@ function lineLayers(L, srcProps) {
   }
   const paint = { 'line-color': color, 'line-width': s.width, 'line-opacity': s.opacity };
   if (DASHES[s.dash]) paint['line-dasharray'] = DASHES[s.dash];
-  out.push({ id: `${id}-line`, type: 'line', ...base, layout: { 'line-cap': round ? 'round' : 'butt', 'line-join': 'round' }, paint });
+  if (bikeMode !== 'uses') out.push({ id: `${id}-line`, type: 'line', ...base, layout: { 'line-cap': round ? 'round' : 'butt', 'line-join': 'round' }, paint });
   if (bikeMode === 'side') {
     // A parallel stripe beside bike-friendly trails (sits just outside the halo).
     const { bw, off, halo } = bikeStripe(s);
@@ -218,6 +224,13 @@ export function roadLook(s, c) {
   };
 }
 
+// How wide the road under a trail is drawn, outline included (0 where it isn't a drawn road).
+function roadWidthOf(s) {
+  const out = ['case'];
+  for (const c of ROAD_CLASSES) if (c.k !== 'rail' && s.classes?.[c.k]) out.push(OSM_ROAD_FILTERS[c.k], s.width * c.w + (s.casing ? s.casingWidth * 2 : 0));
+  return out.length > 1 ? [...out, 0] : 0;
+}
+
 function roadLayers(L) {
   const s = L.style;
   const id = `u-${L.id}`;
@@ -347,6 +360,7 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
   // User layers: first in the list draws on top, so iterate backwards. Lines under points.
   const visible = state.layers.filter(l => l.visible).slice().reverse();
   const pointLs = [];
+  const osmRoads = visible.find(l => l.kind === 'roads' && l.source === 'osm');
   for (const L of visible) {
     let src;
     if (L.kind === 'roads') {
@@ -371,7 +385,7 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
     }
     if (L.kind === 'point') pointLs.push(...pointLayers(L, src));
     else {
-      const ls = lineLayers(L, src);
+      const ls = lineLayers(L, src, osmRoads);
       layers.push(...ls.filter(x => x.type === 'line'));
       pointLs.push(...ls.filter(x => x.type !== 'line'));
       // Uploaded files can mix tracks and waypoints: show the waypoints too.

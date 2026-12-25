@@ -6,7 +6,8 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { createWriteStream, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { classify, osmGrade, fetchDOC } from '../js/sources.js';
+import { classify, osmGrade, fourwd, fetchDOC } from '../js/sources.js';
+import { alignLines } from '../js/trail-lines.js';
 
 const [pbf, outDir] = process.argv.slice(2);
 if (!pbf || !outDir) { console.error('usage: build-data.mjs <pbf> <outDir>'); process.exit(1); }
@@ -78,7 +79,7 @@ const files = {
 const ROAD_Z = { motorway: 5, trunk: 5, primary: 5, motorway_link: 7, trunk_link: 7, primary_link: 7,
   secondary: 6, secondary_link: 8, tertiary: 7, tertiary_link: 8, unclassified: 8, residential: 8, living_street: 8 };
 const ROAD = new RegExp(`^(${Object.keys(ROAD_Z).join('|')})$`);
-const LO_KEEP = ['highway', 'name', 'mtb:scale', 'mtb:scale:imba', 'bicycle', '_grade', '_bike', '_walk', '_road', '_rtypes'];
+const LO_KEEP = ['highway', 'name', 'mtb:scale', 'mtb:scale:imba', 'bicycle', '_grade', '_bike', '_walk', '_road', '_rtypes', '_4wd', '_4wd_road'];
 const write = (f, feature) => { f.s.write(JSON.stringify(feature) + '\n'); f.n++; };
 
 function poiKind(t) {
@@ -102,6 +103,7 @@ function pick(t) {
   return p;
 }
 
+const trails = [];                  // kept until the end: alignLines needs neighbours
 const exp = spawn('osmium', ['export', pbf, '-f', 'geojsonseq', '-a', 'type,id', '-x', 'print_record_separator=false', '--geometry-types', 'point,linestring,polygon', '-o', '-'], { stdio: ['ignore', 'pipe', 'inherit'] });
 const rl = createInterface({ input: exp.stdout, crlfDelay: Infinity });
 for await (const raw of rl) {
@@ -135,16 +137,16 @@ for await (const raw of rl) {
   }
 
   // Roads and rail (their own file, so the trails file stays under GitHub's size limit).
-  if ((ROAD.test(t.highway || '') && !routes.length) || t.railway === 'rail') {
+  if (ROAD.test(t.highway || '') || t.railway === 'rail') {
     const minzoom = t.railway === 'rail' ? 6 : ROAD_Z[t.highway];
     const f = { type: 'Feature', geometry: g, properties: { ...pick(t), railway: t.railway, _id: `w${id}` } };
     write(files.roads, f);
     if (minzoom <= 5) write(files.roads_z5, f);
     if (minzoom <= 6) write(files.roads_z6, f);
     if (minzoom <= 7) write(files.roads_z7, f);
-    continue;
+    if (!routes.length && !fourwd(t)) continue;      // roads on a route and 4WD roads go in the trails file too
   }
-  if (!TRAIL.test(t.highway || '') && !routes.length) continue;
+  if (!TRAIL.test(t.highway || '') && !routes.length && !fourwd(t)) continue;
   if (/^(private|no)$/.test(t.access || '')) continue;
   if (!t.highway || /^(proposed|construction|platform)$/.test(t.highway)) continue;   // ferries, gondolas etc. in routes
   if (/^(sidewalk|crossing)$/.test(t.footway || '') || t.cycleway === 'crossing' || t.path === 'sidewalk') continue;
@@ -154,17 +156,22 @@ for await (const raw of rl) {
     p._rtypes = [...new Set(routes.map(r => r.route))].join(',');
     if (!p.name && p._routes) p.name = p._routes;
   }
-  // Named routes (Great Rides, Great Walks, MTB networks) show from z5, the rest from z8.
-  const feat = { type: 'Feature', geometry: g, properties: p };
+  trails.push({ type: 'Feature', geometry: g, properties: p });
+}
+await new Promise(r => exp.on('close', r));
+
+// Named routes (Great Rides, Great Walks, MTB networks) show from z5, the rest from z8.
+for (const feat of alignLines(trails)) {
+  const { geometry: g, properties: p } = feat;
   write(files.trails, feat);
-  if (routes.length) write(files.trails_major, feat);
+  if (p._rtypes) write(files.trails_major, feat);
   // Country-scale copy (z6-7): every trail, only the fields styling needs.
   const lo = {};
   for (const k of LO_KEEP) if (p[k] != null) lo[k] = p[k];
   write(files.trails_lo, { type: 'Feature', geometry: g, properties: lo });
 }
-await new Promise(r => exp.on('close', r));
 for (const f of Object.values(files)) await new Promise(r => f.s.end(r));
+console.log(`4WD: ${trails.filter(f => f.properties._4wd === 'yes').length} tagged, ${trails.filter(f => f.properties._4wd === 'likely').length} likely`);
 console.log(`trails: ${files.trails.n}, pois: ${files.pois.n}, roads: ${files.roads.n}`);
 
 // Major routes: one feature per route, for labels at country scale. Kept when it is

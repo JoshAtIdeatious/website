@@ -59,6 +59,7 @@ jobs:
             w/highway=path,footway,bridleway,cycleway,steps,track \
             w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link \
             w/highway=tertiary,tertiary_link,unclassified,residential,living_street w/railway=rail \
+            w/4wd_only=yes,recommended \
             r/route=mtb,bicycle,hiking,foot,walking \
             nwr/tourism=alpine_hut,wilderness_hut nwr/amenity=shelter \
             n/natural=peak,volcano n/place=city,town,village,hamlet,locality,isolated_dwelling \

@@ -1,5 +1,6 @@
 import { getKey, setCustomKey, isCustomKey, loadCatalog, loadTopoStyle, FIXED_BASES, findBase, intersects, coverage, BASEMAPS, registerS2 } from './linz.js';
 import { PRESETS, LICENCES, GRADES, fetchOSM, fetchDOC, parseFile, bboxOf } from './sources.js';
+import { TRAIL_COLORS } from './trail-lines.js';
 import { buildStyle, attachIcons, FONTS, DASHES, ROAD_CLASSES, PLACE_CATS, roadLook, OSM_ROADS_QUERY, bikeStripe } from './style.js';
 import { checkData, register as registerPmtiles } from './data.js';
 import { registerNet } from './net.js';
@@ -718,7 +719,7 @@ function layerBody(L) {
   }
   if (L.kind === 'line' && (L.source === 'osm' || L.source === 'file')) {
     h += `<label class="row">Show <select data-s="show">${opt('all', s.show || 'all', 'Everything')}${opt('bike', s.show, 'Bike-friendly only')}${opt('walk', s.show, 'Walkable only')}</select></label>
-      <div class="row">Bike-friendly <div class="split"><select data-s="bike">${opt('none', s.bike || 'none', 'No highlight')}${opt('side', s.bike, 'Stripe alongside')}${opt('color', s.bike, 'Recolour trail')}</select><input type="color" data-s="bikeColor" value="${s.bikeColor || '#ffd400'}"></div></div>
+      <div class="row">Bike-friendly <div class="split"><select data-s="bike">${opt('none', s.bike || 'none', 'No highlight')}${opt('side', s.bike, 'Stripe alongside')}${opt('color', s.bike, 'Recolour trail')}${opt('uses', s.bike, 'Side by side, with 4WD')}</select><input type="color" data-s="bikeColor" value="${s.bikeColor || '#ffd400'}">${s.bike === 'uses' ? `<input type="color" data-s="fourwdColor" title="4WD access" value="${s.fourwdColor || TRAIL_COLORS.fourwd}">` : ''}</div></div>
       ${s.bike === 'side' ? `<label class="row">Stripe width <span class="split"><input type="range" data-s="bikeWidth" data-num min="0.3" max="6" step="0.1" value="${bikeStripe(s).bw}"><span class="muted small" data-mm>${mm(bikeStripe(s).bw)} mm</span></span></label>` : ''}
       ${L.mode === 'tiles' && L.source === 'osm' ? `<div class="row">Great Walks <div class="split"><input type="checkbox" data-s="great" ${s.great ? 'checked' : ''}><input type="color" data-s="greatColor" value="${s.greatColor || '#2fa8ff'}"></div></div>` : ''}
       ${p.combined ? `<label class="check"><input type="checkbox" data-s="hideRoads" ${s.hideRoads ? 'checked' : ''}> Hide road sections of cycle routes</label>
