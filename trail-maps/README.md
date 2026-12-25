@@ -52,6 +52,10 @@ On the Imagery tab, pick a season or date range and a cloud limit. The app regis
 
 The raster effects run per tile in the browser through a custom `fx://` MapLibre protocol (`js/looks.js`), so the screen and the print match.
 
+## Saved designs
+
+`designs/` holds map setups that aren't in the shop yet; open one with Project > Open. To sell one, copy it into `shop/content/regions/<region>/` and follow `shop/README.md`. Where a chosen LINZ set doesn't cover the whole sheet, `imagery.fillPaint` in the file tones the photos that fill the gap, so the join doesn't show.
+
 ## Templates (Print tab)
 
 **Whole of NZ, every trail (A1)** sets up a country poster: EOX Sentinel-2 2016 (most natural colours; swap for LINZ aerial in the Imagery tab), natural sea, every trail (no unnamed farm tracks) with bike-friendly ones in yellow and the Great Walks in blue, major route names, OSM towns sized by population, faint state highways, no title, legend top-left, A1 portrait at 300 dpi, PDF under 100 MB, scale picked to fit the mainland (1:1,800,000).
