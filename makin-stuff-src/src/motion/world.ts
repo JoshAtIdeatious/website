@@ -74,6 +74,25 @@ export class MotionWorld {
       const ground = world.createRigidBody(R.RigidBodyDesc.fixed());
       world.createCollider(R.ColliderDesc.cuboid(50, 50, 0.5).setTranslation(0, 0, -0.5).setFriction(opts.friction).setRestitution(opts.bounce), ground);
     }
+    // Parts joined into one mechanism (directly or through other parts) don't collide with each other: their
+    // contact outlines have hollows filled in, so a fork and the block it straddles would always be "touching".
+    // They still collide with the floor and with parts of other mechanisms. Each mechanism gets one of 15 groups.
+    const mech = new Map<string, number>();
+    {
+      const parent = new Map<string, string>();
+      const find = (x: string): string => { let r = x; while (parent.get(r) !== r) r = parent.get(r)!; parent.set(x, r); return r; };
+      for (const b of bodies) parent.set(b.id, b.id);
+      for (const j of joints) if (j.b !== null && parent.has(j.a) && parent.has(j.b)) parent.set(find(j.a), find(j.b));
+      const index = new Map<string, number>();
+      for (const b of bodies) {
+        const root = find(b.id);
+        // A part with no joints stays in the shared group 0 and collides with everything
+        const alone = !joints.some((j) => j.a === b.id || j.b === b.id);
+        if (alone) { mech.set(b.id, 0); continue; }
+        if (!index.has(root)) index.set(root, 1 + (index.size % 15));
+        mech.set(b.id, index.get(root)!);
+      }
+    }
     for (const b of bodies) {
       const mp = massProps(b.tris);
       if (!(mp.volume > 0)) { this.warnings.push(`A part has no volume, so it was left out.`); continue; }
@@ -92,6 +111,9 @@ export class MotionWorld {
         desc.setMassProperties(mass, { x: mp.com[0] * MM, y: mp.com[1] * MM, z: mp.com[2] * MM },
           { x: Math.max(e.values[0] * k, 1e-12), y: Math.max(e.values[1] * k, 1e-12), z: Math.max(e.values[2] * k, 1e-12) }, { x: q[0], y: q[1], z: q[2], w: q[3] });
         desc.setFriction(opts.friction).setRestitution(opts.bounce);
+        // Membership: this part's group. Filter: every group but its own mechanism's (group 0 parts collide with all).
+        const g = mech.get(b.id) ?? 0;
+        desc.setCollisionGroups(((1 << g) << 16) | (g === 0 ? 0xffff : 0xffff & ~(1 << g)));
         world.createCollider(desc, body);
         this.bodies.push({ id: b.id, mass, anchored: b.anchored, com: mp.com });
       }

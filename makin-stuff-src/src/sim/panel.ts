@@ -731,7 +731,8 @@ export class SimPanel {
 
     const matSelect = h("select", { class: "sim-select", disabled: this.running, "aria-label": "Material" },
       ENG_MATERIALS.map((m) => h("option", { value: m.id, selected: m.id === this.mat.id }, m.label)));
-    matSelect.addEventListener("change", () => { this.mat = engById(matSelect.value); this.strength = null; this.clearResults(); this.render(); });
+    // Swapping the material with a result showing runs the test again straight away, so the two can be compared
+    matSelect.addEventListener("change", () => { const again = !!this.result && !this.ready(); this.mat = engById(matSelect.value); this.strength = null; this.clearResults(); if (again) this.run(); else this.render(); });
 
     const loadRows = this.loads.map((l, i) => {
       const dir = h("select", { class: "sim-select small", disabled: this.running, "aria-label": `Direction of load ${i + 1}` },

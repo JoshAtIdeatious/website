@@ -89,6 +89,13 @@ for a shaft. Hinges and sliders can be driven by a motor.
 It shows how a mechanism moves. It is not a source of exact forces or speeds: friction is a typical guess, parts
 are perfectly rigid, and contact uses simplified shapes.
 
+**Examples → Simulation demo** opens a ready-made design with two saved tests to try: a universal joint to turn
+by hand (four hinges; its output shaft speed matches theory in `scripts/test-motion.ts`) and a plate on two
+blocks to stress test. Changing the material while a stress result is showing runs the test again.
+
+Parts joined into one mechanism don't collide with each other (their contact outlines have hollows filled in, so
+a fork and what it straddles would always touch); they still collide with the floor and with other mechanisms.
+
 ## Saved tests
 
 Every stress test that is run and every motion setup is saved with the design (`doc.tests`) and shown as a tab

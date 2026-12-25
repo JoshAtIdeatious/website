@@ -957,15 +957,102 @@ function minifig(): Doc {
   };
 }
 
+// ---------------------------------------------------------------- Simulation demo
+
+/**
+ * Two things to try the simulations on, each with a saved test (the tabs above the view):
+ * a universal joint to turn by hand, and a flat plate on two blocks to stress test in different materials.
+ */
+function simDemo(): Doc {
+  const H = 60; // height of the joint's centre above the floor
+  const B = 25, c = Math.cos((B * Math.PI) / 180), sn = Math.sin((B * Math.PI) / 180); // the output shaft leaves at 25°
+  const r3 = (v: number) => Math.round(v * 1000) / 1000;
+  const alongX: Vec3 = [0, 90, 0]; // turns a cylinder to lie along +X
+  const alongY: Vec3 = [-90, 0, 0]; // …along +Y
+
+  const bearing = (name: string, x: number) => [
+    part("box", name, { width: 14, depth: 26, height: 76 }, { pos: [x, 0, 0], edge: { type: "fillet", size: 3, which: "vertical" } }),
+    hole("cylinder", `${name} bore`, { diameter: 12.5, height: 18 }, { pos: [x - 9, 0, H], rot: alongX }),
+  ];
+  const stand = group("Stand", [
+    part("box", "Base", { width: 200, depth: 90, height: 6 }, { pos: [8, 12, 0], edge: { type: "fillet", size: 6, which: "vertical" } }),
+    ...bearing("Input bearing", -45),
+    group("Output bearing", bearing("Output bearing", 45), { rot: [0, 0, B] }),
+  ], { color: "#9aa3ad", material: "aluminium" });
+
+  const input = group("Input shaft", [
+    part("cylinder", "Shaft", { diameter: 12, height: 54 }, { pos: [-76, 0, 0], rot: alongX }),
+    part("box", "Yoke base", { width: 6, depth: 30, height: 14 }, { pos: [-19, 0, -7] }),
+    part("box", "Yoke ear 1", { width: 24, depth: 5, height: 14 }, { pos: [-4, 12.5, -7] }),
+    part("box", "Yoke ear 2", { width: 24, depth: 5, height: 14 }, { pos: [-4, -12.5, -7] }),
+    part("cylinder", "Handle", { diameter: 8, height: 50 }, { pos: [-70, 0, -25] }),
+    hole("cylinder", "Pin bore", { diameter: 6.3, height: 34 }, { pos: [0, -17, 0], rot: alongY }),
+  ], { pos: [0, 0, H], color: "#c9ced6", material: "steel" });
+
+  const cross = group("Cross", [
+    part("box", "Hub", { width: 12, depth: 12, height: 12 }, { pos: [0, 0, -6] }),
+    part("cylinder", "Pin across", { diameter: 6, height: 32 }, { pos: [0, -16, 0], rot: alongY }),
+    part("cylinder", "Pin upright", { diameter: 6, height: 32 }, { pos: [0, 0, -16] }),
+  ], { pos: [0, 0, H], color: "#d4a13a", material: "brass" });
+
+  const output = group("Output shaft", [
+    part("cylinder", "Shaft", { diameter: 12, height: 54 }, { pos: [22, 0, 0], rot: alongX }),
+    part("box", "Yoke base", { width: 6, depth: 14, height: 30 }, { pos: [19, 0, -15] }),
+    part("box", "Yoke ear 1", { width: 24, depth: 14, height: 5 }, { pos: [4, 0, 10] }),
+    part("box", "Yoke ear 2", { width: 24, depth: 14, height: 5 }, { pos: [4, 0, -15] }),
+    part("box", "Flag", { width: 4, depth: 40, height: 4 }, { pos: [74, 0, -2] }),
+    hole("cylinder", "Pin bore", { diameter: 6.3, height: 34 }, { pos: [0, 0, -17] }),
+  ], { pos: [0, 0, H], rot: [0, 0, B], color: "#c9ced6", material: "steel" });
+
+  // A flat plate sitting across two blocks, made as one piece so it can be stress tested
+  const PY = -120;
+  const plate = group("Plate on blocks", [
+    part("box", "Block 1", { width: 20, depth: 40, height: 20 }, { pos: [-70, 0, 0] }),
+    part("box", "Block 2", { width: 20, depth: 40, height: 20 }, { pos: [70, 0, 0] }),
+    part("box", "Plate", { width: 180, depth: 40, height: 4 }, { pos: [0, 0, 20] }),
+  ], { pos: [0, PY, 0], color: "#c9ced6", material: "aluminium" });
+
+  return {
+    version: 1,
+    name: "Simulation demo",
+    nodes: [stand, input, cross, output, plate],
+    tests: [
+      {
+        id: "demo-motion", name: "Universal joint", kind: "motion",
+        motion: {
+          anchored: [stand.id], gravity: true, ground: true,
+          joints: [
+            { id: "demo-j1", kind: "hinge", a: input.id, b: stand.id, point: [-45, 0, H], axis: [1, 0, 0] },
+            { id: "demo-j2", kind: "hinge", a: cross.id, b: input.id, point: [0, 0, H], axis: [0, 1, 0] },
+            { id: "demo-j3", kind: "hinge", a: output.id, b: cross.id, point: [0, 0, H], axis: [0, 0, 1] },
+            { id: "demo-j4", kind: "hinge", a: output.id, b: stand.id, point: [r3(45 * c), r3(45 * sn), H], axis: [r3(c), r3(sn), 0] },
+          ],
+        },
+      },
+      {
+        id: "demo-fea", name: "Plate under load", kind: "fea",
+        fea: {
+          partId: plate.id, material: "al6061", aimFor: 2, detail: "normal",
+          held: [{ near: [-70, PY, 0] }, { near: [70, PY, 0] }],
+          loads: [{ near: [0, PY, 24], newtons: 300, direction: "down" }],
+        },
+      },
+    ],
+  };
+}
+
 export interface Example {
   id: string;
   name: string;
   description: string;
   icon: string;
   make: () => Doc;
+  /** Opens as it is rather than being built in front of you (it carries saved tests to try). */
+  instant?: boolean;
 }
 
 export const EXAMPLES: Example[] = [
+  { id: "simdemo", name: "Simulation demo", description: "A universal joint to turn by hand, and a plate on two blocks to stress test in different materials.", icon: "simulate", make: simDemo, instant: true },
   { id: "minifig", name: "Minifigure", description: "A LEGO-style minifigure at real size: head stud, face, trapezoid torso, bent arms, C-clip hands.", icon: "cylinder", make: minifig },
   { id: "yacht", name: "Sailing yacht (12 m)", description: "V-hull with sheer, planked deck, cabin, helm, winches, rig, cambered sails, keel bulb.", icon: "sphere", make: () => scaleDoc(yacht(), 40, -YACHT_KEEL_BOTTOM) },
   { id: "f1", name: "Formula 1 car (1:18)", description: "2022+ design: shaped monocoque, downwash sidepods, 4-element wing, halo, floor, suspension.", icon: "torus", make: f1 },

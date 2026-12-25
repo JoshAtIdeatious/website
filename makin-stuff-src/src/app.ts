@@ -1066,7 +1066,7 @@ export class App {
       const seen = this.seenExamples().has(ex.id);
       const card = h("div", { class: "example-card", role: "button", tabindex: "0", title: `Watch the ${ex.name.toLowerCase()} being built` },
         h("span", { class: "example-icon" }, icon(ex.icon)), h("strong", {}, ex.name), h("span", { class: "muted small" }, ex.description),
-        h("span", { class: "example-watch" }, icon("sparkle"), h("span", {}, "Watch it built")),
+        h("span", { class: "example-watch" }, icon(ex.instant ? "play" : "sparkle"), h("span", {}, ex.instant ? "Open and try it" : "Watch it built")),
         seen ? null : h("span", { class: "example-new" }, "New"));
       const go = () => { close(); this.openExample(ex.id, true); };
       card.addEventListener("click", go);
@@ -1085,7 +1085,7 @@ export class App {
     if (!ex) return;
     if (this.vp.sketch.active) this.vp.sketch.cancel();
     const seen = this.seenExamples();
-    const play = replay ?? !seen.has(id);
+    const play = !ex.instant && (replay ?? !seen.has(id));
     seen.add(id);
     try { localStorage.setItem("forge:seenExamples", JSON.stringify([...seen])); } catch { /* ignore */ }
     this.expanded.clear();
@@ -1094,9 +1094,22 @@ export class App {
       this.replay(ex.make(), intro);
       return;
     }
-    this.store.loadDoc(ex.make());
+    this.motion?.close();
+    this.sim?.close();
+    // A build replay still playing would go on adding its parts to this design: stop it first
+    if (this.demo) { this.demo.stopped = true; this.demo.paused = false; this.demoPanel.classList.remove("show"); }
+    const doc = ex.make();
+    this.store.loadDoc(doc);
     this.framed = false;
     toast(`Opened ${ex.name}. ⌘Z brings back your previous design.`, "success", 4000);
+    // A design that comes with tests opens on its first one, once its parts have been built
+    const first = doc.tests?.[0];
+    if (first) void (async () => {
+      const t0 = performance.now();
+      await sleep(300);
+      while ((this.building || this.kernel.busy > 0) && performance.now() - t0 < 30000) await sleep(100);
+      if (this.store.doc.tests?.some((t) => t.id === first.id)) { this.vp.view("iso"); await this.openTest(first.id); }
+    })();
   }
 
   /** Replay how the current design is built. */

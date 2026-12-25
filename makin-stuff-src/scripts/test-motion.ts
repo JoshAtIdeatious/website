@@ -120,5 +120,33 @@ const noGround = { ...DEFAULT_OPTIONS, ground: false };
   w.free();
 }
 
+{
+  // A universal joint: two shafts 25° apart joined through a cross, each shaft hinged to a fixed frame.
+  // Driving one shaft at 30 turns/min must carry the other round with it, and nothing may drift apart.
+  const d = [Math.cos(25 * Math.PI / 180), Math.sin(25 * Math.PI / 180), 0] as [number, number, number];
+  const along = (t: Float32Array) => { const o = Float32Array.from(t); for (let i = 0; i < o.length; i += 3) { const x = t[i], y = t[i + 1]; o[i] = d[0] * x - d[1] * y; o[i + 1] = d[1] * x + d[0] * y; } return o; };
+  const w = await MotionWorld.create([
+    { id: "frame", tris: box(-80, -40, -60, 80, 60, -50), density: 7850, anchored: true },
+    { id: "a", tris: box(-70, -6, -6, -8, 6, 6), density: 7850, anchored: false },
+    { id: "cross", tris: box(-7, -7, -7, 7, 7, 7), density: 7850, anchored: false },
+    { id: "b", tris: along(box(8, -6, -6, 70, 6, 6)), density: 7850, anchored: false },
+  ], [
+    { id: "1", kind: "hinge", a: "a", b: "frame", point: [-50, 0, 0], axis: [1, 0, 0], motor: 30 },
+    { id: "2", kind: "hinge", a: "cross", b: "a", point: [0, 0, 0], axis: [0, 1, 0] },
+    { id: "3", kind: "hinge", a: "b", b: "cross", point: [0, 0, 0], axis: [0, 0, 1] },
+    { id: "4", kind: "hinge", a: "b", b: "frame", point: [50 * d[0], 50 * d[1], 0], axis: d },
+  ], noGround); // it sits around z = 0, where the floor would be
+  w.advance(4); // two turns of the driving shaft
+  const turns = (id: string) => { const q = w.pose(id)!.q; return (2 * Math.acos(Math.min(1, Math.abs(q[3]))) * 180) / Math.PI; };
+  // The driven shaft's speed swings between ω·cos β and ω/cos β each half turn (27.2 to 33.1 turns/min at 25°)
+  let lo = Infinity, hi = 0;
+  for (let i = 0; i < 480; i++) { w.advance(1 / 240); const v = w.speed("b")!.spin; lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const sa = w.speed("a")!.spin, drift = Math.hypot(...w.pose("cross")!.p);
+  check(Math.abs(sa - 30) < 1 && Math.abs(lo - 30 * d[0]) < 1 && Math.abs(hi - 30 / d[0]) < 1, `universal joint at 25°: driven at ${sa.toFixed(1)} turns/min, the other shaft swings between ${lo.toFixed(1)} and ${hi.toFixed(1)} (theory 27.2 to 33.1)`);
+  check(drift < 1.5, `its cross stays on centre (drifted ${drift.toFixed(2)} mm after two turns)`);
+  void turns;
+  w.free();
+}
+
 if (failed) { console.log(`${failed} failed`); process.exit(1); }
 console.log("all passed");

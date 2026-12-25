@@ -136,6 +136,8 @@ export class Store {
     this.commit((d) => {
       d.name = doc.name;
       d.nodes = doc.nodes;
+      // Saved tests belong to the design they were made on
+      if (doc.tests?.length) d.tests = doc.tests; else delete d.tests;
     });
   }
 
