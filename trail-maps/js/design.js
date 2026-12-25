@@ -12,6 +12,7 @@ import { PRESETS } from './sources.js';
 import { SEA_DEFAULT } from './looks.js';
 import { TRAIL_COLORS, TRAIL_STYLE, ROAD_STYLE, FOURWD_LABEL, fourwdWords, crowdedTrails, drawMarkedTitle, markerWidth, drawTrailKey } from './trail-lines.js';
 import { trailsIn } from './trail-tiles.js';
+import { SEAMLESS, blendRegion, coversAll } from './blend.js';
 
 export const SIZES = { A2: [420, 594], A1: [594, 841], A0: [841, 1189] };   // mm, portrait. The shop decides what's for sale.
 export const BLEED = 3, SIDES = 40;                          // mm added to every side for trimming; printers want the picture to run past the cut. A canvas needs SIDES, to wrap round its frame
@@ -67,7 +68,7 @@ export function cleanDesign(input) {
     shape: oneOf(d.shape, ['portrait', 'landscape'], D.shape),
     look: oneOf(d.look, Object.keys(LOOKS), D.look),
     tone: oneOf(d.tone, Object.keys(TONES), D.tone),
-    photo: /^[a-z0-9][a-z0-9.-]{0,79}$/.test(d.photo) ? d.photo : '',      // a LINZ survey, or 'mix' for their combined layer; '' is undecided and prints the mix
+    photo: /^[a-z0-9][a-z0-9.-]{0,79}$/.test(d.photo) ? d.photo : '',      // a LINZ survey, or SEAMLESS, the even satellite picture, which '' prints too
     trails: {
       show: oneOf(t.show, ['all', 'walk', 'bike', 'none'], D.trails.show),
       colour: oneOf(t.colour, Object.keys(TRAIL_COLOURS), D.trails.colour),
@@ -133,11 +134,29 @@ export function designGeometry(design, { size = 'A1', mm = SIZES[size], dpi = 30
 // ---- Design → studio state --------------------------------------------------------------------
 
 const WIDE = 150;                                  // km: from here on, use country-scale labels and data
-// From here on, use one satellite mosaic. LINZ's aerial layer turns into different, darker
-// imagery at zoom 12 and below, which is all a wide preview can load, while the print would
-// use the zoomed-in photos: people would order one picture and get another.
+// From here on, always the even satellite picture: no survey covers much more, and it's sharp enough.
 export const MOSAIC = 45;
-export const AERIAL_MIN_ZOOM = 13;
+export { SEAMLESS };
+// Its 10 m pixels start to show in print when the map covers less than this. Customers are told.
+export const SOFT_KM = 25;
+export const looksSoft = d => d.look === 'satellite' && d.photo === SEAMLESS && d.km < SOFT_KM;
+
+// Whether the chosen survey stops short of the sheet, and so has to be blended into others (blend.js).
+// Await loadPhoto before designToState, as with loadTrails; it resolves to true if anything changed.
+let join = null, joinNo = 0;
+export async function loadPhoto(design) {
+  const no = ++joinNo, { photo } = design;
+  let next = null;
+  if (design.look === 'satellite' && photo && photo !== SEAMLESS && design.km <= MOSAIC) {
+    const [w, s, e, n] = sheetBox(design), k = SIDES / SIZES.A2[0], dx = (e - w) * k, dy = (n - s) * k;   // a canvas shows its sides too
+    const box = [w - dx, s - dy, e + dx, n + dy], region = blendRegion(box);
+    if (!await coversAll(photo, box, region)) next = { photo, region };
+  }
+  if (no !== joinNo) return false;                   // a newer view asked since
+  const changed = JSON.stringify(next) !== JSON.stringify(join);
+  join = next;
+  return changed;
+}
 
 const trailWeight = (T, km) => WEIGHTS[T.weight] * Math.min(2.4, Math.max(0.5, 1.8 * (10 / km) ** 0.22));     // close to the shop's own maps at every scale
 const lineWidths = ({ trails, km, look }) => {
@@ -185,7 +204,8 @@ function runs(line, keep) {
 
 export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
   const { km, trails: T, show } = design, drawn = design.look === 'illustrated', blank = design.look === 'blank', pale = drawn || (blank && design.tone === 'light');
-  const wide = km > WIDE, mosaic = km > MOSAIC && !drawn && !blank;
+  const wide = km > WIDE, even = !drawn && !blank && (km > MOSAIC || !design.photo || design.photo === SEAMLESS);
+  const joined = !drawn && !blank && !even && join?.photo === design.photo;
   const col = TRAIL_COLOURS[T.colour];
   const weight = trailWeight(T, km);
   const layers = [];
@@ -218,7 +238,7 @@ export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
 
   const cat = (on, color, size, font, caps = false) => ({ on, color, size, font, caps });
   return {
-    imagery: { base: blank ? 'none' : mosaic ? 'eox-s2-2016' : (!drawn && design.photo !== 'mix' && design.photo) || 'aerial', opacity: 1, brightness: 0, contrast: 0, saturation: 0, fillGaps: !blank, paper: TONES[design.tone], s2: {} },
+    imagery: { base: blank ? 'none' : drawn ? 'aerial' : even ? SEAMLESS : joined ? 'blend' : design.photo, blend: joined ? join : null, opacity: 1, brightness: 0, contrast: 0, saturation: 0, fillGaps: false, paper: TONES[design.tone], s2: {} },
     terrain: {
       hillshade: false, hillshadeStrength: 0.35, contours: show.contours && km <= 60,
       contourColor: blank ? '#808080' : drawn ? '#b5703a' : '#fff3dd', contourOpacity: pale ? 0.55 : 0.45, labels: show.places || show.peaks,
@@ -246,8 +266,8 @@ export const designTopo = topo => topo && { ...topo, layers: topo.layers.filter(
 // Every source on the sheet, its licence, and that it was changed. CC BY and the ODbL ask for all
 // three, and OpenStreetMap wants its web address on printed maps, so the builder never lets this go.
 export function designCredits(design) {
-  const st = designToState(design), uses = src => st.layers.some(l => l.source === src), eox = st.imagery.base.startsWith('eox');
-  const linz = design.look !== 'satellite' || eox ? 'LINZ' : 'LINZ and partners';     // councils co-fund the aerial surveys
+  const st = designToState(design), uses = src => st.layers.some(l => l.source === src), blend = st.imagery.base === 'blend', eox = blend || st.imagery.base === SEAMLESS;
+  const linz = design.look !== 'satellite' || (eox && !blend) ? 'LINZ' : 'LINZ and partners';     // councils co-fund the aerial surveys
   const fromLinz = design.look !== 'blank' || st.terrain.contours || st.terrain.labels;
   return [
     eox && 'Sentinel-2 cloudless 2016 by EOX, s2maps.eu, contains modified Copernicus Sentinel data 2016 (CC BY 4.0)',

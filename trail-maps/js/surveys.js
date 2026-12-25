@@ -1,7 +1,7 @@
-// Picks one aerial survey for a map, so a print is one photo flight with one light and season.
+// Picks one aerial survey for a map, so a print is as near as it can be to one light and season.
 //
 // LINZ's combined "aerial" layer is a patchwork: from tile zoom 14 in, town photos are laid
-// over the regional ones with hard, visible edges. Any single regional survey is seamless.
+// over the regional ones with hard, visible edges. Single regional surveys mostly aren't.
 import { loadCatalog, tileUrl, getKey, coverage, intersects } from './linz.js';
 
 const MAX_RES = 0.4;                               // metres per pixel: coarser surveys go soft on a wall
@@ -42,16 +42,18 @@ async function photoCover(id, [w, s, e, n]) {
   return hit / (G * G);
 }
 
-// Surveys worth offering for a box, newest first: [{ id, label, cover }]. Sea has no photos, so
-// "good" is judged against the best survey there. Empty when none covers most of it.
+// Surveys worth offering for a box, newest first, and which to start with: { list: [{ id, years, cover }], pick }.
+// One that stops part way is still offered, because blend.js carries it on. Sea has no photos, so "good" is judged
+// against the best survey there. With no survey worth using, pick is ''.
 export async function surveysFor(box) {
   const near = (await loadCatalog()).filter(c => c.category === 'Rural Aerial Photos' && !c.draft && c.res && c.res <= MAX_RES && c.year
-    && intersects(box, c.bbox) && coverage(box, c.bbox) > 0.5);
-  const list = (await Promise.all(near.map(async c => ({
-    id: c.id, year: c.yearEnd || c.year, cover: await photoCover(c.id, box),
-    label: c.yearEnd && c.yearEnd !== c.year ? `${c.year}–${String(c.yearEnd).slice(2)}` : `${c.year}`,
-  }))));
-  const best = Math.max(0, ...list.map(c => c.cover));
-  if (best < 0.55) return [];
-  return list.filter(c => c.cover >= best - 0.04).sort((a, b) => b.year - a.year);
+    && intersects(box, c.bbox) && coverage(box, c.bbox) > 0.25);
+  const all = await Promise.all(near.map(async c => ({
+    id: c.id, year: c.yearEnd || c.year, res: c.res, cover: await photoCover(c.id, box),
+    years: c.yearEnd && c.yearEnd !== c.year ? `${c.year}–${String(c.yearEnd).slice(2)}` : `${c.year}`,
+  })));
+  const best = Math.max(0, ...all.map(c => c.cover));
+  if (best < 0.3) return { list: [], pick: '' };
+  const list = all.filter(c => c.cover >= best * 0.75).sort((a, b) => b.year - a.year || a.res - b.res);
+  return { list, pick: list.find(c => c.cover >= best - 0.04).id };
 }

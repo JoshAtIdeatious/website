@@ -17,6 +17,13 @@ export function Workbench() {
           <div className="sheet__busy" id="busy" role="status"><i />Loading map</div>
         </div>
         <div className="hint" id="hint" role="status" hidden>Tap the map to place the marker<button type="button" id="hint-cancel">Cancel</button></div>
+        <div className="photo" id="photo" hidden>
+          <button type="button" className="photo__open" id="change-photo" aria-expanded="false" aria-controls="photo-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2.500 8 12 13l9.500-5zM2.500 12.500l9.500 5 9.500-5M2.500 16.500l9.500 5 9.500-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" /></svg><span>Change photo</span></button>
+          <div className="photo__menu" id="photo-menu" hidden>
+            <div className="photo__list" id="photos" role="group" aria-label="Photo" />
+            <p className="small" id="soft" hidden>This photo will look soft in print at this zoom. Zoom out or choose an aerial photo.</p>
+          </div>
+        </div>
         <div className="tools">
           <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
           <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
@@ -62,10 +69,6 @@ export function Workbench() {
             <div id="tone" hidden>
               <h3>Background</h3>
               <Seg group="tone" options={[['light', 'Light'], ['dark', 'Dark']]} />
-            </div>
-            <div id="photo-pick" hidden>
-              <h3>Year of photo</h3>
-              <div className="chips" id="photos" />
             </div>
             <h3>Shape</h3>
             <Seg group="shape" options={[['portrait', 'Portrait'], ['landscape', 'Landscape']]} />

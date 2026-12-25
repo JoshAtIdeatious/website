@@ -312,7 +312,7 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
 
   // img.fill picks the photos that fill the gaps (LINZ's latest aerials unless set). img.fillPaint (raster paint
   // settings) tones them to match the chosen set, so the join doesn't show.
-  if (img.fillGaps && img.base !== 'aerial' && !img.base.startsWith('eox')) {
+  if (img.fillGaps && img.base !== 'aerial' && img.base !== 'blend' && !img.base.startsWith('eox')) {
     sources.fill = img.fill ? baseSource(img.fill, key, ts, img) : { type: 'raster', tiles: [tileUrl('aerial', key)], tileSize: ts, maxzoom: 22 };
     layers.push({ id: 'fill', type: 'raster', source: 'fill', paint: { 'raster-opacity': img.opacity, 'raster-saturation': img.saturation, 'raster-contrast': img.contrast, ...brightness(img.brightness), 'raster-fade-duration': 0, ...img.fillPaint } });
   }
