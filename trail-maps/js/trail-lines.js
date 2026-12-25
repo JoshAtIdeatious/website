@@ -52,25 +52,6 @@ export function trailLines(id, base, shown, s, roadWidth = 0) {
   ];
 }
 
-// The small title: the trails' orange with a white outline, and the triangle trail marker on its
-// left. Set ctx.font first (ts is its size); x and y are the top left corner.
-export function drawMarkedTitle(ctx, text, x, y, ts, color = TRAIL_COLORS.walk) {
-  const h = ts * 0.92, tx = x + markerWidth(ts);
-  ctx.save(); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.lineJoin = 'round';
-  const cap = ctx.measureText('A').actualBoundingBoxAscent, base = y + h / 2 + cap / 2;
-  const marker = new Path2D(`M${x} ${y}L${x + h * 0.82} ${y + h / 2}L${x} ${y + h}Z`);
-  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = ts * 0.15;
-  ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = ts * 0.25;
-  ctx.stroke(marker); ctx.strokeText(text, tx, base);
-  ctx.shadowColor = 'transparent';
-  ctx.fillStyle = color;
-  ctx.strokeStyle = color; ctx.lineWidth = ts * 0.02;
-  ctx.fill(marker); ctx.stroke(marker); ctx.fillText(text, tx, base);
-  ctx.restore();
-}
-// The marker and the gap after it.
-export const markerWidth = ts => ts * (0.92 * 0.82 + 0.42);
-
 // Where to write "4WD access". Real tracks bend too tightly for words, so this returns short
 // straightened lines beside a few of the longest, spread out over the sheet.
 // mm: how many degrees of latitude one millimetre of paper covers.
