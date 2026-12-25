@@ -310,9 +310,10 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
   };
   const layers = [{ id: 'bg', type: 'background', paint: { 'background-color': '#e8e4da' } }];
 
+  // img.fillPaint (raster paint settings) tones the filler to match the chosen set, so the join doesn't show.
   if (img.fillGaps && img.base !== 'aerial' && !img.base.startsWith('eox')) {
     sources.fill = { type: 'raster', tiles: [tileUrl('aerial', key)], tileSize: ts, maxzoom: 22 };
-    layers.push({ id: 'fill', type: 'raster', source: 'fill', paint: { 'raster-opacity': img.opacity, 'raster-saturation': img.saturation, 'raster-contrast': img.contrast, ...brightness(img.brightness), 'raster-fade-duration': 0 } });
+    layers.push({ id: 'fill', type: 'raster', source: 'fill', paint: { 'raster-opacity': img.opacity, 'raster-saturation': img.saturation, 'raster-contrast': img.contrast, ...brightness(img.brightness), 'raster-fade-duration': 0, ...img.fillPaint } });
   }
   layers.push({
     id: 'base', type: 'raster', source: 'base',
