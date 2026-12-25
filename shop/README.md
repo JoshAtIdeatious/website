@@ -47,6 +47,7 @@ Canvas sides show the map carrying on past its edge, because mirroring the edge 
 - MapLibre is held at 4.7.1 because prints are drawn with that version. `npm audit` flags it for a hole in its popups and credits box; the builder uses neither, so keep it that way.
 - The map turns to any angle but stays flat (Josh wants 2D). `turn` in a design is which way is up, in degrees clockwise from north; when it isn't north, a very small compass joins the key.
 - Styles are the shop's two plus Blank, light or dark (`TONES` in `design.js`): the trails on plain paper, in their usual colours.
+- Outline (Trails step) is there for Josh to compare white and black trail outlines with today's. Once one is picked, make it the look and take the switch out (`OUTLINES` in `design.js`).
 - One large marker can be placed. No customer routes or GPX: Josh had them taken out (2026-12-25).
 - Wording: plain labels that say what a thing does. No jokes or chat (Josh).
 - No Season step: the winter imagery only covers Milford to Wānaka, and isn't online.

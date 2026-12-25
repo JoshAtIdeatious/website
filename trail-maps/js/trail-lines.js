@@ -65,7 +65,7 @@ function fineLines(id, base, packed, uses, s) {
   const filter = ['all', packed, ['!=', ['get', '_4wd_road'], true], ['any', ...uses.map(u => u.filter)]];
   const line = (name, c, width) => ({ id: `${id}-fine${name}`, type: 'line', ...base, filter,
     layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c, 'line-width': width * k, 'line-opacity': s.opacity } });
-  return [...(s.casing ? [line('-casing', s.casingColor, FINE.width + FINE.casing * 2)] : []), line('', color, FINE.width)];
+  return [...(s.casing ? [line('-casing', s.casingColor, FINE.width + (s.fineCasing || FINE.casing) * 2)] : []), line('', color, FINE.width)];
 }
 
 // Which trails are packed so tightly on this sheet that their lines would run together: the _ids
@@ -228,16 +228,16 @@ export const markerWidth = ts => ts * (0.92 + 0.36);
 
 // The key: what each line colour means, straight on the map with no panel behind it. Black outlines,
 // like the title's, keep it readable on dark photos and pale drawn maps alike. Set ctx.font first
-// (fs is its size); x and bottom are its bottom left corner. rows are [use, words, outline colour if not black].
+// (fs is its size); x and bottom are its bottom left corner. rows are [use, words, outline colour if not black, and the sample line's if different].
 export const TRAIL_KEY = [['walk', 'Walking'], ['bike', 'Bike-friendly'], ['fourwd', FOURWD_LABEL]];
 export function drawTrailKey(ctx, x, bottom, fs, colors = TRAIL_COLORS, rows = TRAIL_KEY) {
   const row = fs * 1.65, len = fs * 1.9, thick = fs * 0.3, edge = fs * 0.09;
   ctx.save(); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.lineJoin = ctx.lineCap = 'round';
   const cap = ctx.measureText('A').actualBoundingBoxAscent;
-  rows.forEach(([use, words, outline = '#000000'], i) => {
+  rows.forEach(([use, words, outline = '#000000', lineOutline], i) => {
     const y = bottom - row * (rows.length - i - 0.5), color = colors[use] || TRAIL_COLORS[use];
     const line = new Path2D(`M${x + thick / 2} ${y}L${x + len} ${y}`);
-    ctx.strokeStyle = outline; ctx.lineWidth = thick + edge * 2; ctx.stroke(line);
+    ctx.strokeStyle = lineOutline || outline; ctx.lineWidth = thick + edge * (lineOutline ? 3 : 2); ctx.stroke(line);
     ctx.strokeStyle = color; ctx.lineWidth = thick; ctx.stroke(line);
     ctx.strokeStyle = outline; ctx.lineWidth = edge * 2.2; ctx.strokeText(words, x + len + fs * 0.7, y + cap / 2);
     ctx.fillStyle = color; ctx.fillText(words, x + len + fs * 0.7, y + cap / 2);

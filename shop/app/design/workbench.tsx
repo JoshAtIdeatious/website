@@ -82,6 +82,8 @@ export function Workbench() {
               <div className="swatches" data-group="trails.colour" id="trail-colours" />
               <h3>Line width</h3>
               <Seg group="trails.weight" options={[['fine', 'Fine'], ['regular', 'Regular'], ['bold', 'Bold']]} />
+              <h3>Outline</h3>
+              <Seg group="trails.outline" options={[['standard', 'Standard'], ['white', 'White'], ['black', 'Black']]} />
             </div>
             <h3>Also show</h3>
             <div className="checks">

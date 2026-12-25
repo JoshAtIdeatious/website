@@ -31,12 +31,16 @@ export const TRAIL_COLOURS = {
   forest: { label: 'Forest', walk: '#1f5a3d', bike: '#e08a55', casing: '#ffffff' },
   ink: { label: 'Ink', walk: '#22362c', bike: '#2f86b5', casing: '#ffffff' },
 };
+// A bolder white or black outline on every trail. Josh is comparing them, and one will become the only look: then drop
+// this list, trails.outline and its switch in shop/app/design/workbench.tsx.
+export const OUTLINES = { standard: null, white: '#ffffff', black: '#000000' };
+const OUTLINE_WIDTH = 0.85, OUTLINE_FINE = 0.4;      // beside TRAIL_STYLE's 0.45, and 0.22 where trails are packed
 export const WEIGHTS = { fine: 0.7, regular: 1, bold: 1.45 };
 
 // Clean, like every map in the shop: just the map and its trails. Names are there to switch on.
 export const DEFAULT_DESIGN = {
   v: 1, at: [168.6626, -45.0112], km: 16, turn: 0, shape: 'portrait', look: 'satellite', tone: 'light', photo: 'otago-2017-2019-0.3m',
-  trails: { show: 'all', colour: 'pastel', weight: 'regular', names: false },
+  trails: { show: 'all', colour: 'pastel', weight: 'regular', outline: 'standard', names: false },
   show: { places: false, peaks: false, huts: false, roads: true, contours: false, fourwd: true },
   title: 'Adventure Trails', subtitle: '', font: 'bold', key: true, marker: null,
 };
@@ -73,6 +77,7 @@ export function cleanDesign(input) {
       show: oneOf(t.show, ['all', 'walk', 'bike', 'none'], D.trails.show),
       colour: oneOf(t.colour, Object.keys(TRAIL_COLOURS), D.trails.colour),
       weight: oneOf(t.weight, Object.keys(WEIGHTS), D.trails.weight),
+      outline: oneOf(t.outline, Object.keys(OUTLINES), D.trails.outline),
       names: bool(t.names, D.trails.names),
     },
     show: Object.fromEntries(Object.keys(D.show).map(k => [k, bool(s[k], D.show[k])])),
@@ -163,6 +168,11 @@ const lineWidths = ({ trails, km, look }) => {
   const w = trailWeight(trails, km), k = w / TRAIL_STYLE.width, drawn = look === 'illustrated';
   return { width: w * (drawn ? DRAWN.widen : 1), casingWidth: k * (drawn ? DRAWN.casingWidth : TRAIL_STYLE.casingWidth) };
 };
+// Only the drawing uses this. Crowding is judged on the standard outline, so the same trails go fine whichever is chosen.
+const outlineOf = design => {
+  const color = OUTLINES[design.trails.outline], k = trailWeight(design.trails, design.km) / TRAIL_STYLE.width;
+  return color ? { casingColor: color, casingWidth: k * OUTLINE_WIDTH, fineCasing: OUTLINE_FINE } : {};
+};
 const usesOf = ({ trails: T, show, km }) => [...(T.show === 'all' ? ['walk', 'bike'] : T.show === 'none' ? [] : [T.show]), ...(show.fourwd && km <= WIDE ? ['4wd'] : [])];
 
 // Two things depend on every trail on the sheet: where "4WD access" goes, and which trails are packed
@@ -231,7 +241,7 @@ export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
   if (uses.length) add('osm-all', 'Trails', {
     ...TRAIL_STYLE, uses, fine: found.fine, fineScale: NOMINAL * WEIGHTS[T.weight], color: col.walk, bikeColor: col.bike, show: T.show === 'none' ? 'all' : T.show,
     // Trails that follow a road run beside it. With no roads drawn, those stretches would look like tracks.
-    hideRoads: !show.roads && T.show !== 'bike', hideTracks: true, ...lineWidths(design), casingColor: col.casing,
+    hideRoads: !show.roads && T.show !== 'bike', hideTracks: true, ...lineWidths(design), casingColor: col.casing, ...outlineOf(design),
     labels: T.names && T.show !== 'none', labelWhat: km > 350 ? 'famous' : km > 45 ? 'routes' : 'names', labelSize: km > 350 ? 10 : 9.5,
     labelColor: '#22302a', labelFont: 'Open Sans Bold',
   });
@@ -375,10 +385,10 @@ export function drawDesign(ctx, state, geo) {
   ctx.restore();
 
   // The key, bottom left: a row for each kind of line on this map.
-  const col = TRAIL_COLOURS[d.trails.colour], edgeOf = col.casing === '#ffffff' ? '#ffffff' : undefined;
+  const col = TRAIL_COLOURS[d.trails.colour], edgeOf = col.casing === '#ffffff' ? '#ffffff' : undefined, outline = OUTLINES[d.trails.outline] || undefined;
   const colours = { walk: col.walk, bike: col.bike, '4wd': TRAIL_COLORS.fourwd }, rows = [];
   for (const use of usesOf(d)) {
-    if (use === '4wd') { if (found.any4wd) rows.push([use, FOURWD_LABEL]); } else rows.push([use, use === 'walk' ? 'Walking' : 'Bike-friendly', edgeOf]);
+    if (use === '4wd') { if (found.any4wd) rows.push([use, FOURWD_LABEL, undefined, outline]); } else rows.push([use, use === 'walk' ? 'Walking' : 'Bike-friendly', edgeOf, outline]);
   }
   const fs = u * 1.15;
   if (d.key && rows.length) {
