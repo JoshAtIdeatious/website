@@ -12,7 +12,7 @@ export default function Home() {
       <section className="hero">
         <HeroVideo />
         <div className="hero__card">
-          <h1>For your wall, your heart, and your next adventure.</h1>
+          <h1>For planning your next adventure, and remembering every trail.</h1>
           <p>Trail maps of your part of New Zealand, printed to order in very high resolution.</p>
           <Link className="button" href="#regions">Find your region<Marker /></Link>
         </div>

@@ -178,3 +178,20 @@ export function alignLines(features) {
   items.forEach((f, i) => { if (flip[i]) f.geometry = { ...f.geometry, coordinates: f.geometry.coordinates.slice().reverse() }; });
   return features;
 }
+
+// The small title: the trails' orange with a black outline, and the triangle trail marker on its
+// left, pointing up. Set ctx.font first (ts is its size); x and y are the top left corner.
+export function drawMarkedTitle(ctx, text, x, y, ts, color = TRAIL_COLORS.walk) {
+  const h = ts * 0.92, tx = x + markerWidth(ts);
+  ctx.save(); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.lineJoin = 'round';
+  const cap = ctx.measureText('A').actualBoundingBoxAscent, base = y + h / 2 + cap / 2;
+  const marker = new Path2D(`M${x} ${y + h * 0.91}L${x + h / 2} ${y + h * 0.09}L${x + h} ${y + h * 0.91}Z`);
+  ctx.strokeStyle = '#000000'; ctx.lineWidth = ts * 0.15;
+  ctx.stroke(marker); ctx.strokeText(text, tx, base);
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color; ctx.lineWidth = ts * 0.02;
+  ctx.fill(marker); ctx.stroke(marker); ctx.fillText(text, tx, base);
+  ctx.restore();
+}
+// The marker and the gap after it.
+export const markerWidth = ts => ts * (0.92 + 0.36);
