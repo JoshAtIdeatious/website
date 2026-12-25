@@ -29,7 +29,8 @@ function tileLonLat(z, x, y) {
   const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI;
   return [lon, lat];
 }
-async function seaMask(z, x, y, w, h, signal) {
+// LINZ's height in metres for each pixel of a tile (NaN where it has none), or null.
+export async function linzHeights(z, x, y, w, h, signal) {
   const [w0, n0] = tileLonLat(z, x, y), [e0, s0] = tileLonLat(z, x + 1, y + 1);
   const inNZ = e0 > 165 && w0 < 179.5 && n0 > -48.5 && s0 < -33.5;   // not the Chathams: the DEM leaves them out
   if (!inNZ || !fxKey) return null;
@@ -43,19 +44,22 @@ async function seaMask(z, x, y, w, h, signal) {
     g.imageSmoothingEnabled = false;
     const sw = bmp.width / n, sh = bmp.height / n;
     g.drawImage(bmp, (x - px * n) * sw, (y - py * n) * sh, sw, sh, 0, 0, w, h);
-    const d = g.getImageData(0, 0, w, h).data, m = new Uint8Array(w * h);
-    let any = false;
-    for (let i = 0, p = 0; p < m.length; i += 4, p++) {
-      const el = -10000 + (d[i] * 65536 + d[i + 1] * 256 + d[i + 2]) * 0.1;
-      if (d[i + 3] > 0 && el <= 0.05) { m[p] = 1; any = true; }
-    }
-    return any ? m : null;
+    const d = g.getImageData(0, 0, w, h).data, el = new Float32Array(w * h);
+    for (let i = 0, p = 0; p < el.length; i += 4, p++) el[p] = d[i + 3] ? -10000 + (d[i] * 65536 + d[i + 1] * 256 + d[i + 2]) * 0.1 : NaN;
+    return el;
   } catch { return null; }
+}
+async function seaMask(...tile) {
+  const el = await linzHeights(...tile);
+  if (!el?.some(h => h <= 0.05)) return null;
+  return Uint8Array.from(el, h => h <= 0.05 ? 1 : 0);
 }
 
 export function registerFx() {
   if (registered) return;
   registered = true;
+  registerFade();
+  registerHills();
   maplibregl.addProtocol('fx', async (params, abort) => {
     // fx://<mode>/<strength>/<z>/<x>/<y>@<real tile url>
     const m = params.url.match(/^fx:\/\/(\w+)\/([\d.]+)\/(\d+)\/(\d+)\/(\d+)@(.+)$/);
@@ -85,6 +89,99 @@ export function registerFx() {
     g.putImageData(im, 0, 0);
     const blob = await c.convertToBlob({ type: 'image/png' });
     return { data: await blob.arrayBuffer() };
+  });
+}
+
+// ---- Soft joins ----------------------------------------------------------------------
+// Where a LINZ set stops part way across a sheet, fade it out over some kilometres instead of
+// leaving a hard edge against the photos that fill the gap. fade = { from, to, km }: two
+// [lon, lat] points along a straight edge, with the set on the right-hand side going from one to the other.
+// For an edge that isn't straight, fade = { area, km }: the corners of a shape drawn just inside the
+// set. Run it well past the sheet on the sides where the set carries on.
+export const fadeTiles = (tiles, { from, to, area, km }) => tiles.map(t => `fade://${[...(area ? area.flat() : [...from, ...to]), km].join(',')}/{z}/{x}/{y}@${t}`);
+
+// How many km inside the faded set a point is (negative = outside), for the numbers in a fade:// address.
+function fadeDepth(p) {
+  let mid = 0;
+  for (let i = 1; i < p.length; i += 2) mid += p[i];
+  const kx = 111.32 * Math.cos(mid / (p.length / 2) * Math.PI / 180), ky = 111.32;
+  if (p.length === 4) {
+    const dx = (p[2] - p[0]) * kx, dy = (p[3] - p[1]) * ky, d = Math.hypot(dx, dy);
+    return (lon, lat) => ((p[3] - lat) * ky * dx - (p[2] - lon) * kx * dy) / d;
+  }
+  const c = [];
+  for (let i = 0; i < p.length; i += 2) c.push([p[i] * kx, p[i + 1] * ky]);
+  return (lon, lat) => {
+    const X = lon * kx, Y = lat * ky;
+    let best = Infinity, inside = false;
+    for (let i = 0, j = c.length - 1; i < c.length; j = i++) {
+      const [ax, ay] = c[i], [bx, by] = c[j], dx = bx - ax, dy = by - ay;
+      const t = Math.max(0, Math.min(1, ((X - ax) * dx + (Y - ay) * dy) / (dx * dx + dy * dy)));
+      best = Math.min(best, Math.hypot(X - ax - t * dx, Y - ay - t * dy));
+      if (ay > Y !== by > Y && X < ax + (Y - ay) / dy * dx) inside = !inside;
+    }
+    return inside ? best : -best;
+  };
+}
+function registerFade() {
+  maplibregl.addProtocol('fade', async (params, abort) => {
+    const m = params.url.match(/^fade:\/\/([-\d.,]+)\/(\d+)\/(\d+)\/(\d+)@(.+)$/);
+    if (!m) throw new Error('bad fade url');
+    const shape = m[1].split(',').map(Number), km = shape.pop(), [z, x, y] = [+m[2], +m[3], +m[4]];
+    const depth = fadeDepth(shape), [w, n] = tileLonLat(z, x, y), [e, s] = tileLonLat(z, x + 1, y + 1);
+    const mid = depth((w + e) / 2, (n + s) / 2), reach = Math.hypot((e - w) * 111.32 * Math.cos(n * Math.PI / 180), (n - s) * 111.32) / 2 * 1.02;
+    if (mid + reach <= 0) return { data: await emptyTile() };
+    const res = await fetchRetry(unwrapNet(m[5]), { signal: abort.signal });
+    if (!res.ok) throw new Error(`tile ${res.status}`);
+    const blob = await res.blob();
+    if (res.status === 204 || !blob.size) return { data: await emptyTile() };
+    if (mid - reach >= km) return { data: await blob.arrayBuffer() };
+    const bmp = await createImageBitmap(blob), c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext('2d');
+    g.drawImage(bmp, 0, 0);
+    const im = g.getImageData(0, 0, c.width, c.height);
+    // Depth changes smoothly, so it is measured every 1/16 of a tile and filled in between.
+    const N = 16, grid = [];
+    for (let j = 0; j <= N; j++) for (let k = 0; k <= N; k++) grid.push(depth(w + (e - w) * k / N, n + (s - n) * j / N));
+    for (let j = 0, i = 3; j < c.height; j++) {
+      const v = (j + 0.5) / c.height * N, r = Math.floor(v), fv = v - r;
+      for (let k = 0; k < c.width; k++, i += 4) {
+        const u = (k + 0.5) / c.width * N, q = Math.floor(u), fu = u - q, o = r * (N + 1) + q;
+        const d = (grid[o] * (1 - fu) + grid[o + 1] * fu) * (1 - fv) + (grid[o + N + 1] * (1 - fu) + grid[o + N + 2] * fu) * fv;
+        const t = Math.min(1, Math.max(0, d / km));
+        im.data[i] *= t * t * (3 - 2 * t);
+      }
+    }
+    g.putImageData(im, 0, 0);
+    return { data: await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer() };
+  });
+}
+
+// ---- Even hills ----------------------------------------------------------------------
+// Elevation for the illustrated look: AWS's open Terrain Tiles, which hold LINZ's single 8 m survey of the whole country
+// (CC BY 4.0, covered by the LINZ credit). LINZ's own tiles join detailed surveys to coarse ones, and up close the joins
+// print as straight dark lines. AWS's are wrong in the fiords though, with sea floor and false hills in the water, so
+// ground below 20 m is LINZ's, changing smoothly to AWS's by 100 m. Finer than zoom 14 AWS's only repeat themselves.
+export const HILLS = { type: 'raster-dem', tiles: ['hills://{z}/{x}/{y}'], maxzoom: 14, encoding: 'terrarium' };
+function registerHills() {
+  maplibregl.addProtocol('hills', async (params, abort) => {
+    const res = await fetchRetry(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${params.url.slice(8)}.png`, { signal: abort.signal });
+    if (!res.ok) throw new Error(`tile ${res.status}`);
+    const blob = await res.blob(), bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    const c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(bmp, 0, 0);
+    const im = g.getImageData(0, 0, c.width, c.height), d = im.data;
+    const height = i => d[i] * 256 + d[i + 1] + d[i + 2] / 256 - 32768;
+    let low = false;
+    for (let i = 0; i < d.length && !low; i += 4) low = height(i) < 150;
+    if (!low) return { data: await blob.arrayBuffer() };   // nowhere near the sea
+    const [z, x, y] = params.url.slice(8).split('/').map(Number), linz = await linzHeights(z, x, y, c.width, c.height, abort.signal);
+    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+      const l = linz?.[p] ?? NaN, t = Number.isNaN(l) ? 1 : Math.min(1, Math.max(0, (l - 20) / 80)), k = t * t * (3 - 2 * t);
+      const v = Math.max(0, k === 1 ? height(i) : l * (1 - k) + height(i) * k) + 32768;
+      d[i] = v >> 8; d[i + 1] = v & 255; d[i + 2] = (v % 1) * 256;
+    }
+    g.putImageData(im, 0, 0);
+    return { data: await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer() };
   });
 }
 
@@ -296,7 +393,11 @@ function paintSea(im, { x, y, k, colour, alpha, glow, coast, trustPhoto }) {
 
 let emptyPng = null;
 async function emptyTile() {
-  if (!emptyPng) emptyPng = await (await new OffscreenCanvas(1, 1).convertToBlob({ type: 'image/png' })).arrayBuffer();
+  if (!emptyPng) {
+    const c = new OffscreenCanvas(1, 1);
+    c.getContext('2d');                                // convertToBlob throws on a canvas that never had a context
+    emptyPng = await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer();
+  }
   return emptyPng.slice(0);
 }
 
@@ -485,6 +586,10 @@ export function applyLook(style, look) {
     const bg = style.layers.find(l => l.id === 'bg');
     bg.paint['background-color'] = '#a9cfe8';       // sea; land is drawn on top
     style.layers.splice(1, 0, ...illustratedLayers());
+    // Lakes go over the hill shading: elevation surveys disagree a little about a lake's level, and the shading
+    // draws those joins as faint lines and squares across the water.
+    const shade = style.layers.findIndex(l => l.id === 'hillshade');
+    if (shade > 0) style.layers.splice(style.layers.findIndex(l => l.id === 'ill-water'), 0, ...style.layers.splice(shade, 1));
     return style;
   }
 

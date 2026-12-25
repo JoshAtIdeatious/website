@@ -1,4 +1,5 @@
 // Print geometry, high-resolution tiled rendering, map furniture and file encoding.
+import { isWinter } from './season.js';
 import { TRAIL_COLORS, drawMarkedTitle, drawTrailKey } from './trail-lines.js';
 import { buildStyle, attachIcons, DASHES, ROAD_CLASSES, roadLook, effectiveLook, bikeStripe } from './style.js';
 import { GRADES } from './sources.js';
@@ -545,11 +546,15 @@ export async function drawFurniture(ctx, state, geo) {
     if (p.creditsPlacement === 'clear') {
       ctx.save(); bare(attrSize);
       ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+      if (isWinter(state) && !drawn) { ctx.shadowColor = 'rgba(20,28,36,0.95)'; ctx.shadowBlur = attrSize * 0.35; }   // white words on snow
       let y = by + credit.h;
       const lines = [[credit.cl, 500, attrSize, credit.lh], [credit.fl, 400, fineSize, credit.flh]];
       for (const [ls, weight, size, lh] of lines.reverse()) {
         ctx.font = `${weight} ${size}px "Barlow", sans-serif`;
-        for (const l of [...ls].reverse()) { y -= lh; ctx.fillText(l, X + tw - margin, y + lh / 2); }
+        for (const l of [...ls].reverse()) {
+          y -= lh;
+          for (let n = isWinter(state) && !drawn ? 3 : 1; n--;) ctx.fillText(l, X + tw - margin, y + lh / 2);
+        }
       }
       ctx.restore();
     } else {

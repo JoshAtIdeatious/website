@@ -25,6 +25,6 @@ const count = readdirSync(dir).filter(f => f.endsWith('.tmap.json')).length
 const { print } = saved.state
 print.paper = 'A1'
 if (print.scaleMode !== 'fixed') console.warn('Tip: use “Lock current scale” in the Studio first, or the print may cover a different area than you saw.')
-saved.shop = { region, slug, title, blurb: blurb || before?.blurb || print.subtitle || '', order: before?.order ?? count + 1, status: before?.status ?? 'draft', detail: before?.detail ?? saved.state.view.center }
+saved.shop = { region, slug, title, blurb: blurb || before?.blurb || print.subtitle || '', order: before?.order ?? count + 1, looks: before?.looks ?? { 'satellite-summer': 'draft', 'illustrated-summer': 'draft' } }
 writeFileSync(out, JSON.stringify(saved, null, 1))
 console.log(`${before ? 'Updated' : 'Added'} ${title} at /${region}${count >= 6 && !before ? '. That region already has six, so only the first six by "order" show.' : ''}`)

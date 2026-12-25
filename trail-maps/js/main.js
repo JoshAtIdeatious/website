@@ -4,6 +4,7 @@ import { TRAIL_COLORS } from './trail-lines.js';
 import { buildStyle, attachIcons, FONTS, DASHES, ROAD_CLASSES, PLACE_CATS, roadLook, OSM_ROADS_QUERY, bikeStripe } from './style.js';
 import { checkData, register as registerPmtiles } from './data.js';
 import { registerNet } from './net.js';
+import { registerSeason, isWinter, WINTER_CREDIT } from './season.js';
 import { registerFx, setFxKey, LOOKS, SEA_DEFAULT } from './looks.js';
 import { printGeometry, boundsOf, niceScale, renderPrint, encode, pdfWriter, tileScaleFor, worldFile, download, paperSize } from './export.js';
 
@@ -18,6 +19,7 @@ const DEFAULTS = {
   terrain: { hillshade: false, hillshadeStrength: 0.35, contours: false, contourColor: '#c8691a', contourOpacity: 0.7, labels: true },
   labelFont: 'Open Sans Bold',
   look: { mode: 'photo', strength: 1 },
+  season: 'summer',                         // 'winter' needs the tiles tools/build-season.py makes
   sea: { natural: true, colour: SEA_DEFAULT, glow: 0.45 },
   places: {
     halo: '#ffffff', haloWidth: 1.6,
@@ -81,6 +83,7 @@ let topo = null;
 // state changes made before the map finishes loading are still applied.
 registerNet();
 registerFx();
+registerSeason();
 setFxKey(key);
 registerPmtiles();
 const initialStyle = buildStyle(state, { key });
@@ -975,9 +978,10 @@ async function imageryProviders(id) {
   return p;
 }
 
+const filledByEox = () => !!state.imagery.fillGaps && !!state.imagery.fill?.startsWith('eox');
 function activeSources() {
   const s = new Set(['linz']);
-  if (state.imagery.base.startsWith('eox')) s.add('eox');
+  if ((state.imagery.base.startsWith('eox') || filledByEox()) && !isWinter(state)) s.add('eox');
   if (state.imagery.base === 's2') s.add('copernicus');
   for (const L of state.layers) if (L.visible) s.add(L.source);
   return [...s];
@@ -988,9 +992,11 @@ function activeSources() {
 function shortCredits(base) {
   const srcs = activeSources(), names = ['LINZ'], out = [];
   if (state.look.mode !== 'illustrated') {
-    if (base.licence === 'eox') names.unshift('Sentinel-2 cloudless 2016 by EOX (Copernicus data)');
+    if (isWinter(state)) { /* its own credit, below */ }
+    else if (base.licence === 'eox' || filledByEox()) names.unshift('Sentinel-2 cloudless 2016 by EOX (Copernicus data)');
     else if (base.licence === 'copernicus') out.push('Contains modified Copernicus Sentinel data');
   }
+  if (isWinter(state)) out.push(WINTER_CREDIT);
   if (srcs.includes('doc')) names.push('DOC');
   out.push(`© ${names.join(', ')} (CC BY 4.0)`);
   // OpenStreetMap asks for its web address in full on anything printed.
@@ -1006,7 +1012,7 @@ async function buildCredits() {
   const parts = [];
   const illustrated = state.look.mode === 'illustrated';
   if (illustrated) parts.push('Map data: Toitū Te Whenua LINZ topographic data, CC BY 4.0');
-  else if (base.licence === 'eox') parts.push(LICENCES.eox.credit);
+  else if (base.licence === 'eox') { if (!isWinter(state)) parts.push(LICENCES.eox.credit); }
   else if (base.licence === 'copernicus') {
     const s = state.imagery.s2, y1 = (s.from || '').slice(0, 4), y2 = (s.to || '').slice(0, 4);
     parts.push(`Satellite imagery: contains modified Copernicus Sentinel data ${y1 === y2 ? y1 : `${y1}–${y2}`}, via Microsoft Planetary Computer`);
@@ -1016,6 +1022,7 @@ async function buildCredits() {
   const isTopo = /topo\d/.test(base.id);
   parts.push(`${isTopo ? 'Topographic map' : 'Imagery'}: ${imgName}${providers.length ? ` (${providers.join(', ')})` : ''} – Toitū Te Whenua LINZ, CC BY 4.0`);
   }
+  if (isWinter(state)) parts.push(WINTER_CREDIT);
   const srcs = activeSources();
   if (!illustrated && (state.terrain.contours || state.terrain.labels || state.terrain.hillshade || state.layers.some(l => l.visible && l.source === 'linz'))) parts.push('Topographic data: LINZ, CC BY 4.0');
   if (srcs.includes('osm')) parts.push('© OpenStreetMap contributors (ODbL)');

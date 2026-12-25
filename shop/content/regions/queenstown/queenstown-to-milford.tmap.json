@@ -1,0 +1,121 @@
+{
+ "app": "trail-map-studio",
+ "version": 1,
+ "shop": {
+  "region": "queenstown",
+  "slug": "queenstown-to-milford",
+  "order": 5,
+  "title": "Queenstown to Milford Sound",
+  "blurb": "Over the Main Divide to the sea, by the Routeburn, Greenstone, Caples, Hollyford and Milford tracks.",
+  "looks": {
+   "satellite-summer": "draft",
+   "illustrated-summer": "draft",
+   "satellite-winter": "draft",
+   "illustrated-winter": "draft"
+  },
+  "places": [
+   "Queenstown",
+   "Frankton",
+   "Arthurs Point",
+   "Kelvin Heights",
+   "Ben Lomond",
+   "Bob’s Peak",
+   "Arrowtown",
+   "Lake Hayes",
+   "Jacks Point",
+   "Coronet Peak",
+   "The Remarkables",
+   "Moke Lake",
+   "Coronet Loop",
+   "Twin Rivers Trail",
+   "Milford Sound",
+   "Glenorchy",
+   "Kinloch",
+   "Paradise",
+   "Skippers",
+   "Macetown",
+   "The Divide",
+   "Key Summit",
+   "Mackinnon Pass",
+   "Homer Tunnel",
+   "Lake Marian",
+   "Milford Track",
+   "Routeburn Track",
+   "Greenstone Track",
+   "Caples Track",
+   "Hollyford Track",
+   "Fiordland"
+  ]
+ },
+ "state": {
+  "view": {
+   "center": [
+    168.27,
+    -44.815
+   ],
+   "zoom": 11
+  },
+  "layers": [
+   {
+    "id": "t",
+    "preset": "osm-all",
+    "name": "Trails",
+    "source": "osm",
+    "kind": "line",
+    "visible": true,
+    "style": {
+     "color": "#ff5a2b",
+     "width": 1.6,
+     "opacity": 1,
+     "dash": "solid",
+     "casing": true,
+     "casingColor": "#3a1a10",
+     "casingWidth": 0.6,
+     "labels": false,
+     "labelSize": 11,
+     "labelColor": "#1b1b1b",
+     "colorBy": "single",
+     "bike": "color",
+     "bikeColor": "#ffd21f",
+     "show": "all",
+     "hideRoads": false,
+     "labelFont": "Open Sans Bold",
+     "hideTracks": true
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   }
+  ],
+  "print": {
+   "paper": "A1",
+   "orientation": "landscape",
+   "dpi": 300,
+   "scaleMode": "fixed",
+   "scale": 108000,
+   "title": "Queenstown to Milford Sound",
+   "subtitle": "",
+   "format": "pdf",
+   "quality": "target",
+   "targetMB": 150,
+   "legendScale": "0.75",
+   "creditsPlacement": "strip"
+  },
+  "terrain": {
+   "labels": false,
+   "hillshade": false,
+   "contours": false
+  },
+  "imagery": {
+   "base": "eox-s2-2016",
+   "brightness": 0.04
+  },
+  "sea": {
+   "natural": true,
+   "colour": "#0c2440",
+   "glow": 0.12
+  }
+ }
+}

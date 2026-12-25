@@ -1,27 +1,47 @@
 // The shop's content. Every folder in content/regions is a region page, and every
-// saved Trail Map Studio project in it (*.tmap.json) is a map on that page.
+// saved Trail Map Studio project in it (*.tmap.json) is a map on that page, in one or more looks (looks.ts).
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileName, inLook, type LookKey, type Season, type Style } from './looks.ts'
 import type { Material, Orientation, Price, Size } from './products.ts'
 
 export const MAPS_PER_REGION = 6
 
-export type MapItem = {
-  region: string
-  slug: string
-  title: string
-  blurb: string
-  order: number
-  /** Josh checks each map at full print detail before it goes live. Drafts show on the site but can't be bought with a live Stripe key. */
+/** One way a map is drawn. Each is its own print, so each is checked and sold on its own. */
+export type Look = {
+  style: Style
+  season: Season
+  /** Josh checks each look of each map at full print detail before it goes live. Drafts show on the site but can't be bought with a live Stripe key. */
   status: 'live' | 'draft'
-  orientation: Orientation
-  scale: number
+  /** what its pictures and print files are called */
+  file: string
   image: string
   /** the sheet with MARGIN of extra map all round, and its top left corner in detail (lib/pictures.ts) */
   sheet: string
   corner: string
 }
-export type Region = { slug: string; name: string; area: string; intro: string; maps: MapItem[] }
+/** A map in one of its looks. */
+export type MapItem = Look & {
+  region: string
+  slug: string
+  title: string
+  /** the title with its style, and its season where there's a choice of them */
+  name: string
+  blurb: string
+  order: number
+  orientation: Orientation
+  scale: number
+  looks: Look[]
+  /** towns, tracks and peaks on it, for finding it by */
+  places: string[]
+  /** its page, with this look chosen */
+  href: string
+}
+export type Region = {
+  slug: string; name: string; area: string; intro: string; maps: MapItem[]
+  /** maps that were renamed or merged: old slug to "slug" or "slug/style" */
+  moved?: Record<string, string>
+}
 
 const ROOT = join(process.cwd(), 'content')
 const read = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
@@ -45,22 +65,28 @@ export function getRegion(slug: string): Region | null {
 }
 
 function toMap({ shop, state }: any, region: string): MapItem {
-  return {
-    region, slug: shop.slug, title: shop.title, blurb: shop.blurb, order: shop.order ?? 99, status: shop.status ?? 'draft',
-    orientation: state.print.orientation, scale: state.print.scale,
-    image: `/maps/${region}/${shop.slug}.webp`, sheet: `/maps/${region}/${shop.slug}-sheet.webp`, corner: `/maps/${region}/${shop.slug}-corner.webp`,
-  }
+  const drawn = read(join(ROOT, 'drawn.json'))          // changes with the picture, so no cache shows an old one
+  const { slug, title, blurb } = shop, { orientation, scale } = state.print
+  const looks = Object.entries(shop.looks as Record<LookKey, Look['status']>).map(([key, status]): Look => {
+    const [style, season] = key.split('-') as [Style, Season], file = fileName(slug, key), at = `/maps/${region}/${file}`, v = `?v=${drawn[`${region}/${file}`]}`
+    return { style, season, status, file, image: `${at}.webp${v}`, sheet: `${at}-sheet.webp${v}`, corner: `${at}-corner.webp${v}` }
+  })
+  return inLook({ region, slug, title, blurb, order: shop.order ?? 99, places: shop.places ?? [], orientation, scale, looks }, looks[0])
 }
 
-export function findMap(region: unknown, slug: unknown): MapItem | null {
+/** The map in the look asked for. Asking for none gets its first; asking for one it hasn't gets nothing. */
+export function findMap(region: unknown, slug: unknown, style?: unknown, season?: unknown): MapItem | null {
   if (typeof region !== 'string' || typeof slug !== 'string') return null
-  return getRegion(region)?.maps.find(m => m.slug === slug) ?? null
+  const found = getRegion(region), [now, movedStyle] = (found?.moved?.[slug] ?? slug).split('/')
+  const map = found?.maps.find(m => m.slug === now), want = style ?? movedStyle
+  const look = map?.looks.find(l => (!want || l.style === want) && (!season || l.season === season))
+  return map && look ? inLook(map, look) : null
 }
 
-/** The maps on the home page, as "region/map" in content/home.json. One that's gone is skipped. */
+/** The maps on the home page, as "region/map" or "region/map/style" in content/home.json. One that's gone is skipped. */
 export function exampleMaps(): MapItem[] {
   const { examples } = read(join(ROOT, 'home.json')) as { examples: string[] }
-  return examples.map(e => findMap(...(e.split('/') as [string, string]))).filter(m => m !== null)
+  return examples.map(e => findMap(...(e.split('/') as [string, string, string?]))).filter(m => m !== null)
 }
 
 export const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`

@@ -1,0 +1,95 @@
+{
+ "app": "trail-map-studio",
+ "version": 1,
+ "shop": {
+  "region": "queenstown",
+  "slug": "queenstown-up-close",
+  "order": 2,
+  "title": "Queenstown Up Close",
+  "blurb": "Town, Ben Lomond, the bike park and Frankton Arm, close enough to find your street.",
+  "looks": {
+   "satellite-summer": "draft",
+   "illustrated-summer": "draft",
+   "satellite-winter": "draft",
+   "illustrated-winter": "draft"
+  },
+  "places": [
+   "Queenstown",
+   "Frankton",
+   "Arthurs Point",
+   "Kelvin Heights",
+   "Ben Lomond",
+   "Bob’s Peak",
+   "Queenstown Hill",
+   "Fernhill",
+   "Queenstown Bike Park",
+   "Shotover River"
+  ]
+ },
+ "state": {
+  "view": {
+   "center": [
+    168.675,
+    -45.022
+   ],
+   "zoom": 11
+  },
+  "layers": [
+   {
+    "id": "t",
+    "preset": "osm-all",
+    "name": "Trails",
+    "source": "osm",
+    "kind": "line",
+    "visible": true,
+    "style": {
+     "color": "#ff5a2b",
+     "width": 2.2,
+     "opacity": 1,
+     "dash": "solid",
+     "casing": true,
+     "casingColor": "#3a1a10",
+     "casingWidth": 0.6,
+     "labels": false,
+     "labelSize": 11,
+     "labelColor": "#1b1b1b",
+     "colorBy": "single",
+     "bike": "color",
+     "bikeColor": "#ffd21f",
+     "show": "all",
+     "hideRoads": false,
+     "labelFont": "Open Sans Bold",
+     "hideTracks": true
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   }
+  ],
+  "print": {
+   "paper": "A1",
+   "orientation": "landscape",
+   "dpi": 300,
+   "scaleMode": "fixed",
+   "scale": 17500,
+   "title": "Queenstown Up Close",
+   "subtitle": "",
+   "format": "pdf",
+   "quality": "target",
+   "targetMB": 150,
+   "legendScale": "0.75",
+   "creditsPlacement": "strip"
+  },
+  "terrain": {
+   "labels": false,
+   "hillshade": false,
+   "contours": false
+  },
+  "imagery": {
+   "base": "otago-2017-2019-0.3m",
+   "fillGaps": false
+  }
+ }
+}

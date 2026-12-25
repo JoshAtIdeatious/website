@@ -4,50 +4,56 @@
  "shop": {
   "region": "queenstown",
   "slug": "queenstown-to-wanaka",
-  "order": 3,
-  "status": "draft",
+  "order": 4,
   "title": "Queenstown to Wānaka",
   "blurb": "Two towns, the ranges between them, and all the ways over.",
-  "detail": [
-   169.1,
-   -44.7
+  "looks": {
+   "satellite-summer": "draft",
+   "illustrated-summer": "draft",
+   "satellite-winter": "draft",
+   "illustrated-winter": "draft"
+  },
+  "places": [
+   "Queenstown",
+   "Frankton",
+   "Arthurs Point",
+   "Kelvin Heights",
+   "Ben Lomond",
+   "Bob’s Peak",
+   "Arrowtown",
+   "Lake Hayes",
+   "Jacks Point",
+   "Coronet Peak",
+   "The Remarkables",
+   "Moke Lake",
+   "Coronet Loop",
+   "Twin Rivers Trail",
+   "Wānaka",
+   "Lake Wānaka",
+   "Albert Town",
+   "Cardrona",
+   "Gibbston",
+   "Cromwell",
+   "Bannockburn",
+   "Skippers",
+   "Macetown",
+   "Motatapu",
+   "Treble Cone",
+   "Roys Peak",
+   "Crown Range",
+   "Lake Dunstan",
+   "Kawarau Gorge"
   ]
  },
  "state": {
   "view": {
    "center": [
-    168.9,
-    -44.86
+    168.885,
+    -44.85
    ],
-   "zoom": 10
+   "zoom": 11
   },
   "layers": [
-   {
-    "id": "h",
-    "preset": "doc-huts",
-    "name": "DOC huts",
-    "source": "doc",
-    "kind": "point",
-    "visible": true,
-    "style": {
-     "color": "#d9480f",
-     "size": 6,
-     "opacity": 1,
-     "casing": true,
-     "casingColor": "#ffffff",
-     "labels": true,
-     "labelSize": 11,
-     "labelColor": "#1b1b1b",
-     "icon": "hut",
-     "colorBy": "single",
-     "labelFont": "Open Sans Bold"
-    },
-    "data": null,
-    "mode": "tiles",
-    "modeChosen": true,
-    "expanded": false,
-    "attribution": ""
-   },
    {
     "id": "t",
     "preset": "osm-all",
@@ -57,7 +63,7 @@
     "visible": true,
     "style": {
      "color": "#ff5a2b",
-     "width": 1.8,
+     "width": 1.35,
      "opacity": 1,
      "dash": "solid",
      "casing": true,
@@ -86,9 +92,9 @@
    "orientation": "portrait",
    "dpi": 300,
    "scaleMode": "fixed",
-   "scale": 110000,
+   "scale": 85000,
    "title": "Queenstown to Wānaka",
-   "subtitle": "The trails between two lakes",
+   "subtitle": "",
    "format": "pdf",
    "quality": "target",
    "targetMB": 150,
@@ -96,9 +102,34 @@
    "creditsPlacement": "strip"
   },
   "terrain": {
-   "labels": true,
+   "labels": false,
    "hillshade": false,
    "contours": false
+  },
+  "imagery": {
+   "base": "otago-2017-2019-0.3m",
+   "fillGaps": true,
+   "fillPaint": {
+    "raster-saturation": -0.45,
+    "raster-contrast": 0.362,
+    "raster-brightness-min": 0.225,
+    "raster-brightness-max": 0.838,
+    "raster-hue-rotate": 15
+   },
+   "fade": {
+    "from": [
+     169.2442,
+     -44.9
+    ],
+    "to": [
+     168.9271,
+     -45.25
+    ],
+    "km": 5
+   }
+  },
+  "sea": {
+   "natural": false
   }
  }
 }

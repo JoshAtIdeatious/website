@@ -4,50 +4,53 @@
  "shop": {
   "region": "queenstown",
   "slug": "wakatipu-lake-trails",
-  "order": 2,
-  "status": "draft",
-  "title": "Wakatipu Lake Trails",
+  "order": 3,
+  "title": "Lake Wakatipu",
   "blurb": "The whole lake on one sheet, with every trail that climbs away from it.",
-  "detail": [
-   168.7,
-   -45.0
+  "looks": {
+   "satellite-summer": "draft",
+   "illustrated-summer": "draft",
+   "satellite-winter": "draft",
+   "illustrated-winter": "draft"
+  },
+  "places": [
+   "Queenstown",
+   "Frankton",
+   "Arthurs Point",
+   "Kelvin Heights",
+   "Ben Lomond",
+   "Bob’s Peak",
+   "Arrowtown",
+   "Lake Hayes",
+   "Jacks Point",
+   "Coronet Peak",
+   "The Remarkables",
+   "Moke Lake",
+   "Coronet Loop",
+   "Twin Rivers Trail",
+   "Glenorchy",
+   "Kinloch",
+   "Kingston",
+   "Gibbston",
+   "Paradise",
+   "Skippers",
+   "Macetown",
+   "Walter Peak",
+   "Routeburn Track",
+   "Greenstone Track",
+   "Caples Track",
+   "Crown Range"
   ]
  },
  "state": {
   "view": {
    "center": [
-    168.56,
+    168.635,
     -45.03
    ],
    "zoom": 10
   },
   "layers": [
-   {
-    "id": "h",
-    "preset": "doc-huts",
-    "name": "DOC huts",
-    "source": "doc",
-    "kind": "point",
-    "visible": true,
-    "style": {
-     "color": "#d9480f",
-     "size": 6,
-     "opacity": 1,
-     "casing": true,
-     "casingColor": "#ffffff",
-     "labels": true,
-     "labelSize": 11,
-     "labelColor": "#1b1b1b",
-     "icon": "hut",
-     "colorBy": "single",
-     "labelFont": "Open Sans Bold"
-    },
-    "data": null,
-    "mode": "tiles",
-    "modeChosen": true,
-    "expanded": false,
-    "attribution": ""
-   },
    {
     "id": "t",
     "preset": "osm-all",
@@ -87,7 +90,7 @@
    "dpi": 300,
    "scaleMode": "fixed",
    "scale": 110000,
-   "title": "Wakatipu Lake Trails",
+   "title": "Lake Wakatipu",
    "subtitle": "Queenstown, Arrowtown, Glenorchy and Kinloch",
    "format": "pdf",
    "quality": "target",
@@ -96,9 +99,81 @@
    "creditsPlacement": "strip"
   },
   "terrain": {
-   "labels": true,
+   "labels": false,
    "hillshade": false,
    "contours": false
+  },
+  "imagery": {
+   "base": "otago-2017-2019-0.3m",
+   "fillGaps": true,
+   "fill": "eox-s2-2016",
+   "fade": {
+    "area": [
+     [
+      167.4083,
+      -44.0337
+     ],
+     [
+      167.4083,
+      -44.9869
+     ],
+     [
+      168.2369,
+      -45.0367
+     ],
+     [
+      168.2369,
+      -45.3249
+     ],
+     [
+      168.266,
+      -45.3366
+     ],
+     [
+      168.3671,
+      -45.3663
+     ],
+     [
+      168.4155,
+      -45.3632
+     ],
+     [
+      168.6442,
+      -45.3749
+     ],
+     [
+      168.741,
+      -45.3824
+     ],
+     [
+      168.807,
+      -45.3935
+     ],
+     [
+      168.9829,
+      -45.1868
+     ],
+     [
+      169.5195,
+      -44.6376
+     ],
+     [
+      169.5195,
+      -44.0337
+     ]
+    ],
+    "km": 4
+   },
+   "fillPaint": {
+    "raster-saturation": -0.381,
+    "raster-contrast": 0.455,
+    "raster-brightness-min": 0.4,
+    "raster-brightness-max": 1,
+    "raster-hue-rotate": 15
+   }
+  },
+  "sea": {
+   "natural": false
   }
  }
 }

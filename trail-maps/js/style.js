@@ -3,7 +3,8 @@ import { GLYPHS, tileUrl, demUrl, topoVectorUrl, baseSource } from './linz.js';
 import { GRADES, PRESETS } from './sources.js';
 import { TILES_URL, ROADS_URL } from './data.js';
 import { trailLines } from './trail-lines.js';
-import { applyLook, fxTiles, SEA_DEFAULT } from './looks.js';
+import { applyLook, fxTiles, fadeTiles, HILLS, SEA_DEFAULT } from './looks.js';
+import { applyWinter, isWinter } from './season.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
@@ -310,9 +311,10 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
   };
   const layers = [{ id: 'bg', type: 'background', paint: { 'background-color': '#e8e4da' } }];
 
-  // img.fillPaint (raster paint settings) tones the filler to match the chosen set, so the join doesn't show.
+  // img.fill picks the photos that fill the gaps (LINZ's latest aerials unless set). img.fillPaint (raster paint
+  // settings) tones them to match the chosen set, so the join doesn't show.
   if (img.fillGaps && img.base !== 'aerial' && !img.base.startsWith('eox')) {
-    sources.fill = { type: 'raster', tiles: [tileUrl('aerial', key)], tileSize: ts, maxzoom: 22 };
+    sources.fill = img.fill ? baseSource(img.fill, key, ts, img) : { type: 'raster', tiles: [tileUrl('aerial', key)], tileSize: ts, maxzoom: 22 };
     layers.push({ id: 'fill', type: 'raster', source: 'fill', paint: { 'raster-opacity': img.opacity, 'raster-saturation': img.saturation, 'raster-contrast': img.contrast, ...brightness(img.brightness), 'raster-fade-duration': 0, ...img.fillPaint } });
   }
   layers.push({
@@ -331,11 +333,14 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
     }
     layers[0].paint['background-color'] = colour;
   }
+  if (img.fade && sources.fill) sources.base = { ...sources.base, tiles: fadeTiles(sources.base.tiles, img.fade) };
   // Flat-colour looks need relief to read as terrain, so they always get hillshade.
   const shade = t.hillshade || lookMode === 'illustrated' || lookMode === 'poster';
   const shadeStrength = t.hillshade ? t.hillshadeStrength : 0.35;
   if (shade) {
-    sources.dem = { type: 'raster-dem', tiles: [demUrl(key)], tileSize: ts, maxzoom: 18, encoding: 'mapbox' };
+    // The illustrated look wants smooth, even hills: see HILLS.
+    sources.dem = lookMode === 'illustrated' ? { ...HILLS, tileSize: ts }
+      : { type: 'raster-dem', tiles: [demUrl(key)], tileSize: ts, maxzoom: 18, encoding: 'mapbox' };
     layers.push({
       id: 'hillshade', type: 'hillshade', source: 'dem',
       paint: {
@@ -411,7 +416,10 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
   }
   layers.push(...pointLs);
 
-  return applyLook({ version: 8, glyphs: GLYPHS, sources, layers }, look);
+  const style = applyLook({ version: 8, glyphs: GLYPHS, sources, layers }, look);
+  if (!isWinter(state) || !['photo', 'illustrated'].includes(lookMode) || /topo\d/.test(img.base)) return style;
+  const linzPhoto = img.base !== 's2' && !img.base.startsWith('eox');
+  return applyWinter(style, { illustrated: lookMode === 'illustrated', aerial: linzPhoto ? [...new Set([img.base, 'aerial'])].map(b => tileUrl(b, key)) : null, tileSize: ts });
 }
 
 // ---- Icons -------------------------------------------------------------------------
