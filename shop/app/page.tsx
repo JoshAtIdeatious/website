@@ -1,6 +1,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { exampleMaps, getRegion, money, prices, regionSlugs, type MapItem } from '../lib/catalogue.ts'
+import { MapCredit } from './credit.tsx'
 import { HeroVideo } from './hero-video.tsx'
 import { Marker } from './layout.tsx'
 
@@ -17,11 +18,11 @@ export default function Home() {
         <HeroVideo />
         <div className="hero__card">
           <h1>For planning your next adventure, and remembering every trail.</h1>
-          <p>Trail maps of your part of New Zealand, printed to order in very high resolution.</p>
+          <p>Trail maps of your part of New Zealand, made for your wall.</p>
           <Link className="button" href="#regions">Find your region<Marker /></Link>
         </div>
       </section>
-      <p className="hero__credit"><a href="https://cloudless.eox.at">EOxCloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 &amp; 2017), CC BY 4.0. Imagery: Toitū Te Whenua LINZ, CC BY 4.0, contains modified Copernicus Sentinel data. Trails © OpenStreetMap contributors.</p>
+      <p className="credit"><a href="https://cloudless.eox.at">EOxCloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 &amp; 2017), CC BY 4.0. LINZ imagery contains modified Copernicus Sentinel data. <MapCredit /></p>
 
       {examples.length > 0 && (
         <section className="examples">

@@ -12,6 +12,7 @@
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
+main { padding-bottom: clamp(2.5rem, 6vw, 4.5rem); }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1.0625rem/1.55 'Overpass Variable', system-ui, sans-serif; }
 h1, h2 { margin: 0; line-height: 1.08; font-weight: 750; letter-spacing: -.022em; text-wrap: balance; }
 h1 { font-size: clamp(2.1rem, 4.2vw, 3.3rem); }
@@ -39,9 +40,6 @@ legend { padding: 0; font-weight: 700; margin-bottom: .6rem; }
 .top nav { display: flex; gap: clamp(1rem, 3vw, 2rem); }
 .top nav a { color: var(--ink); text-decoration: none; font-weight: 600; padding: .5rem 0; }
 .top nav a:hover { text-decoration: underline; }
-.foot { margin-top: 5rem; padding: 2.5rem clamp(1rem, 4vw, 3rem); background: var(--ink); color: #dce7de; font-size: .92rem; display: grid; gap: .8rem; }
-.foot a { color: inherit; }
-.foot p { max-width: 70ch; }
 
 /* Home */
 /* As tall as the 16:9 film where the window allows, so little of it is cropped. */
@@ -52,8 +50,9 @@ video.hero__film { opacity: 0; transition: opacity .6s; }
 video.hero__film[data-started] { opacity: 1; }
 .hero__toggle { position: relative; order: 1; flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 50%; background: var(--paper); box-shadow: 0 0 0 1px #22362c1f, 0 10px 30px #22362c2e; color: var(--ink); cursor: pointer; }
 .hero__toggle svg { width: 1.1rem; fill: currentColor; }
-.hero__credit { padding: .6rem clamp(1rem, 4vw, 3rem) 0; font-size: .8rem; color: #4d6458; }
-.hero__credit a { color: inherit; }
+.credit { padding: .6rem clamp(1rem, 4vw, 3rem) 0; font-size: .8rem; color: #4d6458; }
+.credit a { color: inherit; }
+.credit--end { margin-top: 3.5rem; }
 .hero__card { position: relative; background: var(--paper); box-shadow: 0 0 0 1px #22362c1f, 0 10px 30px #22362c2e; border-radius: 14px; padding: clamp(1.5rem, 3.5vw, 2.75rem); max-width: 35rem; display: grid; gap: 1.1rem; justify-items: start; }
 /* Sheets share a row at one height: each grows by its own width-to-height ratio. */
 .examples { padding: clamp(3rem, 7vw, 5.5rem) clamp(1rem, 4vw, 3rem) 0; display: grid; gap: 1.8rem; }

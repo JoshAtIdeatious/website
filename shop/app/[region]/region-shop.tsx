@@ -68,7 +68,7 @@ export function RegionShop({ region, prices }: { region: Region; prices: Omit<Pr
         <button type="button" className="button" onClick={buy} disabled={state.busy}>{state.busy ? 'Opening payment…' : 'Buy this map'}</button>
       </div>
       {state.error && <p className="error" role="alert">{state.error}</p>}
-      <p className="small">Made to order. Pay by card through Stripe, no account needed.</p>
+      <p className="small">Made to order by Ideatious. Pay by card through Stripe, no account needed.</p>
       <aside className="custom">
         <h2>Not quite your spot?</h2>
         <p>We’ll make one centred on your place, your ride or your hut.</p>
