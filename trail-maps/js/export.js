@@ -1,6 +1,6 @@
 // Print geometry, high-resolution tiled rendering, map furniture and file encoding.
 import { isWinter } from './season.js';
-import { TRAIL_COLORS, drawMarkedTitle, drawTrailKey } from './trail-lines.js';
+import { TRAIL_COLORS, drawMarkedTitle, drawTrailKey, TRAIL_KEY } from './trail-lines.js';
 import { buildStyle, attachIcons, DASHES, ROAD_CLASSES, roadLook, effectiveLook, bikeStripe } from './style.js';
 import { GRADES } from './sources.js';
 import { LEGEND_KEYS } from './looks.js';
@@ -329,9 +329,9 @@ export async function drawFurniture(ctx, state, geo) {
     ctx.shadowColor = drawn ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.75)'; ctx.shadowBlur = size * 0.4;
   };
   if (p.showTitle && p.title && p.titleStyle === 'small') {
-    const ts = unit * 2.2, font = `700 ${ts}px "Libre Caslon Text", "Times New Roman", serif`;
-    try { await document.fonts.load(font); } catch { /* falls back to Times */ }
-    ctx.save(); ctx.font = font; drawMarkedTitle(ctx, p.title, X + margin, Y + margin, ts, p.titleColor); ctx.restore();
+    const ts = unit * 2.2, font = `700 ${ts}px "Barlow Condensed", sans-serif`, title = p.title.toLocaleUpperCase('en-NZ');   // the same as the map builder's bold title
+    try { await document.fonts.load(font, title); } catch { /* falls back to a plain sans */ }
+    ctx.save(); ctx.font = font; ctx.letterSpacing = `${ts * 0.09}px`; drawMarkedTitle(ctx, title, X + margin, Y + margin, ts, p.titleColor); ctx.restore();
     topY = Y + margin + ts * 1.5;
   } else if (p.showTitle && p.title) {
     const ts = unit * 6, ss = unit * 2.6;
@@ -568,7 +568,8 @@ export async function drawFurniture(ctx, state, geo) {
     const fs = unit * 1.15, font = `700 ${fs}px "Libre Caslon Text", "Times New Roman", serif`;
     const t = state.layers.find(l => l.visible && l.kind === 'line' && l.style.bike === 'uses')?.style || {};
     try { await document.fonts.load(font); } catch { /* falls back to Times */ }
-    ctx.save(); ctx.font = font; drawTrailKey(ctx, X + margin, Y + th - margin, fs, { walk: t.color, bike: t.bikeColor, fourwd: t.fourwdColor }); ctx.restore();
+    ctx.save(); ctx.font = font; drawTrailKey(ctx, X + margin, Y + th - margin, fs, { walk: t.color, bike: t.bikeColor, fourwd: t.fourwdColor },
+      TRAIL_KEY.map(([use, words]) => [use, words, undefined, t.casingColor])); ctx.restore();
   }
 
   if (p.showCropMarks && geo.paper.bleed > 0) {
