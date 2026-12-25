@@ -10,7 +10,19 @@
   "looks": {
    "satellite-summer": "draft",
    "illustrated-summer": "draft"
-  }
+  },
+  "places": [
+   "Queenstown",
+   "Frankton",
+   "Arthurs Point",
+   "Kelvin Heights",
+   "Ben Lomond",
+   "Bob’s Peak",
+   "Queenstown Hill",
+   "Fernhill",
+   "Queenstown Bike Park",
+   "Shotover River"
+  ]
  },
  "state": {
   "view": {

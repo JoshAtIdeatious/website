@@ -13,13 +13,12 @@ if (!['preview', 'wrap', 'master'].includes(mode) || !config || !out) { console.
 // Shop maps are just the map and its trails, with one small title and a small key to the line colours. The credits stay, small and see-through: the data licences need them.
 const CLEAN = { title: 'Adventure Trails', titleStyle: 'small', showTitle: true, showLegend: false, showKey: true, showScale: false, showNorth: false,
   showAttribution: true, shortCredits: true, creditsEdited: false, creditsPlacement: 'clear', legendScale: '0.5' };
-// The saved map, with the look's settings over the top of its own.
+// A look is Studio settings to lay over the map's own, plus "trails": { widen, casingWidth } where lines need help standing out.
+const LOOK = process.env.LOOK || 'satellite-summer';
+const { trails: TRAILS = {}, ...over } = LOOK === 'satellite-summer' ? {} : JSON.parse(readFileSync(join(__dirname, '../content/looks', `${LOOK}.json`), 'utf8'));
 function project() {
-  const saved = JSON.parse(readFileSync(config, 'utf8')), look = process.env.LOOK || 'satellite-summer';
-  if (look !== 'satellite-summer') {
-    const over = JSON.parse(readFileSync(join(__dirname, '../content/looks', `${look}.json`), 'utf8'));
-    for (const [k, v] of Object.entries(over)) saved.state[k] = Array.isArray(v) || typeof v !== 'object' ? v : { ...saved.state[k], ...v };
-  }
+  const saved = JSON.parse(readFileSync(config, 'utf8'));
+  for (const [k, v] of Object.entries(over)) saved.state[k] = Array.isArray(v) || typeof v !== 'object' ? v : { ...saved.state[k], ...v };
   return { name: 'map.tmap.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(saved)) };
 }
 const RESIZE = { A0: ['A0', Math.SQRT2], A2: ['A2', Math.SQRT1_2] }[process.env.PAPER], BLEED = 3, SIDES = 40, WRAP = 50; // mm. WRAP is MARGIN in lib/pictures.ts
@@ -32,7 +31,7 @@ const RESIZE = { A0: ['A0', Math.SQRT2], A2: ['A2', Math.SQRT1_2] }[process.env.
   await p.waitForFunction(() => window.__tm && window.__map?.loaded(), null, { timeout: 120000 });
   await p.setInputFiles('#proj-open', project());
   await p.waitForFunction(() => __tm.state.print.title && __tm.state.print.scaleMode === 'fixed', null, { timeout: 30000 });
-  await p.evaluate(async ([mode, dpi, limit, resize, bleed, wrap, clean]) => {
+  await p.evaluate(async ([mode, dpi, limit, resize, bleed, wrap, clean, { widen = 1, ...trails }]) => {
     const pr = __tm.state.print;
     Object.assign(pr, clean, { bleed: { master: bleed, wrap }[mode] || 0, showCropMarks: false });
     // Every size shows the same area as the A1, so the scale changes with the paper.
@@ -40,14 +39,14 @@ const RESIZE = { A0: ['A0', Math.SQRT2], A2: ['A2', Math.SQRT1_2] }[process.env.
     // One look for every shop map: walking, biking and 4WD lines side by side, and white roads over them.
     const { TRAIL_STYLE, ROAD_STYLE } = await import('./js/trail-lines.js');
     const layers = __tm.state.layers;
-    for (const L of layers) if (L.kind === 'line' && L.source === 'osm') L.style = { ...L.style, ...TRAIL_STYLE, width: L.style.width };
+    for (const L of layers) if (L.kind === 'line' && L.source === 'osm') L.style = { ...L.style, ...TRAIL_STYLE, ...trails, width: L.style.width * widen };
     layers.unshift({ id: 'roads', name: 'Roads', source: 'osm', kind: 'roads', mode: 'tiles', visible: true, status: 'ok', attribution: '', style: ROAD_STYLE });
     __tm.syncMap();
     window.__tmPartLimit = limit;                     // software GPUs draw huge frames blank
     if (mode === 'preview') Object.assign(pr, { dpi: dpi || 60, format: 'jpg', quality: '0.9' });
     if (mode === 'wrap') Object.assign(pr, { dpi: dpi || 120, format: 'jpg', quality: '0.92' });
     if (mode === 'master') Object.assign(pr, { dpi: dpi || 300, format: 'pdf' });
-  }, [mode, +(dpiArg || 0), +(process.env.TM_PART_LIMIT || 2048), RESIZE, process.env.SIDES ? SIDES : BLEED, WRAP, CLEAN]);
+  }, [mode, +(dpiArg || 0), +(process.env.TM_PART_LIMIT || 2048), RESIZE, process.env.SIDES ? SIDES : BLEED, WRAP, CLEAN, TRAILS]);
   // Write "4WD access" beside a few of the longest 4WD roads. That needs the whole sheet's roads loaded, so look at all of it once.
   await p.setViewportSize({ width: 1700, height: 1300 });
   const words = await p.evaluate(async () => {

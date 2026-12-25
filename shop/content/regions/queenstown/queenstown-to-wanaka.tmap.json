@@ -10,7 +10,38 @@
   "looks": {
    "satellite-summer": "draft",
    "illustrated-summer": "draft"
-  }
+  },
+  "places": [
+   "Queenstown",
+   "Frankton",
+   "Arthurs Point",
+   "Kelvin Heights",
+   "Ben Lomond",
+   "Bob’s Peak",
+   "Arrowtown",
+   "Lake Hayes",
+   "Jacks Point",
+   "Coronet Peak",
+   "The Remarkables",
+   "Moke Lake",
+   "Coronet Loop",
+   "Twin Rivers Trail",
+   "Wānaka",
+   "Lake Wānaka",
+   "Albert Town",
+   "Cardrona",
+   "Gibbston",
+   "Cromwell",
+   "Bannockburn",
+   "Skippers",
+   "Macetown",
+   "Motatapu",
+   "Treble Cone",
+   "Roys Peak",
+   "Crown Range",
+   "Lake Dunstan",
+   "Kawarau Gorge"
+  ]
  },
  "state": {
   "view": {

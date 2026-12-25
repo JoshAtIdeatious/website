@@ -10,7 +10,35 @@
   "looks": {
    "satellite-summer": "draft",
    "illustrated-summer": "draft"
-  }
+  },
+  "places": [
+   "Queenstown",
+   "Frankton",
+   "Arthurs Point",
+   "Kelvin Heights",
+   "Ben Lomond",
+   "Bob’s Peak",
+   "Arrowtown",
+   "Lake Hayes",
+   "Jacks Point",
+   "Coronet Peak",
+   "The Remarkables",
+   "Moke Lake",
+   "Coronet Loop",
+   "Twin Rivers Trail",
+   "Glenorchy",
+   "Kinloch",
+   "Kingston",
+   "Gibbston",
+   "Paradise",
+   "Skippers",
+   "Macetown",
+   "Walter Peak",
+   "Routeburn Track",
+   "Greenstone Track",
+   "Caples Track",
+   "Crown Range"
+  ]
  },
  "state": {
   "view": {

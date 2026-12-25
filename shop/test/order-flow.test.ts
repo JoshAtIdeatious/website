@@ -86,7 +86,7 @@ test('Each size and material is charged at its own price and named on the paymen
 })
 
 test('Unknown maps, sizes and odd paths are refused', async () => {
-  for (const o of [{ map: 'nope' }, { size: 'A9' }, { material: 'gold' }, { size: 'A0', material: 'framed' }, { region: '../..' }, { map: null }]) assert.equal((await buy(o)).status, 400)
+  for (const o of [{ map: 'nope' }, { size: 'A9' }, { material: 'gold' }, { style: 'watercolour' }, { season: 'autumn' }, { size: 'A0', material: 'framed' }, { region: '../..' }, { map: null }]) assert.equal((await buy(o)).status, 400)
   assert.equal(calls.length, 0)
 })
 
@@ -98,7 +98,7 @@ test('A live key can’t sell unchecked maps or unconfirmed prices', async () =>
     assert.equal(notForSale({ ...maps[0], status }, { ...prices()[0], confirmed }, 'sk_live_x') === null, status === 'live' && confirmed)
 
   process.env.STRIPE_SECRET_KEY = 'sk_live_x'
-  for (const m of maps.filter(m => m.status !== 'live')) assert.equal((await buy({ map: m.slug })).status, 409)
+  for (const m of maps) for (const l of m.looks.filter(l => l.status !== 'live')) assert.equal((await buy({ map: m.slug, style: l.style, season: l.season })).status, 409)
   assert.equal(calls.length, 0)
 })
 
@@ -108,7 +108,7 @@ test('A paid order is emailed once with the print file, address and quantity', a
   assert.equal(outbox.length, 1)
   const { subject, text, to } = outbox[0].body
   assert.deepEqual(to, ['owner@shop.test'])
-  assert.match(subject, /Queenstown Trails A1 print × 2/)
+  assert.match(subject, /Queenstown and Arrowtown, satellite.* A1 print × 2/)
   for (const s of ['https://files.test/q.pdf', '1 Test St', 'Queenstown 9300', 'cafe-name', '$158.00 NZD']) assert.ok(text.includes(s), s)
 })
 
@@ -118,6 +118,47 @@ test('A canvas order says so, and asks for its own print file', async () => {
   await event()
   assert.match(outbox[0].body.subject, /A1 canvas/)
   assert.match(outbox[0].body.text, /none saved yet/)
+})
+
+test('An illustrated map is named, linked and printed as itself', async () => {
+  await buy({ style: 'illustrated' })
+  const b = calls[0].body
+  assert.match(b.get('line_items[0][price_data][product_data][name]')!, /, illustrated/)
+  assert.match(b.get('line_items[0][price_data][product_data][images][0]')!, /queenstown-trails-illustrated\.webp$/)
+  assert.match(b.get('cancel_url')!, /map=queenstown-trails&style=illustrated&season=summer&size=A1/)
+  Object.assign(session.metadata, { style: 'illustrated', season: 'summer' })
+  await event()
+  assert.match(outbox[0].body.subject, /, illustrated/)
+  assert.match(outbox[0].body.text, /none saved yet/)              // the satellite file must not go out instead
+  process.env.PRINT_FILES = '{"queenstown-trails-illustrated-A1":"https://files.test/i.pdf"}'
+  paymentMeta = {}; await event()
+  assert.ok(outbox[1].body.text.includes('https://files.test/i.pdf'))
+})
+
+test('Every look on sale has its pictures and settings, and old map names still find their map', async () => {
+  const { existsSync } = await import('node:fs')
+  const { exampleMaps, findMap, getRegion } = await import('../lib/catalogue.ts')
+  const { maps, moved } = getRegion('queenstown')!
+  for (const m of maps) for (const l of m.looks) {
+    for (const f of [l.image, l.sheet, l.corner]) assert.ok(existsSync(`public${f}`), f)
+    if (`${l.style}-${l.season}` !== 'satellite-summer') assert.ok(existsSync(`content/looks/${l.style}-${l.season}.json`))
+  }
+  for (const old of Object.keys(moved!)) assert.ok(findMap('queenstown', old), old)
+  assert.equal(findMap('queenstown', 'wakatipu-illustrated')!.file, 'wakatipu-lake-trails-illustrated')
+  assert.equal(exampleMaps().length, 3)
+})
+
+test('Regions are found by name or by a place on them', async () => {
+  const { getRegion } = await import('../lib/catalogue.ts')
+  const { findRegions } = await import('../lib/search.ts')
+  const { maps } = getRegion('queenstown')!, find = (s: string) => findRegions(maps, s).map(f => f.map.slug)
+  assert.equal(find('').length, maps.length)
+  assert.deepEqual(find('wanaka'), ['queenstown-to-wanaka'])
+  assert.deepEqual(find('  Milford '), ['queenstown-to-milford'])
+  assert.equal(find('ben lomond')[0], 'queenstown-up-close')
+  assert.deepEqual(find('routeburn').sort(), ['queenstown-to-milford', 'wakatipu-lake-trails'])
+  assert.deepEqual(find('Taupō'), [])
+  assert.deepEqual(find('?!'), [])
 })
 
 test('Forged and unpaid events send nothing', async () => {

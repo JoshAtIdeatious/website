@@ -10,7 +10,40 @@
   "looks": {
    "satellite-summer": "draft",
    "illustrated-summer": "draft"
-  }
+  },
+  "places": [
+   "Queenstown",
+   "Frankton",
+   "Arthurs Point",
+   "Kelvin Heights",
+   "Ben Lomond",
+   "Bob’s Peak",
+   "Arrowtown",
+   "Lake Hayes",
+   "Jacks Point",
+   "Coronet Peak",
+   "The Remarkables",
+   "Moke Lake",
+   "Coronet Loop",
+   "Twin Rivers Trail",
+   "Milford Sound",
+   "Glenorchy",
+   "Kinloch",
+   "Paradise",
+   "Skippers",
+   "Macetown",
+   "The Divide",
+   "Key Summit",
+   "Mackinnon Pass",
+   "Homer Tunnel",
+   "Lake Marian",
+   "Milford Track",
+   "Routeburn Track",
+   "Greenstone Track",
+   "Caples Track",
+   "Hollyford Track",
+   "Fiordland"
+  ]
  },
  "state": {
   "view": {

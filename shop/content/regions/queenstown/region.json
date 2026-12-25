@@ -1,5 +1,10 @@
 {
  "name": "Queenstown",
  "area": "Tāhuna and the Wakatipu Basin",
- "intro": "Maps of the trails around Queenstown, made for your wall."
+ "intro": "Choose your patch, how it’s drawn, and how it hangs on your wall.",
+ "moved": {
+  "queenstown-bike-trails": "queenstown-up-close",
+  "queenstown-watercolour": "queenstown-trails/illustrated",
+  "wakatipu-illustrated": "wakatipu-lake-trails/illustrated"
+ }
 }

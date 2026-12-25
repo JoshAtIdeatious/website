@@ -10,7 +10,26 @@
   "looks": {
    "satellite-summer": "draft",
    "illustrated-summer": "draft"
-  }
+  },
+  "places": [
+   "Queenstown",
+   "Frankton",
+   "Arthurs Point",
+   "Kelvin Heights",
+   "Ben Lomond",
+   "Bob’s Peak",
+   "Arrowtown",
+   "Lake Hayes",
+   "Jacks Point",
+   "Coronet Peak",
+   "The Remarkables",
+   "Moke Lake",
+   "Coronet Loop",
+   "Twin Rivers Trail",
+   "Crown Range",
+   "Lake Alta",
+   "Wharehuanui Trail"
+  ]
  },
  "state": {
   "view": {
