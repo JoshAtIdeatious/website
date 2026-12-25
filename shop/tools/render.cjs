@@ -44,6 +44,12 @@ const RESIZE = { A0: ['A0', Math.SQRT2], A2: ['A2', Math.SQRT1_2] }[process.env.
     const [w, h] = pr.orientation === 'portrait' ? [A[1], A[0]] : A, mm = pr.scale / 1000 / 111200;   // degrees of latitude per mm
     const map = __map, view = { center: map.getCenter(), zoom: map.getZoom() }, { lng, lat } = view.center;
     const dy = h / 2 * mm, dx = w / 2 * mm / Math.cos(lat * Math.PI / 180);
+    if (__tm.state.season === 'winter') {               // a missing winter tile would print as a hole, so refuse
+      const area = await fetch('season/winter/area.json').then(r => r.ok ? r.json() : null).catch(() => null);
+      if (!area) throw new Error('No winter imagery here yet. Run: python3 trail-maps/tools/build-season.py');
+      const [w0, s0, e0, n0] = area.bbox, room = 60 * mm;   // the sheet and its widest margin
+      if (lng - dx - room * 1.5 < w0 || lng + dx + room * 1.5 > e0 || lat - dy - room < s0 || lat + dy + room > n0) throw new Error('This map reaches past the winter imagery. Widen AREA in trail-maps/tools/build-season.py and run it again.');
+    }
     map.resize();
     map.fitBounds([[lng - dx, lat - dy], [lng + dx, lat + dy]], { animate: false, padding: 0 });
     await Promise.race([map.once('idle'), new Promise(r => setTimeout(r, 45000))]);

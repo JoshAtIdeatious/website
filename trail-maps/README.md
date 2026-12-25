@@ -43,6 +43,17 @@ When the data exists, new OSM and DOC layers default to **Pre-built NZ (instant)
 
 On the Imagery tab, pick a season or date range and a cloud limit. The app registers a least-cloudy mosaic with Microsoft Planetary Computer (free, no key) and shows its tiles, with the latest LINZ aerial filling any gaps. The imagery is 10 m per pixel and appears from zoom 9 (about 1:600,000) in. It's good for seasonal looks like snow or autumn colour, and for big areas. Credit is added automatically: "Contains modified Copernicus Sentinel data [years]".
 
+## Winter maps
+
+A project with `"season": "winter"` in its state is drawn in winter, in the Photo or Illustrated look. Summer is the ordinary imagery. There's no button for it in the Studio: the shop sets it.
+
+Run `python3 trail-maps/tools/build-season.py` first (needs `rasterio`, about 15 minutes). It makes the winter tiles in `trail-maps/season/winter/`, which aren't kept in git. They cover Milford Sound to Wānaka and the foot of Lake Wakatipu.
+
+- **Photo** is a blend. Colour, snow and shadow come from Copernicus Sentinel-2 on real clear days (30 August 2019; 2 September west of Glenorchy; a few cloudy spots from 9 and 14 September). Sentinel-2 is 10 m per pixel, too soft for a print, so fine texture is added from the LINZ aerial photo chosen as the base, which was flown in summer. With EOX as the base there's no added texture. Don't describe it as a single winter photograph.
+- **Illustrated** draws the same days' snow as a white shape over the land cover.
+
+The credit "Contains modified Copernicus Sentinel data 2019" is added for you. For another region, choose its own clear days in `DAYS` (`--preview out.jpg` shows the result in one picture).
+
 ## Map looks (Imagery tab)
 
 - **Photo**: the imagery as photographed. **Natural sea** (on by default) repaints the sea as calm open ocean: LINZ's aerial basemap fills the sea with shaded bathymetry, and satellite mosaics show shallows and silt. The coastline comes from LINZ elevation (sea = 0 m) with a tile of context on every side, so there are no seams, plus an optional lighter inshore glow and faint texture. The Chathams and sub-Antarctic islands aren't in the elevation data, so there it only replaces pixels that already look like water. With EOX 2016 it also patches the outer Fiordland coast, where the mosaic uses a cloudy pass: west of that edge it fades in LINZ aerial imagery recoloured to EOX tones (land only).

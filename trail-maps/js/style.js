@@ -4,6 +4,7 @@ import { GRADES, PRESETS } from './sources.js';
 import { TILES_URL, ROADS_URL } from './data.js';
 import { trailLines } from './trail-lines.js';
 import { applyLook, fxTiles, SEA_DEFAULT } from './looks.js';
+import { applyWinter, isWinter } from './season.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 
@@ -410,7 +411,10 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
   }
   layers.push(...pointLs);
 
-  return applyLook({ version: 8, glyphs: GLYPHS, sources, layers }, look);
+  const style = applyLook({ version: 8, glyphs: GLYPHS, sources, layers }, look);
+  if (!isWinter(state) || !['photo', 'illustrated'].includes(lookMode) || /topo\d/.test(img.base)) return style;
+  const linzPhoto = img.base !== 's2' && !img.base.startsWith('eox');
+  return applyWinter(style, { illustrated: lookMode === 'illustrated', aerial: linzPhoto ? tileUrl(img.base, key) : null, tileSize: ts });
 }
 
 // ---- Icons -------------------------------------------------------------------------
