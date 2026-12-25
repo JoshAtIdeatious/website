@@ -65,10 +65,11 @@ export function getRegion(slug: string): Region | null {
 }
 
 function toMap({ shop, state }: any, region: string): MapItem {
+  const drawn = read(join(ROOT, 'drawn.json'))          // changes with the picture, so no cache shows an old one
   const { slug, title, blurb } = shop, { orientation, scale } = state.print
   const looks = Object.entries(shop.looks as Record<LookKey, Look['status']>).map(([key, status]): Look => {
-    const [style, season] = key.split('-') as [Style, Season], file = fileName(slug, key), at = `/maps/${region}/${file}`
-    return { style, season, status, file, image: `${at}.webp`, sheet: `${at}-sheet.webp`, corner: `${at}-corner.webp` }
+    const [style, season] = key.split('-') as [Style, Season], file = fileName(slug, key), at = `/maps/${region}/${file}`, v = `?v=${drawn[`${region}/${file}`]}`
+    return { style, season, status, file, image: `${at}.webp${v}`, sheet: `${at}-sheet.webp${v}`, corner: `${at}-corner.webp${v}` }
   })
   return inLook({ region, slug, title, blurb, order: shop.order ?? 99, places: shop.places ?? [], orientation, scale, looks }, looks[0])
 }

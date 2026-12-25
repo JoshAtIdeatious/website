@@ -9,8 +9,9 @@
 //   npm run maps -- winter  only those with "winter" in their name (it can go with --all)
 // TRAIL_DATA=http://localhost:PORT tries a local copy of the trail tiles.
 // Needs playwright (npm i -g playwright) and starts its own copy of Trail Map Studio.
+import { createHash } from 'node:crypto'
 import { execFile, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -64,4 +65,11 @@ const worker = async () => {
 await new Promise(r => setTimeout(r, 800))
 await Promise.all([worker(), worker(), worker()])
 server.kill()
+
+// Each picture's fingerprint goes in its address, so a redrawn one shows straight away.
+const drawn = {}
+for (const region of readdirSync(join(shop, 'public/maps')).sort())
+  for (const f of readdirSync(join(shop, 'public/maps', region)).filter(f => f.endsWith('-sheet.webp')).sort())
+    drawn[`${region}/${f.slice(0, -11)}`] = createHash('sha256').update(readFileSync(join(shop, 'public/maps', region, f))).digest('hex').slice(0, 8)
+writeFileSync(join(shop, 'content/drawn.json'), JSON.stringify(drawn, null, 1) + '\n')
 process.exit(failed ? 1 : 0)

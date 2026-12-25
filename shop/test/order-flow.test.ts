@@ -124,7 +124,7 @@ test('An illustrated map is named, linked and printed as itself', async () => {
   await buy({ style: 'illustrated' })
   const b = calls[0].body
   assert.match(b.get('line_items[0][price_data][product_data][name]')!, /, illustrated/)
-  assert.match(b.get('line_items[0][price_data][product_data][images][0]')!, /queenstown-trails-illustrated\.webp$/)
+  assert.match(b.get('line_items[0][price_data][product_data][images][0]')!, /queenstown-trails-illustrated\.webp\?v=/)
   assert.match(b.get('cancel_url')!, /map=queenstown-trails&style=illustrated&season=summer&size=A1/)
   Object.assign(session.metadata, { style: 'illustrated', season: 'summer' })
   await event()
@@ -140,7 +140,7 @@ test('Every look on sale has its pictures and settings, and old map names still 
   const { exampleMaps, findMap, getRegion } = await import('../lib/catalogue.ts')
   const { maps, moved } = getRegion('queenstown')!
   for (const m of maps) for (const l of m.looks) {
-    for (const f of [l.image, l.sheet, l.corner]) assert.ok(existsSync(`public${f}`), f)
+    for (const f of [l.image, l.sheet, l.corner]) assert.ok(existsSync(`public${f.split('?')[0]}`) && !f.endsWith('undefined'), f)
     if (`${l.style}-${l.season}` !== 'satellite-summer') assert.ok(existsSync(`content/looks/${l.style}-${l.season}.json`))
   }
   for (const old of Object.keys(moved!)) assert.ok(findMap('queenstown', old), old)
