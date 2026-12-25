@@ -12,8 +12,8 @@ export type MapItem = {
   title: string
   blurb: string
   order: number
-  /** draft maps show on the site but can't be bought with a live Stripe key */
-  status: 'live' | 'existing' | 'draft'
+  /** Josh checks each map at full print detail before it goes live. Drafts show on the site but can't be bought with a live Stripe key. */
+  status: 'live' | 'draft'
   orientation: Orientation
   scale: number
   image: string
