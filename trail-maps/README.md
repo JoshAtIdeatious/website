@@ -65,7 +65,7 @@ The raster effects run per tile in the browser through a custom `fx://` MapLibre
 
 ## Saved designs
 
-The shop's map setups are in `shop/content/regions/`; open one with Project > Open. `shop/README.md` says how to add one. Where a chosen LINZ set doesn't cover the whole sheet, `imagery.fillPaint` in the file tones the photos that fill the gap, and `imagery.fade` blends the two over a few kilometres, so the join doesn't show. `fade` needs `sea.natural` off.
+The shop's map setups are in `shop/content/regions/`; open one with Project > Open. `shop/README.md` says how to add one. Where a chosen LINZ set doesn't cover the whole sheet, `imagery.fillPaint` in the file tones the photos that fill the gap, and `imagery.fade` blends the two over a few kilometres, so the join doesn't show. `fade` is `{ from, to, km }` for a straight edge, or `{ area, km }` with the corners of a shape just inside the set. `imagery.fill` picks other photos for the gap: `eox-s2-2016` is even, where LINZ's own latest aerials can be a patchwork. `fade` needs `sea.natural` off.
 
 ## Templates (Print tab)
 
