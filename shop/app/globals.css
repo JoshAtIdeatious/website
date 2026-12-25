@@ -136,7 +136,7 @@ video.hero__film[data-started] { opacity: 1; }
   .sizes span { padding: .7rem; font-size: .95rem; }
   .sizes b { display: block; }
 }
-@media (max-width: 370px) {
+@media (max-width: 380px) {
   .hero__card h1 { font-size: 1.45rem; }
 }
 @media (max-width: 340px) {
@@ -147,5 +147,6 @@ video.hero__film[data-started] { opacity: 1; }
 @media (max-height: 500px) and (min-width: 701px) {
   .hero__card { max-width: 45%; padding: 1rem 1.25rem; gap: .6rem; }
   .hero__card h1 { font-size: 1.6rem; }
+  .hero__toggle { width: 2.25rem; height: 2.25rem; margin: 0 -.6rem -.6rem 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
