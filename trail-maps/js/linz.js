@@ -81,6 +81,7 @@ export async function registerS2({ from, to, cloud }) {
 export const s2TileUrl = id => `${NET}${PC}/mosaic/${id}/tiles/WebMercatorQuad/{z}/{x}/{y}?collection=sentinel-2-l2a&assets=visual&nodata=0&format=png`;
 
 export function baseSource(id, key, tileSize, img) {
+  if (id === 'blend') return { type: 'raster', tiles: [`blend://${img.blend.photo}/${img.blend.region}/{z}/{x}/{y}`], tileSize, maxzoom: 22 };   // see blend.js
   if (id === 's2') {
     if (img?.s2?.searchid) return { type: 'raster', tiles: [s2TileUrl(img.s2.searchid)], tileSize, minzoom: 9, maxzoom: 14 };
     id = 'aerial';

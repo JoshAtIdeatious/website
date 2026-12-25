@@ -7,7 +7,7 @@ import { cameFrom } from '../from-tracker.tsx'
 import { dollars, Picker, type Choice } from '../picker/picker.tsx'
 
 type Pictures = { sheet: string; corner: string; whole: string; orientation: 'portrait' | 'landscape' }
-type Hung = { design: object; art: Pictures }
+type Hung = { design: object; art: Pictures; soft: boolean }
 type Builder = { link: () => Promise<string>; stop: () => void }
 type Props = { linzKey: string; prices: Omit<Price, 'confirmed'>[]; workbench: ReactNode; credit: ReactNode }
 
@@ -73,6 +73,7 @@ export function Designer({ linzKey, prices, workbench, credit }: Props) {
               <button type="button" className="hung__back" onClick={() => setHung(null)}>Edit design</button>
               <h1>Preview and order</h1>
               <p className="lede">Choose a size and material.</p>
+              {hung.soft && <p className="hung__soft">The satellite photo you chose will look soft in print at this zoom. For a sharper map, go back and choose an aerial photo or zoom out.</p>}
             </>}>
             <div className="buy">
               <p className="buy__price"><b>{dollars(price.cents)}</b> delivered anywhere in NZ</p>

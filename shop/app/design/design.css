@@ -6,6 +6,7 @@ body:has(.maker:not([hidden])) main { padding: 0; }
 .hung .shop { padding-top: 1.5rem; }
 .hung__whole { position: absolute; inset: 0; width: 100%; height: 100%; }
 .hung__share { display: grid; gap: .5rem; justify-items: start; }
+.hung__soft { border-left: 4px solid var(--orange-deep); padding: 2px 0 2px 14px; margin: 0; }
 .hung__back { justify-self: start; border: 0; background: none; padding: .4rem 0; font: inherit; font-weight: 700; color: var(--orange-deep); text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
 
 .maker {
@@ -28,11 +29,24 @@ body:has(.maker:not([hidden])) main { padding: 0; }
   .sheet__map { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
   .sheet__over { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .placing .maplibregl-canvas-container.maplibregl-interactive { cursor: crosshair; }
-  .sheet__busy { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; background: var(--ink); color: #fff; font-size: 14px; padding: 5px 14px; border-radius: 99px; opacity: 0; transition: opacity .25s; pointer-events: none; white-space: nowrap; }
+  .sheet__busy { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; background: var(--ink); color: #fff; font-size: 14px; padding: 5px 14px; border-radius: 99px; opacity: 0; transition: opacity .25s; pointer-events: none; white-space: nowrap; }
   .sheet__busy.on { opacity: .92; }
   .sheet__busy i, .hanging i { width: 12px; height: 12px; border: 2px solid rgba(255, 255, 255, .35); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
   .hanging { position: absolute; inset: 0; z-index: 7; display: flex; align-items: center; justify-content: center; gap: 12px; background: #e7eee8d9; color: var(--ink); font-size: 1.25rem; font-weight: 700; }
   .hanging i { width: 20px; height: 20px; border-color: #22362c33; border-top-color: var(--ink); }
+  .photo { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); z-index: 4; display: grid; justify-items: center; gap: 8px; width: calc(100% - 24px); pointer-events: none; }
+  .photo > * { pointer-events: auto; }
+  .photo[hidden], .placing .photo, .photo__menu[hidden] { display: none; }
+  .photo__open { display: flex; align-items: center; gap: 8px; border: 0; border-radius: 10px; background: #fff; padding: 10px 18px 10px 14px; min-height: 44px; font-weight: 700; box-shadow: 0 2px 8px rgba(34, 54, 44, .3); }
+  .photo__open:hover { background: var(--mist); }
+  .photo__open svg { width: 20px; height: 20px; }
+  .photo__menu { display: grid; gap: 10px; max-width: min(100%, 620px); min-width: 0; background: var(--paper); border-radius: 14px; padding: 14px; box-shadow: 0 6px 24px rgba(34, 54, 44, .35); }
+  .photo__menu .small { margin: 0; }
+  .photo__list { display: flex; align-items: start; gap: 14px; overflow-x: auto; padding: 5px; margin: -5px; touch-action: pan-x; }
+  .photo__list button { flex: 0 0 132px; border: 0; background: none; padding: 0; text-align: left; font-weight: 600; font-size: 14.5px; line-height: 1.35; }
+  .photo__list img { display: block; width: 100%; height: 96px; object-fit: cover; border-radius: 10px; margin-bottom: 6px; background: var(--mist); }
+  .photo__list [aria-pressed=true] img { box-shadow: 0 0 0 2px var(--paper), 0 0 0 5px var(--orange); }
+  .photo__list small { display: block; color: var(--soft); font-weight: 400; font-size: 13px; }
   .tools { position: absolute; right: 16px; top: 16px; display: grid; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 8px rgba(34, 54, 44, .2); }
   .tools button { width: 44px; height: 44px; border: 0; background: #fff; font-size: 22px; line-height: 1; }
   .tools button { display: grid; place-items: center; padding: 0; }
@@ -122,6 +136,10 @@ body:has(.maker:not([hidden])) main { padding: 0; }
     .foot { padding: 10px 18px max(10px, env(safe-area-inset-bottom)); }
     h2 { font-size: 21px; }
     .tools { right: 8px; top: 8px; }
+    .photo { top: 8px; }
+    .photo__menu { padding: 12px; }
+    .photo__list button { flex-basis: 118px; font-size: 14px; }
+    .photo__list img { height: 74px; }
     .closeup { right: 8px; top: 151px; bottom: auto; width: 44px; height: 44px; padding: 0; justify-content: center; }
     .closeup span { display: none; }
     .attrib { font-size: 11px; padding: 2px 8px; }

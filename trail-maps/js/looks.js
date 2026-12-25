@@ -1,5 +1,6 @@
 // Map "looks": stylised renderings of the imagery and vectors.
 import { fetchRetry, unwrapNet } from './net.js';
+import { blendTile, registerBlend } from './blend.js';
 //  - illustrated: LINZ vector land cover instead of the photo (crisp at any size)
 //  - poster:      the photo simplified into flat map colours (keeps seasonal snow)
 //  - watercolour: the photo as pastel washes, pigment-pooled edges, paper grain
@@ -59,16 +60,21 @@ export function registerFx() {
   if (registered) return;
   registered = true;
   registerFade();
+  registerBlend(emptyTile);
   registerHills();
   maplibregl.addProtocol('fx', async (params, abort) => {
     // fx://<mode>/<strength>/<z>/<x>/<y>@<real tile url>
     const m = params.url.match(/^fx:\/\/(\w+)\/([\d.]+)\/(\d+)\/(\d+)\/(\d+)@(.+)$/);
     if (!m) throw new Error('bad fx url');
     const [, mode, strength, z, x, y, src] = m;
-    const res = await fetchRetry(unwrapNet(src), { signal: abort.signal });
-    if (!res.ok) throw new Error(`tile ${res.status}`);
-    const srcBlob = await res.blob();
-    const empty = res.status === 204 || !srcBlob.size;
+    let srcBlob;                                     // or an ImageBitmap, from a blended tile
+    if (src.startsWith('blend://')) srcBlob = await blendTile(src, abort.signal);
+    else {
+      const res = await fetchRetry(unwrapNet(src), { signal: abort.signal });
+      if (!res.ok) throw new Error(`tile ${res.status}`);
+      if (res.status !== 204) srcBlob = await res.blob();
+    }
+    const empty = !srcBlob || srcBlob.size === 0;
     const seaMode = mode.startsWith('sea_');
     if (empty && !seaMode) return { data: await emptyTile() };   // no imagery here
     const bmp = empty ? null : await createImageBitmap(srcBlob);
@@ -79,7 +85,7 @@ export function registerFx() {
     if (seaMode) {
       const sea = await naturalSea(+z, +x, +y, c.width, c.height);
       const patched = bmp && /eox\.at/.test(src) && await patchFiordland(im, +z, +x, +y, sea?.alpha, abort.signal);
-      if (!sea && !patched) { if (empty) return { data: await emptyTile() }; return { data: await srcBlob.arrayBuffer() }; }
+      if (!sea && !patched) { if (empty) return { data: await emptyTile() }; return { data: srcBlob instanceof Blob ? await srcBlob.arrayBuffer() : srcBlob }; }
       if (sea) paintSea(im, { z: +z, x: +x, y: +y, k: parseFloat(strength), colour: mode.slice(4), ...sea });
     } else {
       const ctx = { z: +z, x: +x, y: +y, k: parseFloat(strength), sea: await seaMask(+z, +x, +y, c.width, c.height, abort.signal) };

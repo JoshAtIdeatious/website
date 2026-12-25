@@ -3,11 +3,11 @@
 // nominal size and shrunk to fit, so line widths, labels and names land in the same spots.
 import {
   SIZES, LIMITS, TRAIL_COLOURS, DEFAULT_DESIGN, SHEET,
-  cleanDesign, designGeometry, designToState, designTopo, AERIAL_MIN_ZOOM, MOSAIC, loadTrails, drawDesign, loadDesignFonts, sheetLayout,
+  cleanDesign, designGeometry, designToState, designTopo, MOSAIC, SEAMLESS, looksSoft, loadTrails, loadPhoto, drawDesign, loadDesignFonts, sheetLayout,
   zoomForKm, kmForZoom, turnOf, sheetBox, coordText, packDesign, unpackDesign,
 } from './js/design.js';
 import { buildStyle, attachIcons } from './js/style.js';
-import { getKey, loadTopoStyle } from './js/linz.js';
+import { baseSource, getKey, loadTopoStyle } from './js/linz.js';
 import { register as registerPmtiles } from './js/data.js';
 import { registerNet } from './js/net.js';
 import { registerFx, setFxKey } from './js/looks.js';
@@ -94,10 +94,8 @@ const dpr = () => Math.min(2.5, window.devicePixelRatio || 1);
 
 function styleNow(pr) {
   // Photo tiles to suit the pixels actually on screen, not the full print's worth.
-  let tileScale = Math.max(-2, Math.min(3, Math.ceil(Math.log2(pr) - 0.05)));
+  const tileScale = Math.max(-2, Math.min(3, Math.ceil(Math.log2(pr) - 0.05)));
   const st = designToState(design);
-  // …but never so far out that LINZ swaps in different imagery from the print's.
-  if (design.look === 'satellite' && design.km <= MOSAIC) tileScale = Math.max(tileScale, Math.min(2, Math.ceil(AERIAL_MIN_ZOOM - 1.5 - zoomForKm(design.km, design.at[1]))));
   const style = buildStyle(st, { key, topo, tileScale });
   // Close in, a calm green-grey shows while photos load, not the sea colour the print uses for gaps.
   if (design.look === 'satellite' && design.km <= MOSAIC) style.layers[0].paint['background-color'] = '#93a08f';
@@ -150,7 +148,7 @@ function startMap() {
   });
   // Contours need LINZ's own styling, which arrives separately.
   map.once('load', () => { if (designToState(design).terrain.contours) restyle(); });
-  $('#attrib-eox').hidden = !designToState(design).imagery.base.startsWith('eox');
+  $('#attrib-eox').hidden = ![SEAMLESS, 'blend'].includes(designToState(design).imagery.base);
   shownKm = design.km;
   checkPhoto();
 }
@@ -174,7 +172,7 @@ function restyle() {
   const st = designToState(design);
   if (st.terrain.contours && !topo) loadTopoStyle().then(s => { topo = designTopo(s); restyle(); }).catch(() => toast('Contours didn’t load. Try again.'));
   map.setStyle(styleNow(scale * dpr()), { diff: true });
-  $('#attrib-eox').hidden = !st.imagery.base.startsWith('eox');
+  $('#attrib-eox').hidden = ![SEAMLESS, 'blend'].includes(st.imagery.base);
 }
 
 let fontsFor = '';
@@ -192,6 +190,7 @@ function drawOver() {
 function changed({ style = true, layout = false } = {}) {
   if (layout) { layoutSheet(); if (map) { frameMap(); checkPhoto(); } }
   if (style) { restyle(); checkTrails(); }
+  if (style && !layout) checkPhoto();
   syncControls(); drawOver(); save();
 }
 
@@ -255,7 +254,7 @@ $$('[data-check]').forEach(c => c.addEventListener('change', () => { write(c.dat
 
 function syncControls() {
   syncTurn();
-  $('#photo-pick').hidden = !surveys.length || design.look !== 'satellite';
+  renderPhotos();
   $$('[data-group]').forEach(g => g.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === read(g.dataset.group))));
   $$('[data-check]').forEach(c => { c.checked = read(c.dataset.check); });
   $('#trail-style').hidden = design.trails.show === 'none';
@@ -271,36 +270,74 @@ function syncControls() {
 for (const k of ['title', 'subtitle']) $(`#${k}`).addEventListener('input', e => { design[k] = e.target.value; changed({ style: false }); });
 
 // ---- Which photo ------------------------------------------------------------------------------------
-// Offers the surveys that cover this spot. Keeps the current one while it still does, otherwise
-// moves to the newest. `photoReady` settles once the choice is made, and ordering waits for it.
+// Finds the surveys that cover this spot. Keeps the current one while it still does, otherwise moves to
+// the newest. `photoReady` settles once the choice is made, and ordering waits for it. The even satellite
+// picture is always on offer, and stays chosen wherever the map goes.
 let photoReady = Promise.resolve(), photoNo = 0, surveys = [];
 function checkPhoto() {
   const no = ++photoNo;
-  if (design.km > MOSAIC) { surveys = []; renderPhotos(); return; }
+  renderPhotos();
+  if (design.look !== 'satellite') return;
   photoReady = (async () => {
     await new Promise(r => setTimeout(r, 350));
     if (no !== photoNo) return;
-    let found;
-    try { found = await surveysFor(sheetBox(design)); } catch { return; }   // keep what's showing
-    if (no !== photoNo) return;
-    surveys = found;
-    if (design.photo !== 'mix' && !surveys.some(s => s.id === design.photo)) {
-      const was = design.photo;
-      design.photo = surveys[0]?.id || '';
-      if (design.photo !== was) { restyle(); drawOver(); save(); }
-    }
-    renderPhotos();
+    try {
+      const { list, pick } = design.km > MOSAIC ? { list: [], pick: design.photo } : await surveysFor(sheetBox(design));
+      if (no !== photoNo) return;
+      // One for each year, and the one in use.
+      surveys = list.filter((s, i) => s.id === design.photo || !list.some((o, j) => o.years === s.years && (o.id === design.photo || o.cover > s.cover || (o.cover === s.cover && j < i)))).slice(0, 6);
+      const keep = design.photo === SEAMLESS || design.km > MOSAIC || list.some(s => s.id === design.photo);
+      if (!keep) design.photo = pick;
+      if (list.some(s => s.id === design.photo) && !surveys.some(s => s.id === design.photo)) surveys.push(list.find(s => s.id === design.photo));
+      if (await loadPhoto(design) || !keep) { restyle(); drawOver(); save(); }
+    } catch (err) { console.warn(err); return; }      // keep what's showing
+    if (no === photoNo) renderPhotos();
   })();
 }
+
+const photoOpen = () => !$('#photo-menu').hidden;
+function closePhotos({ focus = false } = {}) {
+  $('#photo-menu').hidden = true; $('#change-photo').setAttribute('aria-expanded', false); $('#change-photo span').textContent = 'Change photo';
+  if (focus) $('#change-photo').focus();
+}
+// One tile from the middle of the map, so people can see what they'd get.
+function photoThumb(id) {
+  const z = Math.max(6, Math.min(15, Math.round(zoomForKm(design.km, design.at[1])) + 1)), N = 2 ** z, [lng, lat] = design.at;
+  const x = Math.floor((lng + 180) / 360 * N), y = Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * N);
+  return baseSource(id, key, 256).tiles[0].replace('{z}', z).replace('{x}', x).replace('{y}', y);
+}
 function renderPhotos() {
-  $('#photo-pick').hidden = !surveys.length || design.look !== 'satellite';
-  $('#photos').replaceChildren(...[...surveys, { id: 'mix', label: 'Newest mix' }].map(s => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.textContent = s.label; b.setAttribute('aria-pressed', s.id === design.photo);
-    b.onclick = () => { design.photo = s.id; renderPhotos(); changed(); };
+  const even = design.km > MOSAIC || !design.photo || design.photo === SEAMLESS;
+  $('#photo').hidden = design.look !== 'satellite';
+  if (design.look !== 'satellite') closePhotos();
+  $('#soft').hidden = !looksSoft(design);
+  const now = even ? SEAMLESS : design.photo;
+  const options = [
+    { id: SEAMLESS, name: 'Satellite, 2016', about: design.km > MOSAIC ? 'Zoom in for aerial photos' : 'No joins, softer close up' },
+    ...(design.km > MOSAIC ? [] : surveys.map(s => ({ id: s.id, name: `Aerial, ${s.years}`, about: 'Sharp close up' }))),
+  ];
+  const sign = JSON.stringify([options, now, photoThumb(SEAMLESS)]);
+  if (!photoOpen() || $('#photos').dataset.sign === sign) return;
+  $('#photos').dataset.sign = sign;
+  const had = $('#photos').contains(document.activeElement);
+  $('#photos').replaceChildren(...options.map(o => {
+    const b = document.createElement('button'), i = document.createElement('img'), t = document.createElement('span'), a = document.createElement('small');
+    b.type = 'button'; b.setAttribute('aria-pressed', o.id === now);
+    i.src = photoThumb(o.id); i.alt = ''; t.textContent = o.name; a.textContent = o.about; t.append(a); b.append(i, t);
+    b.onclick = () => {
+      design.photo = o.id; photoNo++; changed({ style: false });
+      photoReady = loadPhoto(design).catch(() => {}).then(() => { restyle(); drawOver(); });
+    };
     return b;
   }));
+  if (had) $('#photos [aria-pressed=true]')?.focus();
 }
+$('#change-photo').onclick = () => {
+  if (photoOpen()) return closePhotos();
+  $('#photo-menu').hidden = false; $('#change-photo').setAttribute('aria-expanded', true); $('#change-photo span').textContent = 'Done';
+  renderPhotos();
+};
+$('#photo').addEventListener('keydown', e => { if (e.key === 'Escape' && photoOpen()) { e.stopPropagation(); closePhotos({ focus: true }); } });
 
 // ---- Place search ----------------------------------------------------------------------------------------
 
@@ -454,9 +491,10 @@ async function hang() {
   hanging = true; root.inert = true; $('#hanging').hidden = false;
   try {
     await photoReady;
-    await loadTrails(design);
+    await Promise.all([loadTrails(design), loadPhoto(design)]);
+    restyle();
     const done = cleanDesign(design), art = await picturesOf();
-    if (!signal.aborted) onHang({ design: done, art });
+    if (!signal.aborted) onHang({ design: done, art, soft: looksSoft(done) });
   } catch (err) { console.error(err); toast('The preview didn’t load. Check your connection and try again.'); }
   hanging = false; root.inert = false; $('#hanging').hidden = true;
 }
