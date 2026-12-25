@@ -21,15 +21,15 @@ export function RequestForm() {
       const res = await fetch('/api/request', { method: 'POST', body: data })
       const { error } = await res.json()
       setState(res.ok ? { done: true } : { error })
-    } catch { setState({ error: 'You seem to be offline. Your words are still here: try again when you’re back.' }) }
+    } catch { setState({ error: 'Couldn’t connect. Check your internet connection and try again.' }) }
   }
 
-  if (state.done) return <div className="sent" role="status"><h2>Got it.</h2><p>We’ll email you back about your map.</p></div>
+  if (state.done) return <div className="sent" role="status"><h2>Request sent</h2><p>We’ll email you a preview and a price.</p></div>
 
   return (
     <form ref={form} onSubmit={send} className="form">
-      <label>Which place?<input name="place" required maxLength={200} placeholder="Moke Lake and the Ben Lomond saddle" /></label>
-      <label>What should it show? <i>Optional</i><textarea name="notes" rows={4} maxLength={4000} placeholder="Our favourite ride, the hut we stay at, who it’s for" /></label>
+      <label>Place<input name="place" required maxLength={200} placeholder="For example, Moke Lake" /></label>
+      <label>What to show <i>Optional</i><textarea name="notes" rows={4} maxLength={4000} placeholder="For example, trails, huts or places to mark" /></label>
       <label>Your route <i>Optional. GPX, KML or GeoJSON, up to 3 MB</i><input type="file" name="file" accept=".gpx,.kml,.geojson" /></label>
       <label>Size<select name="size" defaultValue="Not sure"><option>Not sure</option><option>A1, 84 × 59 cm</option><option>A0, 119 × 84 cm</option></select></label>
       <label>Your name <i>Optional</i><input name="name" autoComplete="name" maxLength={200} /></label>

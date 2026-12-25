@@ -11,7 +11,7 @@ export const generateStaticParams = () => regionSlugs().map(region => ({ region 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const region = getRegion((await params).region)
   if (!region) return {}
-  return { title: `${region.name} trail maps`, description: region.intro, openGraph: { images: region.maps[0]?.image } }
+  return { title: `${region.name} trail maps`, description: `Printed trail maps of ${region.name}, satellite or illustrated. Delivered anywhere in New Zealand.`, openGraph: { images: region.maps[0]?.image } }
 }
 
 export default async function RegionPage({ params }: Props) {

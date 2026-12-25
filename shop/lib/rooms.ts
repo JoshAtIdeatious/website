@@ -17,5 +17,5 @@ export const ROOMS: Room[] = [
   { slug: 'fireplace', name: 'Fireplace', width: 2080, f: 2057, eye: [1044, 1073], turn: 0, away: 320, at: [0, -52], low: -15.5, lowWide: -49, throws: [0.4, 1.5], shadow: 0.4, white: [197, 198, 192], scale: 'the screws of the light switch, a standard 96.8 mm apart' },
   { slug: 'hallway', name: 'Hallway', width: 2400, f: 5000, eye: [1200, 956], turn: 38.67, away: 367, at: [265, -7], throws: [-1.5, 1.2], shadow: 0.4, white: [211, 208, 204], scale: 'the door, a standard 203 cm high' },
   { slug: 'front-hall', name: 'Front hall', width: 2080, f: 3110, eye: [1000, 800], turn: 0, away: 524, at: [0, -48], throws: [-1.8, 0.9], shadow: 0.42, white: [202, 204, 202], scale: 'the screws of the light switch, checked against the door handle and floor vent' },
-  { slug: 'living-room', name: 'Sunny corner', width: 2400, f: 3500, eye: [1200, 1500], turn: 0, away: 486, at: [-64.6, -97], throws: [-1.7, 1.1], shadow: 0.42, white: [232, 231, 236], scale: 'the internet box on the floor, 24.5 cm wide' },
+  { slug: 'living-room', name: 'Sitting room', width: 2400, f: 3500, eye: [1200, 1500], turn: 0, away: 486, at: [-64.6, -97], throws: [-1.7, 1.1], shadow: 0.42, white: [232, 231, 236], scale: 'the internet box on the floor, 24.5 cm wide' },
 ]

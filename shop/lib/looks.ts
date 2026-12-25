@@ -4,12 +4,12 @@ import type { Look, MapItem } from './catalogue.ts'
 
 export const STYLES = {
   satellite: { name: 'Satellite', line: 'Satellite and aerial imagery' },
-  illustrated: { name: 'Illustrated', line: 'Forest, rock, snow and water as clean shapes' },
+  illustrated: { name: 'Illustrated', line: 'Drawn map of forest, rock, snow and water' },
 }
 // Winter in Satellite is a blend (see trail-maps/README.md), so never call it a photograph taken in winter.
 export const SEASONS = {
   summer: { name: 'Summer', line: { satellite: '', illustrated: '' } },
-  winter: { name: 'Winter', line: { satellite: 'Real winter snow from satellite, sharpened with aerial photos', illustrated: 'The real winter snow line, in white' } },
+  winter: { name: 'Winter', line: { satellite: 'Winter satellite imagery with aerial photo detail', illustrated: 'Winter snow shown in white' } },
 }
 export type Style = keyof typeof STYLES
 export type Season = keyof typeof SEASONS

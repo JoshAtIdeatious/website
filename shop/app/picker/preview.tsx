@@ -25,7 +25,7 @@ export function Preview({ art, size, material, room, width, measured, quiet }: P
   const what = `${art.title}, ${size} ${MATERIALS[material].order}`
   return (
     <span className="preview" data-state={state}>
-      <canvas ref={canvas} role={quiet ? undefined : 'img'} aria-hidden={quiet} aria-label={quiet ? undefined : room ? `${what}, on the wall at true size: ${room.name.toLowerCase()}` : `${what}, close up`} />
+      <canvas ref={canvas} role={quiet ? undefined : 'img'} aria-hidden={quiet} aria-label={quiet ? undefined : room ? `${what}, on the wall at true size: ${room.name.toLowerCase()}` : `${what}, close-up`} />
       {room && measured && state === 'ready' && <Rulers room={room} cm={cm} shape={canvas.current!} />}
       {state === 'loading' && !quiet && <span className="preview__wait" role="status">Hanging your map…</span>}
       {state === 'failed' && !quiet && <span className="preview__wait" role="status">This picture didn’t load. The map itself is fine.</span>}
