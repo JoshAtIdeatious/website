@@ -73,16 +73,33 @@ test('Buy opens a Stripe page with the shop’s own price, NZ delivery and the s
   assert.equal(b.get('metadata[from]'), 'cafe-name')
 })
 
+test('Each size and material is charged at its own price and named on the payment page', async () => {
+  const { prices } = await import('../lib/catalogue.ts')
+  for (const p of prices()) {
+    calls = []
+    assert.equal((await buy({ size: p.size, material: p.material })).status, 200)
+    const b = calls[0].body
+    assert.equal(b.get('line_items[0][price_data][unit_amount]'), String(p.cents))
+    assert.equal(b.get('metadata[material]'), p.material)
+    assert.match(b.get('line_items[0][price_data][product_data][name]')!, new RegExp(`${p.size} ${{ paper: 'print', canvas: 'canvas', framed: 'framed print' }[p.material]}$`))
+  }
+})
+
 test('Unknown maps, sizes and odd paths are refused', async () => {
-  for (const o of [{ map: 'nope' }, { size: 'A9' }, { region: '../..' }, { map: null }]) assert.equal((await buy(o)).status, 400)
+  for (const o of [{ map: 'nope' }, { size: 'A9' }, { material: 'gold' }, { size: 'A0', material: 'framed' }, { region: '../..' }, { map: null }]) assert.equal((await buy(o)).status, 400)
   assert.equal(calls.length, 0)
 })
 
-test('A live key can’t sell drafts or unconfirmed prices', async () => {
+test('A live key can’t sell unchecked maps or unconfirmed prices', async () => {
+  const { getRegion, prices } = await import('../lib/catalogue.ts')
+  const { notForSale } = await import('../lib/orders.ts')
+  const { maps } = getRegion('queenstown')!
+  for (const status of ['draft', 'live', undefined] as any[]) for (const confirmed of [true, false])
+    assert.equal(notForSale({ ...maps[0], status }, { ...prices()[0], confirmed }, 'sk_live_x') === null, status === 'live' && confirmed)
+
   process.env.STRIPE_SECRET_KEY = 'sk_live_x'
-  assert.equal((await buy({ map: 'queenstown-watercolour' })).status, 409)
-  assert.equal((await buy({ size: 'A0' })).status, 409)
-  assert.equal((await buy()).status, 200)
+  for (const m of maps.filter(m => m.status !== 'live')) assert.equal((await buy({ map: m.slug })).status, 409)
+  assert.equal(calls.length, 0)
 })
 
 test('A paid order is emailed once with the print file, address and quantity', async () => {
@@ -91,8 +108,16 @@ test('A paid order is emailed once with the print file, address and quantity', a
   assert.equal(outbox.length, 1)
   const { subject, text, to } = outbox[0].body
   assert.deepEqual(to, ['owner@shop.test'])
-  assert.match(subject, /Queenstown Trails A1 × 2/)
+  assert.match(subject, /Queenstown Trails A1 print × 2/)
   for (const s of ['https://files.test/q.pdf', '1 Test St', 'Queenstown 9300', 'cafe-name', '$158.00 NZD']) assert.ok(text.includes(s), s)
+})
+
+test('A canvas order says so, and asks for its own print file', async () => {
+  session.metadata.material = 'canvas'
+  process.env.PRINT_FILES = '{"queenstown-trails-A1":"https://files.test/q.pdf"}'
+  await event()
+  assert.match(outbox[0].body.subject, /A1 canvas/)
+  assert.match(outbox[0].body.text, /none saved yet/)
 })
 
 test('Forged and unpaid events send nothing', async () => {

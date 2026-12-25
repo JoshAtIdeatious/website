@@ -1,5 +1,6 @@
 import type Stripe from 'stripe'
-import { SIZES, type MapItem, type Price } from './catalogue.ts'
+import type { MapItem } from './catalogue.ts'
+import { MATERIALS, SIZES, type Material, type Price } from './products.ts'
 
 /** Where the visitor came from, e.g. trailmap.nz/queenstown?from=cafe-name */
 export const cleanFrom = (v: unknown) => (typeof v === 'string' ? v.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 60) : '') || 'direct'
@@ -7,14 +8,14 @@ export const cleanFrom = (v: unknown) => (typeof v === 'string' ? v.toLowerCase(
 /** Why this can't be sold for real money yet, or null when it can. */
 export function notForSale(map: MapItem, price: Price, secretKey: string): string | null {
   if (!/^(sk|rk)_live_/.test(secretKey)) return null
-  if (map.status === 'draft') return `${map.title} is still a draft`
-  if (!price.confirmed) return `The ${price.size} price hasn’t been confirmed`
+  if (map.status !== 'live') return `${map.title} hasn’t been checked for sale yet`
+  if (!price.confirmed) return `The ${price.size} ${MATERIALS[price.material].order} price hasn’t been confirmed`
   return null
 }
 
 export function checkoutParams(map: MapItem, price: Price, from: string, site: string): Stripe.Checkout.SessionCreateParams {
-  const { long, short } = SIZES[price.size]
-  const metadata = { region: map.region, map: map.slug, size: price.size, from }
+  const { long, short } = SIZES[price.size], what = `${price.size} ${MATERIALS[price.material].order}`
+  const metadata = { region: map.region, map: map.slug, size: price.size, material: price.material, from }
   return {
     mode: 'payment',
     line_items: [{
@@ -24,8 +25,8 @@ export function checkoutParams(map: MapItem, price: Price, from: string, site: s
         currency: 'nzd',
         unit_amount: price.cents,
         product_data: {
-          name: `${map.title}, ${price.size} print`,
-          description: `${long} × ${short} cm, printed to order. Delivery in New Zealand included.`,
+          name: `${map.title}, ${what}`,
+          description: `${long} × ${short} cm. ${MATERIALS[price.material].line}. Made to order, delivery in New Zealand included.`,
           ...(site.startsWith('https://') ? { images: [`${site}${map.image}`] } : {}),
         },
       },
@@ -33,9 +34,9 @@ export function checkoutParams(map: MapItem, price: Price, from: string, site: s
     shipping_address_collection: { allowed_countries: ['NZ'] },
     phone_number_collection: { enabled: true },         // couriers want one
     metadata,
-    payment_intent_data: { metadata, description: `${map.title} (${price.size})` },
+    payment_intent_data: { metadata, description: `${map.title} (${what})` },
     success_url: `${site}/thanks?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${site}/${map.region}?map=${map.slug}`,
+    cancel_url: `${site}/${map.region}?map=${map.slug}&size=${price.size}&material=${price.material}`,
   }
 }
 
@@ -43,6 +44,7 @@ export type Order = {
   id: string
   map: MapItem
   size: Price['size']
+  material: Material
   quantity: number
   paid: string
   from: string
@@ -56,14 +58,14 @@ export type Order = {
 export function toOrder(s: Stripe.Checkout.Session, map: MapItem, printFiles: Record<string, string>): Order {
   const ship = s.collected_information?.shipping_details
   if (!ship?.address) throw new Error(`Order ${s.id} has no delivery address`)
-  const a = ship.address, size = s.metadata!.size as Price['size']
+  const a = ship.address, size = s.metadata!.size as Price['size'], material = (s.metadata!.material ?? 'paper') as Material
   return {
-    id: s.id, map, size,
+    id: s.id, map, size, material,
     quantity: s.line_items?.data[0]?.quantity ?? 1,
     paid: `$${((s.amount_total ?? 0) / 100).toFixed(2)} ${(s.currency ?? 'nzd').toUpperCase()}`,
     from: s.metadata?.from ?? 'direct',
     email: s.customer_details?.email ?? '', phone: s.customer_details?.phone ?? '', name: ship.name,
     address: { line1: a.line1 ?? '', line2: a.line2 ?? '', city: a.city ?? '', state: a.state ?? '', postcode: a.postal_code ?? '', country: a.country ?? 'NZ' },
-    printFile: printFiles[`${map.slug}-${size}`] ?? null,
+    printFile: printFiles[`${map.slug}-${size}${material === 'canvas' ? '-canvas' : ''}`] ?? null,        // a canvas file carries extra map for its sides
   }
 }
