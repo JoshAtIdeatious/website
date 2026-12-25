@@ -193,6 +193,8 @@ video.hero__film[data-started] { opacity: 1; }
   .examples li.examples__portrait { flex-basis: 40%; order: 0; }
 }
 @media (max-width: 480px) {
+  .find input { font-size: 1.0625rem; padding-right: 2.6rem; padding-left: 4.4rem; }
+  .find__box > svg { right: .8rem; }
   .looks__pic { aspect-ratio: 2.1; }
   .sizes span { padding: .6rem; font-size: .85rem; }
   .materials { grid-template-columns: minmax(0, 1fr); gap: .7rem; }
