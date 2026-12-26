@@ -45,6 +45,6 @@ Colour comes from EOX's 2016 Sentinel-2 cloudless mosaic, which looks natural. U
 
 Walking is pastel orange, bikes yellow, 4WD pastel pink. A trail open to several gets its lines side by side, and a trail on a road runs beside it. Roads are white with a thin black outline, on top; residential streets are left out. Colours are in `C` at the top of `render.js`.
 
-4WD tracks are every OpenStreetMap `highway=track` in the area not marked private, closed to vehicles, for forestry, farm or residents only, or set aside for bikes or walkers (ids in `scenes/4wd.json`, fetched 25 December 2026). OpenStreetMap marks Macetown Road as closed to vehicles, but DOC lists it as open to 4WDs with a paid permit, so it is drawn from the same file. A new region needs its own ids. The title font is Libre Caslon Text (SIL Open Font License).
+4WD tracks are every OpenStreetMap `highway=track` in the area not marked private, closed to vehicles, for forestry, farm or residents only, or set aside for bikes or walkers (ids in `scenes/4wd.json`, fetched 25 December 2026). OpenStreetMap marks Macetown Road as closed to vehicles, but DOC lists it as open to 4WDs with a paid permit, so it is drawn from the same file. A new region needs its own ids. The title font is Barlow Condensed (SIL Open Font License).
 
 Finished files for the site live in `video/<region>/`: `wide` (1920x1080) and `tall` (900x1500, for phones), each as 60 fps H.264 and a still that matches its first frame.
