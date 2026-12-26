@@ -32,8 +32,8 @@
  "state": {
   "view": {
    "center": [
-    175.64,
-    -39.17
+    175.63283,
+    -39.19906
    ],
    "zoom": 11
   },
@@ -76,7 +76,7 @@
    "orientation": "portrait",
    "dpi": 300,
    "scaleMode": "fixed",
-   "scale": 42000,
+   "scale": 54255,
    "title": "Tongariro",
    "subtitle": "",
    "format": "pdf",
@@ -95,7 +95,7 @@
    "fillGaps": true,
    "blend": {
     "photo": "waikato-2021-2023-0.3m",
-    "region": "11/2021/1264/2025/1268"
+    "region": "11/2020/1264/2025/1269"
    },
    "fill": "eox-s2-2016"
   },

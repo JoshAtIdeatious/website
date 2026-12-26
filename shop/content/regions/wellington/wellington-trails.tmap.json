@@ -15,7 +15,6 @@
    "Wellington",
    "Skyline Walkway",
    "Mākara Peak",
-   "Mākara Beach",
    "Karori",
    "Mount Victoria",
    "Mount Kaukau",
@@ -26,7 +25,6 @@
    "Southern Walkway",
    "Island Bay",
    "Miramar",
-   "Johnsonville",
    "Zealandia",
    "Wright Hill"
   ]
@@ -34,8 +32,8 @@
  "state": {
   "view": {
    "center": [
-    174.76,
-    -41.28
+    174.71095,
+    -41.29466
    ],
    "zoom": 11
   },
@@ -75,10 +73,10 @@
   ],
   "print": {
    "paper": "A1",
-   "orientation": "portrait",
+   "orientation": "landscape",
    "dpi": 300,
    "scaleMode": "fixed",
-   "scale": 28000,
+   "scale": 26426,
    "title": "Wellington",
    "subtitle": "",
    "format": "pdf",
