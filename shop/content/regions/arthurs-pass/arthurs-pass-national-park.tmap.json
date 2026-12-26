@@ -6,7 +6,7 @@
   "slug": "arthurs-pass-national-park",
   "order": 1,
   "title": "Arthur’s Pass",
-  "blurb": "Avalanche Peak, Mount Rolleston, the Mingha and Deception valleys and the Waimakariri.",
+  "blurb": "Avalanche Peak, Bealey Spur, the Waimakariri and the Craigieburn Range.",
   "looks": {
    "satellite-summer": "draft",
    "illustrated-summer": "draft"
@@ -17,24 +17,27 @@
    "Mount Rolleston",
    "Mount Bealey",
    "Mount Aicken",
+   "Temple Basin",
    "Bealey Spur",
    "Bealey Spur Hut",
-   "Ōtira",
-   "Temple Basin",
    "Klondyke Corner",
-   "Carrington Hut",
    "Crow Hut",
    "Edwards Hut",
    "Mingha Track",
-   "Falling Mountain",
+   "Lagoon Saddle",
+   "Cass Saddle",
+   "Hamilton Hut",
+   "Craigieburn",
+   "Broken River",
+   "Mount Cheeseman",
    "Waimakariri River"
   ]
  },
  "state": {
   "view": {
    "center": [
-    171.58,
-    -42.95
+    171.61,
+    -43.044
    ],
    "zoom": 11
   },
@@ -77,7 +80,7 @@
    "orientation": "portrait",
    "dpi": 300,
    "scaleMode": "fixed",
-   "scale": 42000,
+   "scale": 38000,
    "title": "Arthur’s Pass",
    "subtitle": "",
    "format": "pdf",
@@ -92,13 +95,8 @@
    "contours": false
   },
   "imagery": {
-   "base": "blend",
-   "fillGaps": true,
-   "blend": {
-    "photo": "canterbury-2024-0.2m",
-    "region": "11/1998/1292/2002/1297"
-   },
-   "fill": "eox-s2-2016"
+   "base": "canterbury-2024-0.2m",
+   "fillGaps": false
   },
   "sea": {
    "natural": true

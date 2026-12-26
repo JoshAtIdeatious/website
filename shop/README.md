@@ -16,7 +16,7 @@ Every shop map is drawn clean, whatever its saved settings say: the map, its tra
 
 Each region page offers its first six maps by `order`.
 
-**No photo joins:** frame a new map so all its land, plus the 5 cm round the edge, is inside one LINZ aerial survey. Name that survey in `imagery.base` and set `imagery.fillGaps` to false, with `sea.natural` on at the coast. Where that can't be done, use `imagery.base: "blend"` as Tongariro and Arthur's Pass do. Those two also set `imagery.fill`, which puts EOX in the credit.
+**No photo joins:** frame a new map so all its land, plus the 5 cm round the edge, is inside one LINZ aerial survey. Name that survey in `imagery.base` and set `imagery.fillGaps` to false, with `sea.natural` on at the coast. Where that can't be done, use `imagery.base: "blend"` as Tongariro does; it also sets `imagery.fill`, which puts EOX in the credit. Check a blend at 300 dpi, not on the shop pictures: where no two sharp surveys overlap, it falls back to the coarse satellite picture and prints blurry.
 
 ## Styles and seasons
 
