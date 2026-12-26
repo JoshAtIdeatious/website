@@ -1,0 +1,16 @@
+{
+  "built": "2026-12-26T06:09:38.192Z",
+  "counts": {
+    "trails": 203117,
+    "pois": 17536,
+    "roads": 221407,
+    "routes": 131,
+    "doc_tracks": 3254,
+    "doc_huts": 962
+  },
+  "sources": [
+    "OpenStreetMap NZ data, © OpenStreetMap contributors, ODbL 1.0",
+    "Department of Conservation, CC BY 4.0",
+    "Herenga ā Nuku Aotearoa, the Outdoor Access Commission, CC BY 4.0"
+  ]
+}
