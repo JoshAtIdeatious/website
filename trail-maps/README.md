@@ -99,3 +99,10 @@ Run `python3 trail-maps/tools/stamp-version.py` before committing changes. It ve
 On first load the app makes a temporary developer key, the same way basemaps.linz.govt.nz does. For a site you sell from, request a free permanent key from LINZ and paste it into Settings (for the map builder, set `LINZ_KEY` in the shop).
 
 Shortcuts: `[` / `]` step through older/newer imagery for the area, `F` toggles the print frame.
+
+## Public 4WD tracks
+
+`tools/public-4wd.json` lists the 4WD tracks known to be public. `build-data.mjs` marks them `_4wd_public`,
+and any 4WD track without that mark is unproven. To refresh the list, run `tools/public-4wd.py` on the
+`trails.geojsonl` that `build-data.mjs` writes. Tracks checked by hand, with their sources, are in
+`tools/public-4wd-checked.json`.

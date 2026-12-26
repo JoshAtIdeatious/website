@@ -15,6 +15,7 @@ export default function Credits() {
         <li><b>Trails</b> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, <a href="https://opendatacommons.org/licenses/odbl/">ODbL</a>.</li>
         <li><b>Aerial imagery and topographic data</b> Toitū Te Whenua LINZ, {ccBy}. LINZ imagery contains modified Copernicus Sentinel data.</li>
         <li><b>Tracks and huts</b> Department of Conservation, {ccBy}.</li>
+        <li><b>Which 4WD tracks are public</b> Herenga ā Nuku Aotearoa, the Outdoor Access Commission, {ccBy}.</li>
         <li><b>Satellite imagery</b> <a href="https://cloudless.eox.at">EOxCloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 &amp; 2017), {ccBy}.</li>
         {winter && <li><b>Winter maps</b> Contain modified Copernicus Sentinel data 2019.</li>}
       </ul>
