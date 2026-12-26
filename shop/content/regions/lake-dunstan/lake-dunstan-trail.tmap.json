@@ -89,7 +89,7 @@
    "contours": false
   },
   "imagery": {
-   "base": "otago-2025-0.2m",
+   "base": "otago-2019-2021-0.3m",
    "fillGaps": false
   },
   "sea": {
