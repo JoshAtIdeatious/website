@@ -569,9 +569,10 @@ export async function drawFurniture(ctx, state, geo) {
     const fs = unit * 1.15, font = `700 ${fs}px "Libre Caslon Text", "Times New Roman", serif`;
     const t = state.layers.find(l => l.visible && l.kind === 'line' && l.style.bike === 'uses')?.style || {};
     try { await document.fonts.load(font); } catch { /* falls back to Times */ }
+    const rows = TRAIL_KEY.filter(([use]) => !p.keyWithout?.includes(use));
     ctx.save(); ctx.font = font; drawTrailKey(ctx, X + margin, Y + th - margin, fs, { walk: t.color, bike: t.bikeColor, fourwd: t.fourwdColor },
-      TRAIL_KEY.map(([use, words]) => [use, words, undefined, t.casingColor]));
-    if (geo.bearing) drawCompass(ctx, X + margin + fs * 1.6, Y + th - margin - fs * (TRAIL_KEY.length * 1.65 + 2.1), fs, geo.bearing);
+      rows.map(([use, words]) => [use, words, undefined, t.casingColor]));
+    if (geo.bearing) drawCompass(ctx, X + margin + fs * 1.6, Y + th - margin - fs * (rows.length * 1.65 + 2.1), fs, geo.bearing);
     ctx.restore();
   }
 

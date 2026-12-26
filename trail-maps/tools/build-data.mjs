@@ -1,5 +1,5 @@
 // Builds the NZ-wide trail datasets that Trail Map Studio loads instantly.
-// Usage: node build-data.mjs <filtered.osm.pbf> <outDir>
+// Usage: node build-data.mjs <filtered.osm.pbf> <outDir> [ski-roads.geojsonl]
 // Needs osmium-tool on PATH. Uses the app's own classification code so the
 // pre-built data matches what live Overpass loading produces.
 import { spawn, execFileSync } from 'node:child_process';
@@ -9,8 +9,8 @@ import { join } from 'node:path';
 import { classify, osmGrade, fourwd, fetchDOC } from '../js/sources.js';
 import { alignLines } from '../js/trail-lines.js';
 
-const [pbf, outDir] = process.argv.slice(2);
-if (!pbf || !outDir) { console.error('usage: build-data.mjs <pbf> <outDir>'); process.exit(1); }
+const [pbf, outDir, skiRoads] = process.argv.slice(2);
+if (!pbf || !outDir) { console.error('usage: build-data.mjs <pbf> <outDir> [ski-roads]'); process.exit(1); }
 mkdirSync(outDir, { recursive: true });
 
 // 4WD tracks known to be public (drawn solid; the rest are dotted), worked out by public-4wd.py.
@@ -173,6 +173,12 @@ for (const feat of alignLines(trails)) {
   const lo = {};
   for (const k of LO_KEEP) if (p[k] != null) lo[k] = p[k];
   write(files.trails_lo, { type: 'Feature', geometry: g, properties: lo });
+}
+// Ski field roads tagged as service roads, picked out by ski-roads.py.
+if (skiRoads) for (const l of readFileSync(skiRoads, 'utf8').trim().split('\n')) {
+  const f = JSON.parse(l);
+  write(files.roads, f);
+  write(files.roads_z7, f);
 }
 for (const f of Object.values(files)) await new Promise(r => f.s.end(r));
 console.log(`4WD: ${trails.filter(f => f.properties._4wd === 'yes').length} tagged, ${trails.filter(f => f.properties._4wd === 'likely').length} likely, ${trails.filter(f => f.properties._4wd_public).length} public`);

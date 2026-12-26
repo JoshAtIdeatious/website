@@ -2,7 +2,7 @@
 import { GLYPHS, tileUrl, demUrl, topoVectorUrl, baseSource } from './linz.js';
 import { GRADES, PRESETS } from './sources.js';
 import { TILES_URL, ROADS_URL } from './data.js';
-import { trailLines } from './trail-lines.js';
+import { trailLines, roundDots } from './trail-lines.js';
 import { applyLook, fxTiles, fadeTiles, HILLS, SEA_DEFAULT } from './looks.js';
 import { applyWinter, isWinter } from './season.js';
 
@@ -201,8 +201,9 @@ const OSM_UNPAVED = ['in', ['coalesce', ['get', 'surface'], ''], ['literal', ['u
 const hw = list => ['in', ['coalesce', ['get', 'highway'], ''], ['literal', list]];
 export const OSM_ROAD_FILTERS = {
   rail: ['==', ['get', 'railway'], 'rail'],
-  gravel: ['all', hw(['secondary', 'tertiary', 'unclassified', 'residential', 'living_street']), OSM_UNPAVED],
-  local: ['all', hw(['unclassified', 'residential', 'living_street']), ['!', OSM_UNPAVED]],
+  // The only service roads in our tiles go to ski fields (tools/ski-roads.py).
+  gravel: ['all', hw(['secondary', 'tertiary', 'unclassified', 'residential', 'living_street', 'service']), OSM_UNPAVED],
+  local: ['all', hw(['unclassified', 'residential', 'living_street', 'service']), ['!', OSM_UNPAVED]],
   main: ['all', hw(['secondary', 'secondary_link', 'tertiary', 'tertiary_link']), ['!', OSM_UNPAVED]],
   highway: hw(['motorway', 'motorway_link', 'trunk', 'trunk_link', 'primary', 'primary_link']),
 };
@@ -210,10 +211,10 @@ export const OSM_ROADS_QUERY = '(way["highway"~"^(motorway|trunk|primary|seconda
 
 export const ROAD_CLASSES = [
   { k: 'rail', label: 'Railway', filter: ['==', ['get', 'class'], 'rail'], w: 0.7 },
-  { k: 'gravel', label: 'Gravel roads', filter: ['all', ['==', ['get', 'class'], 'secondary'], GRAVEL], w: 0.85 },
+  { k: 'gravel', label: 'Gravel roads', filter: ['all', ['==', ['get', 'class'], 'secondary'], GRAVEL], w: 1 },
   { k: 'local', label: 'Local roads', filter: ['all', ['==', ['get', 'class'], 'secondary'], ['!', GRAVEL]], w: 1 },
-  { k: 'main', label: 'Main roads', filter: ['==', ['get', 'class'], 'primary'], w: 1.35 },
-  { k: 'highway', label: 'State highways', filter: ['==', ['get', 'class'], 'motorway'], w: 1.75 },
+  { k: 'main', label: 'Main roads', filter: ['==', ['get', 'class'], 'primary'], w: 1.25 },
+  { k: 'highway', label: 'State highways', filter: ['==', ['get', 'class'], 'motorway'], w: 1.5 },
 ];
 
 export function roadLook(s, c) {
@@ -225,10 +226,18 @@ export function roadLook(s, c) {
   };
 }
 
+// Town streets are drawn finer than the roads between places, or a town becomes one white patch.
+const STREET = hw(['residential', 'living_street']);
+const roadWidth = (s, c, outline = 0) => {
+  const w = roadLook(s, c).width;
+  return s.streets && (c.k === 'local' || c.k === 'gravel')
+    ? ['case', STREET, w * s.streets + outline * Math.min(1, s.streets * 1.2), w + outline] : w + outline;
+};
+
 // How wide the road under a trail is drawn, outline included (0 where it isn't a drawn road).
 function roadWidthOf(s) {
   const out = ['case'];
-  for (const c of ROAD_CLASSES) if (c.k !== 'rail' && s.classes?.[c.k]) out.push(OSM_ROAD_FILTERS[c.k], s.width * c.w + (s.casing ? s.casingWidth * 2 : 0));
+  for (const c of ROAD_CLASSES) if (c.k !== 'rail' && s.classes?.[c.k]) out.push(OSM_ROAD_FILTERS[c.k], roadWidth(s, c, s.casing ? s.casingWidth * 2 : 0));
   return out.length > 1 ? [...out, 0] : 0;
 }
 
@@ -245,11 +254,11 @@ function roadLayers(L) {
     const look = roadLook(s, c);
     if (look.casing) lines.push({ id: `${id}-${c.k}-casing`, type: 'line', ...base, filter: c.filter,
       layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': s.casingColor, 'line-width': look.width + s.casingWidth * 2, 'line-opacity': s.opacity } });
+      paint: { 'line-color': s.casingColor, 'line-width': roadWidth(s, c, s.casingWidth * 2), 'line-opacity': s.opacity } });
   }
   for (const c of on) {
     const look = roadLook(s, c);
-    const paint = { 'line-color': look.color, 'line-width': look.width, 'line-opacity': s.opacity };
+    const paint = { 'line-color': look.color, 'line-width': roadWidth(s, c), 'line-opacity': s.opacity };
     if (look.dash) paint['line-dasharray'] = look.dash;
     lines.push({ id: `${id}-${c.k}`, type: 'line', ...base, filter: c.filter, layout: { 'line-cap': look.dash ? 'butt' : 'round', 'line-join': 'round' }, paint });
   }
@@ -424,6 +433,7 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
 // ---- Icons -------------------------------------------------------------------------
 // Point icons are drawn on demand (any colour, crisp at any pixel ratio).
 export function attachIcons(map) {
+  roundDots(map);
   map.on('styleimagemissing', e => {
     const id = e.id;
     if (!id.startsWith('tm|') || map.hasImage(id)) return;
