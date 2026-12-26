@@ -1,0 +1,99 @@
+{
+ "app": "trail-map-studio",
+ "version": 1,
+ "shop": {
+  "region": "lake-dunstan",
+  "slug": "lake-dunstan-trail",
+  "order": 1,
+  "title": "Lake Dunstan",
+  "blurb": "The Lake Dunstan Trail from Cromwell to Clyde, with Bannockburn and Alexandra.",
+  "looks": {
+   "satellite-summer": "draft",
+   "illustrated-summer": "draft"
+  },
+  "places": [
+   "Cromwell",
+   "Clyde",
+   "Alexandra",
+   "Lake Dunstan Cycle Trail",
+   "Lake Dunstan Trail",
+   "Bannockburn",
+   "Pisa Moorings",
+   "Lowburn",
+   "Earnscleugh",
+   "Kawarau Gorge",
+   "Cairnmuir Hill",
+   "Leaning Rock / Haehaeata",
+   "Ripponvale"
+  ]
+ },
+ "state": {
+  "view": {
+   "center": [
+    169.25,
+    -45.12
+   ],
+   "zoom": 11
+  },
+  "layers": [
+   {
+    "id": "t",
+    "preset": "osm-all",
+    "name": "Trails",
+    "source": "osm",
+    "kind": "line",
+    "visible": true,
+    "style": {
+     "color": "#ff5a2b",
+     "width": 1.8,
+     "opacity": 1,
+     "dash": "solid",
+     "casing": true,
+     "casingColor": "#3a1a10",
+     "casingWidth": 0.6,
+     "labels": false,
+     "labelSize": 11,
+     "labelColor": "#1b1b1b",
+     "colorBy": "single",
+     "bike": "color",
+     "bikeColor": "#ffd21f",
+     "show": "all",
+     "hideRoads": false,
+     "labelFont": "Open Sans Bold",
+     "hideTracks": true
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   }
+  ],
+  "print": {
+   "paper": "A1",
+   "orientation": "portrait",
+   "dpi": 300,
+   "scaleMode": "fixed",
+   "scale": 45000,
+   "title": "Lake Dunstan",
+   "subtitle": "",
+   "format": "pdf",
+   "quality": "target",
+   "targetMB": 150,
+   "legendScale": "0.75",
+   "creditsPlacement": "strip"
+  },
+  "terrain": {
+   "labels": false,
+   "hillshade": false,
+   "contours": false
+  },
+  "imagery": {
+   "base": "otago-2025-0.2m",
+   "fillGaps": false
+  },
+  "sea": {
+   "natural": true
+  }
+ }
+}

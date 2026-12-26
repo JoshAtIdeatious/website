@@ -16,6 +16,8 @@ Every shop map is drawn clean, whatever its saved settings say: the map, its tra
 
 Each region page offers its first six maps by `order`.
 
+**No photo joins:** frame a new map so all its land, plus the 5 cm round the edge, is inside one LINZ aerial survey. Name that survey in `imagery.base` and set `imagery.fillGaps` to false, with `sea.natural` on at the coast. Where that can't be done, use `imagery.base: "blend"` as Tongariro and Arthur's Pass do. Those two also set `imagery.fill`, which puts EOX in the credit.
+
 ## Styles and seasons
 
 A saved map is one place, drawn in several looks: a style (Satellite, Illustrated) and a season (Summer, Winter). The saved map itself is satellite in summer. Every other look is a small file in `content/looks/`, such as `illustrated-summer.json`, laid over any map when it is drawn. The names are in `lib/looks.ts`.

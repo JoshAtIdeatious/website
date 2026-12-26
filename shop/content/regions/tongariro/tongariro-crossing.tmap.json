@@ -1,0 +1,106 @@
+{
+ "app": "trail-map-studio",
+ "version": 1,
+ "shop": {
+  "region": "tongariro",
+  "slug": "tongariro-crossing",
+  "order": 1,
+  "title": "Tongariro",
+  "blurb": "The Tongariro Alpine Crossing and Northern Circuit, Ngāuruhoe, Ruapehu and Lake Rotoaira.",
+  "looks": {
+   "satellite-summer": "draft",
+   "illustrated-summer": "draft"
+  },
+  "places": [
+   "Tongariro Alpine Crossing",
+   "Tongariro Northern Circuit",
+   "Round the Mountain",
+   "Mount Tongariro",
+   "Mount Ngāuruhoe",
+   "Mount Ruapehu",
+   "Red Crater",
+   "Whakapapa Village",
+   "Tūroa Village",
+   "Pihanga",
+   "Lake Rotoaira",
+   "Tama Lakes",
+   "Mangatepopo Hut",
+   "Oturere",
+   "Waihohonu"
+  ]
+ },
+ "state": {
+  "view": {
+   "center": [
+    175.64,
+    -39.17
+   ],
+   "zoom": 11
+  },
+  "layers": [
+   {
+    "id": "t",
+    "preset": "osm-all",
+    "name": "Trails",
+    "source": "osm",
+    "kind": "line",
+    "visible": true,
+    "style": {
+     "color": "#ff5a2b",
+     "width": 1.8,
+     "opacity": 1,
+     "dash": "solid",
+     "casing": true,
+     "casingColor": "#3a1a10",
+     "casingWidth": 0.6,
+     "labels": false,
+     "labelSize": 11,
+     "labelColor": "#1b1b1b",
+     "colorBy": "single",
+     "bike": "color",
+     "bikeColor": "#ffd21f",
+     "show": "all",
+     "hideRoads": false,
+     "labelFont": "Open Sans Bold",
+     "hideTracks": true
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   }
+  ],
+  "print": {
+   "paper": "A1",
+   "orientation": "portrait",
+   "dpi": 300,
+   "scaleMode": "fixed",
+   "scale": 42000,
+   "title": "Tongariro",
+   "subtitle": "",
+   "format": "pdf",
+   "quality": "target",
+   "targetMB": 150,
+   "legendScale": "0.75",
+   "creditsPlacement": "strip"
+  },
+  "terrain": {
+   "labels": false,
+   "hillshade": false,
+   "contours": false
+  },
+  "imagery": {
+   "base": "blend",
+   "fillGaps": true,
+   "blend": {
+    "photo": "waikato-2021-2023-0.3m",
+    "region": "11/2021/1264/2025/1268"
+   },
+   "fill": "eox-s2-2016"
+  },
+  "sea": {
+   "natural": true
+  }
+ }
+}

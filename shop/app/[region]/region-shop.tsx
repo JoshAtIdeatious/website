@@ -9,7 +9,7 @@ import { cameFrom } from '../from-tracker.tsx'
 import { dollars, Picker, type Choice } from '../picker/picker.tsx'
 import { RegionSearch } from './region-search.tsx'
 
-export function RegionShop({ region, elsewhere, prices }: { region: Region; elsewhere: MapItem[]; prices: Omit<Price, 'confirmed'>[] }) {
+export function RegionShop({ region, elsewhere, names, prices }: { region: Region; elsewhere: MapItem[]; names: Record<string, string>; prices: Omit<Price, 'confirmed'>[] }) {
   const maps = [...region.maps, ...elsewhere]
   const [at, setAt] = useState(0), [look, setLook] = useState<Look>(maps[0].looks[0])
   const [choice, setChoice] = useState<Choice>(() => {
@@ -18,7 +18,7 @@ export function RegionShop({ region, elsewhere, prices }: { region: Region; else
   })
   const [state, setState] = useState<{ busy?: boolean; error?: string }>({})
   // The whole list follows the style and season, so its pictures match what's on the wall.
-  const drawn = maps.map(m => inLook(m, closest(m, look.style, look.season))), map = drawn[at]
+  const drawn = maps.map(m => inLook(m, closest(m, look.style, look.season))), map = drawn[at], name = names[map.region]   // the list reaches other regions' maps too
   const price = prices.find(p => p.size === choice.size && p.material === choice.material)!
   const styles = [...new Set(map.looks.map(l => l.style))], seasons = [...new Set(map.looks.filter(l => l.style === map.style).map(l => l.season))]
 
@@ -59,7 +59,7 @@ export function RegionShop({ region, elsewhere, prices }: { region: Region; else
   }
 
   const before = <>
-    <h1>{region.name} trail maps</h1>
+    <h1>{name} trail maps</h1>
     <p className="lede">{region.intro}</p>
     <RegionSearch maps={drawn} chosen={map} onChoose={m => draw(m, map.style, map.season)} />
     <p className="blurb" aria-live="polite">{map.blurb}</p>
@@ -100,7 +100,7 @@ export function RegionShop({ region, elsewhere, prices }: { region: Region; else
       <aside className="custom">
         <h2>Need a different area?</h2>
         <p>We can make a map of anywhere in New Zealand.</p>
-        <Link href={`/request?place=${encodeURIComponent(region.name)}`}>Request a custom map</Link>
+        <Link href={`/request?place=${encodeURIComponent(name)}`}>Request a custom map</Link>
       </aside>
     </Picker>
   )

@@ -6,7 +6,8 @@ import { HeroVideo } from './hero-video.tsx'
 import { Marker } from './layout.tsx'
 
 export default function Home() {
-  const regions = regionSlugs().map(s => getRegion(s)!).filter(r => r.maps.length)
+  // Regions with the most maps first, then by name.
+  const regions = regionSlugs().map(s => getRegion(s)!).filter(r => r.maps.length).sort((a, b) => b.maps.length - a.maps.length || a.name.localeCompare(b.name, 'en-NZ'))
   const examples = exampleMaps()
   const shown = new Set(examples.map(m => m.image))
   // Show maps the examples haven't, where the region has enough of them.
@@ -43,13 +44,13 @@ export default function Home() {
         <h2>Choose a region</h2>
         <ul>
           {regions.map(r => (
-            <li key={r.slug}>
+            <li key={r.slug} className={r.maps.length > 1 ? 'regions__big' : undefined}>
               <Link href={`/${r.slug}`}>
                 <span className="regions__fan">
                   {fan(r.maps).map(m => <Image key={m.slug} src={m.image} alt="" width={m.orientation === 'portrait' ? 420 : 594} height={m.orientation === 'portrait' ? 594 : 420} sizes="(max-width: 700px) 45vw, 380px" />)}
                 </span>
                 <strong>{r.name}</strong>
-                <span>{r.maps.length} maps, satellite or illustrated, from {money(from)} delivered</span>
+                <span>{r.maps.length > 1 ? `${r.maps.length} maps, satellite or illustrated, from ${money(from)} delivered` : r.area}</span>
               </Link>
             </li>
           ))}
