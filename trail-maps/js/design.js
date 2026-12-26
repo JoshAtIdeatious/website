@@ -10,7 +10,7 @@
 // of one design is the same picture, and matches the preview exactly.
 import { PRESETS } from './sources.js';
 import { SEA_DEFAULT } from './looks.js';
-import { TRAIL_COLORS, TRAIL_STYLE, ROAD_STYLE, FOURWD_LABEL, TRAIL_KEY, fourwdWords, crowdedTrails, drawMarkedTitle, markerWidth, drawTrailKey, drawCompass } from './trail-lines.js';
+import { TRAIL_COLORS, TRAIL_STYLE, ROAD_STYLE, FOURWD_LABEL, TRAIL_KEY, ACCESS_CREDIT, fourwdWords, crowdedTrails, drawMarkedTitle, markerWidth, drawTrailKey, drawCompass } from './trail-lines.js';
 import { trailsIn } from './trail-tiles.js';
 import { SEAMLESS, blendRegion, coversAll } from './blend.js';
 
@@ -282,10 +282,10 @@ export const designTopo = topo => topo && { ...topo, layers: topo.layers.filter(
 export function designCredits(design) {
   const st = designToState(design), uses = src => st.layers.some(l => l.source === src), blend = st.imagery.base === 'blend', eox = blend || st.imagery.base === SEAMLESS;
   const linz = design.look !== 'satellite' || (eox && !blend) ? 'LINZ' : 'LINZ and partners';     // councils co-fund the aerial surveys
-  const fromLinz = design.look !== 'blank' || st.terrain.contours || st.terrain.labels;
+  const on4wd = usesOf(design).includes('4wd'), fromLinz = design.look !== 'blank' || st.terrain.contours || st.terrain.labels;
   return [
     eox && 'Sentinel-2 cloudless 2016 by EOX, s2maps.eu, contains modified Copernicus Sentinel data 2016 (CC BY 4.0)',
-    (fromLinz || uses('doc')) && `© ${[fromLinz && linz, uses('doc') && 'DOC'].filter(Boolean).join(', ')} (CC BY 4.0)`,
+    (fromLinz || uses('doc') || on4wd) && `© ${[fromLinz && linz, uses('doc') && 'DOC', on4wd && ACCESS_CREDIT].filter(Boolean).join(', ')} (CC BY 4.0)`,
     uses('osm') && '© OpenStreetMap contributors (ODbL, openstreetmap.org/copyright)',
     'Modified',
   ].filter(Boolean).join(' · ');

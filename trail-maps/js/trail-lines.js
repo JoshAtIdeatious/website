@@ -4,6 +4,7 @@
 export const TRAIL_COLORS = { walk: '#ffb98a', bike: '#ffe15c', fourwd: '#f7a8d3' };
 export const FOURWD_LABEL = '4WD access';
 // 4WD tracks shown to be public (_4wd_public in the tiles) are solid lines. The rest are dotted: check access first.
+export const ACCESS_CREDIT = 'Herenga ā Nuku';    // the Outdoor Access Commission, whose data (CC BY 4.0) says which
 export const PUBLIC_4WD = ['==', ['get', '_4wd_public'], true];
 
 // The house style for a trail layer. Widths are in CSS px (1/96 inch on paper).
@@ -15,7 +16,7 @@ export const TRAIL_STYLE = {
 
 // Roads that go with it: white with a thin black outline, drawn over the trails.
 export const ROAD_STYLE = {
-  color: '#ffffff', hwyColor: '#ffffff', gravelColor: '#ffffff', gravelDash: false, width: 2.8, streets: 0.4, opacity: 1,
+  color: '#ffffff', hwyColor: '#ffffff', gravelColor: '#ffffff', gravelDash: false, width: 3, streets: 0.4, opacity: 1,
   casing: true, casingColor: '#000000', casingWidth: 0.9, labels: false, labelSize: 10, labelColor: '#1b1b1b',
   classes: { highway: true, main: true, local: true, gravel: true, rail: false },
 };
