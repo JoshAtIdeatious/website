@@ -32,7 +32,7 @@
  "state": {
   "view": {
    "center": [
-    174.13,
+    174.09,
     -41.18
    ],
    "zoom": 11
@@ -91,7 +91,7 @@
    "contours": false
   },
   "imagery": {
-   "base": "marlborough-2011-2012-0.4m",
+   "base": "marlborough-2023-0.25m",
    "fillGaps": false
   },
   "sea": {

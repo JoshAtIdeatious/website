@@ -37,7 +37,7 @@
   "view": {
    "center": [
     171.61,
-    -43.044
+    -43.0347
    ],
    "zoom": 11
   },
@@ -80,7 +80,7 @@
    "orientation": "portrait",
    "dpi": 300,
    "scaleMode": "fixed",
-   "scale": 38000,
+   "scale": 35500,
    "title": "Arthur’s Pass",
    "subtitle": "",
    "format": "pdf",
