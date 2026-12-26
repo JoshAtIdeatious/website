@@ -65,8 +65,14 @@ jobs:
             n/natural=peak,volcano n/place=city,town,village,hamlet,locality,isolated_dwelling \
             -o filtered.osm.pbf
 
+      # Ski field roads are tagged as service roads, like driveways, so they are picked out one by one.
+      - name: Find the ski field roads
+        run: |
+          python3 -m venv ski && ski/bin/pip install -q osmium==4.4.0
+          ski/bin/python trail-maps/tools/ski-roads.py nz.osm.pbf ski-roads.geojsonl
+
       - name: Classify features and fetch DOC data
-        run: node trail-maps/tools/build-data.mjs filtered.osm.pbf out
+        run: node trail-maps/tools/build-data.mjs filtered.osm.pbf out ski-roads.geojsonl
 
       # No thinning. Each zoom band is built separately and merged, so whatever shows
       # at a zoom shows completely: named routes at z5, every trail (slimmed fields)
