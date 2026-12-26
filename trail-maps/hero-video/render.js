@@ -103,6 +103,7 @@ const minor = routes.minor.map((m, i) => {
 // move to one side, so the road shows too. The side lines are worked out once, on the ground, so
 // they never shiver from frame to frame.
 const PX = 1 / (512 * 2 ** (11.5 + F.zoom)), ROADS = [0, 1.7, 2.2, 2.8], USES = [[1, C.walk], [2, C.bike], [4, C.jeep]];
+const EDGE = 1.8, PITCH = 1.4;                   // white outline, 0.4 of the line's width each side, with one outline between neighbours: as on the printed maps
 function thinned(l, tol) {                       // drop points that hardly bend the line
   const keep = new Set([0, l.length - 1]), stack = [[0, l.length - 1]];
   while (stack.length) {
@@ -121,8 +122,8 @@ function strands(use, line, w, gap, px = PX) {
   const base = thinned(line, .7 * px), on = USES.filter(([u]) => use & u), start = use & 8 ? 1.9 + w / 2 : 0;
   return on.map(([, colour], i) => ({ colour, line: beside(base, (start + i * gap) * px) }));
 }
-for (const t of trails) t.strands = t.parts.flatMap(p => strands(p.use, p.line, 4, 4.1));
-const lanes = minor.flatMap(m => strands(m.use, m.line, 1.8, 2).map(s => {
+for (const t of trails) t.strands = t.parts.flatMap(p => strands(p.use, p.line, 4, 4 * PITCH));
+const lanes = minor.flatMap(m => strands(m.use, m.line, 1.8, 1.8 * PITCH).map(s => {
   const len = [0]; for (let k = 1; k < s.line.length; k++) len.push(len[k - 1] + Math.hypot(s.line[k][0] - s.line[k - 1][0], s.line[k][1] - s.line[k - 1][1]));
   return { ...s, len, start: m.start, takes: Math.min(3.2, 1.1 + len.at(-1) / PX / 160) };
 }));
@@ -130,7 +131,7 @@ const roads = routes.roads.map(r => ({ size: r.key, line: thinned(r.line.map(toW
 const outside = p => p.every(q => q[0] < -9) || p.every(q => q[0] > VW + 9) || p.every(q => q[1] < -9) || p.every(q => q[1] > VH + 9);
 
 function drawTrails(c, cam, t) {
-  const thin = Math.min(1, 2 ** ((cam.zoom - 11.5) * .6)), ink = '#3a1a10';
+  const thin = Math.min(1, 2 ** ((cam.zoom - 11.5) * .6));
   c.lineCap = c.lineJoin = 'round';
   const stroke = (path, colour, w, alpha) => { c.strokeStyle = colour; c.lineWidth = w * thin; c.globalAlpha = alpha; c.stroke(path); c.globalAlpha = 1; };
   const small = new Map(USES.map(([, k]) => [k, new Path2D()]));
@@ -141,8 +142,8 @@ function drawTrails(c, cam, t) {
     path.moveTo(...p[0]);
     for (let i = 1; i < p.length && m.len[i - 1] < reach; i++) { const f = Math.min(1, (reach - m.len[i - 1]) / (m.len[i] - m.len[i - 1] || 1)); path.lineTo(p[i - 1][0] + (p[i][0] - p[i - 1][0]) * f, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * f); }
   }
-  for (const path of small.values()) stroke(path, ink, 3, .3);
-  for (const [k, path] of small) stroke(path, k, 1.8, .9);
+  for (const path of small.values()) stroke(path, '#fff', 1.8 * EDGE, 1);
+  for (const [k, path] of small) stroke(path, k, 1.8, 1);
   const big = [];
   for (const tr of trails) {
     if (t <= tr.draw[0]) continue;
@@ -160,7 +161,7 @@ function drawTrails(c, cam, t) {
     }
     big.push(paths);
   }
-  for (const paths of big) for (const path of paths.values()) stroke(path, ink, 6.4, .5);
+  for (const paths of big) for (const path of paths.values()) stroke(path, '#fff', 4 * EDGE, 1);
   for (const paths of big) for (const [k, path] of paths) stroke(path, k, 4, 1);
   const lines = [0, 1, 2, 3].map(() => new Path2D());       // roads go on top
   for (const r of roads) { const p = r.line.map(v => project(cam, F, v)); if (!outside(p)) p.forEach((q, i) => lines[r.size][i ? 'lineTo' : 'moveTo'](...q)); }
@@ -216,7 +217,7 @@ function drawLabels(c, cam, t) {
 // The room photo already has the finished canvas in it (scenes/hang/); `quad` is where its four corners are, in photo pixels.
 const wall = R.wall && await (async () => {
   const load = async f => createImageBitmap(await (await fetch(f)).blob());
-  const finished = b => {                        // the print's trails and roads, small title and see-through credits
+  const finished = async b => {                        // the print's trails and roads, small title and see-through credits
     const c = cv(b.width, b.height), h = b.height, k = b.width / wallSize(R.wall), [cx, cy] = toWorld(R.wall.at); c.drawImage(b, 0, 0);
     const on = ([x, y]) => [b.width / 2 + (x - cx) * k, h / 2 + (y - cy) * k];
     c.lineCap = c.lineJoin = 'round';
@@ -224,24 +225,25 @@ const wall = R.wall && await (async () => {
     const add = (path, line) => line.forEach((p, i) => path[i ? 'lineTo' : 'moveTo'](...on(p)));
     for (const [list, width] of [[allMinor, 1.8], [trails.flatMap(t => t.parts), 2.4]]) {
       const paths = new Map(USES.map(([, colour]) => [colour, new Path2D()]));
-      for (const m of list) for (const s of strands(m.use, m.line, width, width + .1, px)) add(paths.get(s.colour), s.line);
-      for (const path of paths.values()) stroke(path, '#3a1a10', width + 1.3, .45);
+      for (const m of list) for (const s of strands(m.use, m.line, width, width * PITCH, px)) add(paths.get(s.colour), s.line);
+      for (const path of paths.values()) stroke(path, '#fff', width * EDGE, 1);
       for (const [colour, path] of paths) stroke(path, colour, width, 1);
     }
     const lines = [0, 1, 2, 3].map(() => new Path2D()); for (const r of routes.roads) add(lines[r.key], r.line.map(toWorld));
     lines.forEach((path, i) => i && stroke(path, '#000', ROADS[i] * .9 + .9, 1)); lines.forEach((path, i) => i && stroke(path, '#fff', ROADS[i] * .9, 1));
-    // Title: trail orange with a black outline, and an upright triangle track marker beside it.
-    const size = h * .036, x = h * .036, y = h * .064, mark = new Path2D(), tall = size * .8, wide = tall * .84, tx = x + wide + size * .32;
-    mark.moveTo(x, y); mark.lineTo(x + wide / 2, y - tall); mark.lineTo(x + wide, y); mark.closePath();
-    c.font = `700 ${size}px Title`; c.textAlign = 'left';
-    c.strokeStyle = '#000'; c.lineWidth = size * .16; c.stroke(mark); c.strokeText(R.wall.title, tx, y);
-    c.fillStyle = C.walk; c.fill(mark); c.fillText(R.wall.title, tx, y);
+    // Title: as on the shop's maps (drawMarkedTitle in ../js/trail-lines.js), capitals in trail orange with a black outline and an upright triangle.
+    const size = h * .036, x = h * .036, y = h * .064, tall = size * .92, tx = x + size * 1.28, title = R.wall.title.toLocaleUpperCase('en-NZ');
+    c.font = `700 ${size}px "Barlow Condensed"`; c.letterSpacing = `${size * .09}px`; c.textAlign = 'left';
+    const mid = y - c.measureText('A').actualBoundingBoxAscent / 2, mark = new Path2D(`M${x} ${mid + tall * .41}L${x + tall / 2} ${mid - tall * .41}L${x + tall} ${mid + tall * .41}Z`);
+    c.strokeStyle = '#000'; c.lineWidth = size * .15; c.stroke(mark); c.strokeText(title, tx, y);
+    c.strokeStyle = c.fillStyle = C.walk; c.lineWidth = size * .02; c.fill(mark); c.stroke(mark); c.fillText(title, tx, y); c.letterSpacing = '0px';
     const write = (text, size, x, y, align, colour) => { c.font = `600 ${size}px ${FONT}`; c.textAlign = align; c.fillStyle = colour; c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = size * .35; c.fillText(text, x, y); };
     write(R.wall.credit, h * .0125, b.width - h * .02, h - h * .02, 'right', 'rgba(255,255,255,.85)');
     for (const n of R.wall.notes || []) write(n.text, h * .0145, ...on(toWorld(n.at)), n.align || 'left', C.jeep);
+    if (Q.get('print')) { await fetch('/frame/0', { method: 'POST', body: await c.canvas.convertToBlob({ type: 'image/jpeg', quality: .97 }) }); say({ done: true, offset: 0 }); await new Promise(() => {}); }
     return c.canvas.transferToImageBitmap();
   };
-  document.fonts.add(await new FontFace('Title', 'url(scenes/LibreCaslonText-Bold.ttf)').load());
+  if (!(await document.fonts.load('700 40px "Barlow Condensed"', R.wall.title.toUpperCase())).length) throw new Error('The title font did not load');
   const w = R.wall, { quad } = w.hang[layout], [photo, print] = await Promise.all([load(w.hang[layout].photo), load(w.print).then(finished)]);
   const mid = [0, 1].map(i => quad.reduce((s, q) => s + q[i], 0) / 4), wide = (quad[1][0] + quad[2][0] - quad[0][0] - quad[3][0]) / 2;
   const g = document.createElement('canvas'); g.width = W * S; g.height = H * S;      // both pictures are drawn in perspective, on the graphics card

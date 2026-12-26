@@ -28,5 +28,5 @@ studio = await startStudio({
     if (m.done) { console.log(`${n} frames in ${((Date.now() - t0) / 1000).toFixed(0)} s -> ${out}`); for (const [c, v] of clashes) console.log(`labels overlap: ${c} (${v[0]} to ${v[1]} s)`); finish(0); }
   },
 });
-const q = new URLSearchParams({ region, w, h, layout, scale: opt.scale || 2, ...(opt.frames ? { frames: opt.frames } : {}) });
+const q = new URLSearchParams({ region, w, h, layout, scale: opt.scale || 2, ...(opt.print ? { print: 1 } : {}), ...(opt.frames ? { frames: opt.frames } : {}) });
 chrome = spawn(chromePath, ['--headless=new', `--user-data-dir=${profile}`, '--no-first-run', '--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--window-size=2000,1300', `${studio.url}/render.html?${q}`], { stdio: 'ignore' });
