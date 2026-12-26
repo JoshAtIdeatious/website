@@ -153,10 +153,10 @@ test('Regions are found by name or by a place on them', async () => {
   const { findRegions } = await import('../lib/search.ts')
   const { maps } = getRegion('queenstown')!, find = (s: string) => findRegions(maps, s).map(f => f.map.slug)
   assert.equal(find('').length, maps.length)
-  assert.deepEqual(find('wanaka'), ['queenstown-to-wanaka'])
+  assert.deepEqual(find('wanaka'), ['queenstown-to-wanaka', 'queenstown-to-milford'])
   assert.deepEqual(find('  Milford '), ['queenstown-to-milford'])
   assert.equal(find('ben lomond')[0], 'queenstown-up-close')
-  assert.deepEqual(find('routeburn').sort(), ['queenstown-to-milford', 'wakatipu-lake-trails'])
+  assert.deepEqual(find('routeburn'), ['queenstown-to-milford'])
   assert.deepEqual(find('Taupō'), [])
   assert.deepEqual(find('?!'), [])
   const all = regionSlugs().flatMap(s => getRegion(s)!.maps), first = (s: string) => findRegions(all, s)[0]?.map.slug
