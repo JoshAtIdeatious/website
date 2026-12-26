@@ -59,18 +59,19 @@ body:has([data-room]) .top:not([data-scrolled])::before { opacity: 0; }
 
 /* Home */
 /* As tall as the 16:9 film where the window allows, so little of it is cropped. */
-.hero { position: relative; min-height: min(calc(100svh - 2.75rem), 56.25vw); display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; padding: clamp(1rem, 4vw, 3rem); overflow: hidden; background: var(--green-pale); }
+.hero { position: relative; min-height: min(calc(100svh - 2.75rem), 56.25vw); display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; padding: clamp(1rem, 4vw, 3rem); background: var(--green-pale); }
 .hero picture { position: absolute; inset: 0; }
 .hero__film { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 35%; }
 video.hero__film { opacity: 0; transition: opacity .6s; }
 video.hero__film[data-started] { opacity: 1; }
 .hero__toggle { position: relative; order: 1; flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 50%; background: var(--paper); box-shadow: 0 0 0 1px #22362c1f, 0 10px 30px #22362c2e; color: var(--ink); cursor: pointer; }
 .hero__toggle svg { width: 1.1rem; fill: currentColor; }
-.credit { padding: .6rem clamp(1rem, 4vw, 3rem) 0; font-size: .8rem; color: #4d6458; }
+.credit { padding: .6rem clamp(1rem, 4vw, 3rem) 0; font-size: .75rem; color: #4d6458; }
 .credit a { color: inherit; }
 .credit--end { margin-top: 3.5rem; }
 /* The map on the wall starts 60% of the way across the film's last frame, so the card stops short of it. */
-.hero__card { position: relative; background: var(--trail); color: #fff; box-shadow: 0 10px 30px #22362c2e; border-radius: 14px; padding: clamp(1.5rem, 3.5vw, 2.75rem); max-width: min(43rem, 60vw - clamp(1rem, 4vw, 3rem) - 1rem); display: grid; gap: 1.4rem; justify-items: start; }
+.hero__card { position: relative; background: var(--trail); color: #fff; box-shadow: 0 10px 30px #22362c2e; border-radius: 14px; padding: clamp(1.5rem, 3.5vw, 2.75rem); max-width: min(43rem, 60vw - clamp(1rem, 4vw, 3rem) - 1rem); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.4rem .8rem; }
+.hero__card h1 { grid-column: 1 / -1; }
 /* Sheets share a row at one height: each grows by its own width-to-height ratio. */
 .examples { padding: clamp(3rem, 7vw, 5.5rem) clamp(1rem, 4vw, 3rem) 0; display: grid; gap: 1.8rem; }
 .examples ul { list-style: none; margin: 0; padding: 0; display: flex; gap: clamp(1rem, 2.5vw, 2rem); }
@@ -133,7 +134,7 @@ video.hero__film[data-started] { opacity: 1; }
 .find__box > svg { position: absolute; right: 1.1rem; top: 50%; width: 1.25rem; transform: translateY(-50%); pointer-events: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .find__pic { position: relative; display: block; flex: none; width: 3.4rem; height: 3rem; border-radius: 5px; overflow: hidden; background: var(--green-pale); }
 .find__pic img { object-fit: cover; }
-.find__list { position: absolute; z-index: 5; inset: calc(100% + .4rem) 0 auto; margin: 0; padding: .4rem; list-style: none; background: #fff; border-radius: 10px; box-shadow: 0 0 0 1px var(--line), 0 14px 34px #22362c38; max-height: min(26rem, 60svh); overflow: auto; }
+.find__list { position: absolute; z-index: 5; inset: calc(100% + .4rem) 0 auto; margin: 0; padding: .4rem; list-style: none; background: #fff; color: var(--ink); border-radius: 10px; box-shadow: 0 0 0 1px var(--line), 0 14px 34px #22362c38; max-height: min(26rem, 60svh); overflow: auto; }
 .find__list [role='option'] { display: flex; align-items: center; gap: .9rem; padding: .5rem; border-radius: 6px; cursor: pointer; line-height: 1.3; }
 .find__list [role='option'] span:last-child { display: grid; min-width: 0; font-size: .92rem; color: #4d6458; }
 .find__list b { font-size: 1.05rem; color: var(--ink); }
@@ -141,6 +142,14 @@ video.hero__film[data-started] { opacity: 1; }
 .find__list [aria-selected='true'] .find__pic { box-shadow: 0 0 0 3px var(--orange); }
 .find__none { padding: 1rem; display: grid; gap: .3rem; }
 .find__none a { color: var(--ink); font-weight: 700; }
+/* On the headline card: as tall as the button beside it, with its list opening upwards over the headline. */
+.find--home { scroll-margin-top: .8rem; }
+.find--home label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.find--home .find__box input { min-height: 3.1rem; padding: .4rem 2.8rem .4rem 1rem; font-size: 1.0625rem; font-weight: 400; color: var(--ink); border-color: transparent; }
+.find--home .find__box { color: var(--ink); }
+.find--home .find__box > .find__pic { width: 2.6rem; height: 2.3rem; left: .4rem; }
+.find--home .find__box .find__pic + input { padding-left: 3.6rem; font-weight: 700; }
+.find--home .find__list { inset: auto 0 calc(100% + .4rem); max-height: min(22rem, 100svh - 16rem); }
 .looks legend, .sizes legend, .materials legend { grid-column: 1 / -1; }
 .looks input, .sizes input, .materials input { position: absolute; opacity: 0; }
 .looks input:focus-visible + .looks__card, .materials input:focus-visible + .materials__card { outline: 3px solid var(--orange-deep); outline-offset: 4px; }
@@ -186,6 +195,8 @@ video.hero__film[data-started] { opacity: 1; }
 .trap { position: absolute; left: -9999px; }
 .sent { background: var(--green-pale); border-radius: 14px; padding: 2.5rem; align-self: start; display: grid; gap: .5rem; }
 .note { padding: clamp(3rem, 10vh, 7rem) clamp(1rem, 4vw, 3rem) 2rem; display: grid; gap: 1.2rem; justify-items: start; max-width: 46rem; }
+.credits { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
+.credits b { display: block; }
 .row { display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; }
 
 @media (max-width: 900px) {
@@ -205,7 +216,12 @@ video.hero__film[data-started] { opacity: 1; }
   .hero__film { object-position: 50% 0; }
   .hero__toggle { position: absolute; z-index: 1; right: calc(clamp(1rem, 4vw, 3rem) + 1.25rem); bottom: calc(clamp(1rem, 4vw, 3rem) + 1.42rem); box-shadow: none; }
   .hero__card { width: 100%; max-width: 35rem; gap: 1rem; padding: 1.25rem; }
+  .hero__card .find { grid-column: 1 / -1; order: 1; }
+  .hero__card .button { order: 2; }
   .hero__card h1 { font-size: min(2.1rem, (100vw - 4.7rem) / 11.4); }   /* three lines on any phone */
+}
+@media (max-width: 700px), (max-width: 900px) and (orientation: portrait), (pointer: coarse) {
+  .find--home .find__list { inset: calc(100% + .4rem) 0 auto; max-height: min(18rem, 40svh); }
 }
 @media (max-width: 700px) {
   .examples ul { flex-wrap: wrap; }

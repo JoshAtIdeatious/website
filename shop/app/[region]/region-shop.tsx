@@ -7,7 +7,7 @@ import { closest, inLook, SEASONS, STYLES } from '../../lib/looks.ts'
 import type { Price } from '../../lib/products.ts'
 import { cameFrom } from '../from-tracker.tsx'
 import { dollars, Picker, type Choice } from '../picker/picker.tsx'
-import { RegionSearch } from './region-search.tsx'
+import { RegionSearch } from '../region-search.tsx'
 
 export function RegionShop({ region, elsewhere, names, prices }: { region: Region; elsewhere: MapItem[]; names: Record<string, string>; prices: Omit<Price, 'confirmed'>[] }) {
   const maps = [...region.maps, ...elsewhere]

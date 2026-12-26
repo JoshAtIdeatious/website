@@ -149,7 +149,7 @@ test('Every look on sale has its pictures and settings, and old map names still 
 })
 
 test('Regions are found by name or by a place on them', async () => {
-  const { getRegion } = await import('../lib/catalogue.ts')
+  const { getRegion, regionSlugs } = await import('../lib/catalogue.ts')
   const { findRegions } = await import('../lib/search.ts')
   const { maps } = getRegion('queenstown')!, find = (s: string) => findRegions(maps, s).map(f => f.map.slug)
   assert.equal(find('').length, maps.length)
@@ -159,6 +159,9 @@ test('Regions are found by name or by a place on them', async () => {
   assert.deepEqual(find('routeburn').sort(), ['queenstown-to-milford', 'wakatipu-lake-trails'])
   assert.deepEqual(find('Taupō'), [])
   assert.deepEqual(find('?!'), [])
+  const all = regionSlugs().flatMap(s => getRegion(s)!.maps), first = (s: string) => findRegions(all, s)[0]?.map.slug
+  assert.equal(first('Wanaka'), 'wanaka-and-hawea')
+  for (const s of regionSlugs()) assert.equal(findRegions(all, getRegion(s)!.name)[0]?.map.region, s)       // every region's own name finds it
 })
 
 test('Forged and unpaid events send nothing', async () => {

@@ -44,7 +44,7 @@ Canvas sides show the map carrying on past its edge, because mirroring the edge 
 
 ## The map builder
 
-`/design` lets people design their own map, see it on a wall and buy it. It stands on its own for now: only `/request` links to it.
+`/design` lets people design their own map, see it on a wall and buy it. It stands on its own for now: only `/request` and a search that finds no map link to it.
 
 - `app/design/` is the page. `workbench.tsx` lays out the steps, `public/map/builder.js` runs them, and `designer.tsx` hands the finished map to `app/picker/` with pictures drawn in the visitor's browser.
 - The map drawing is Trail Map Studio's own code, so the preview matches the print. `tools/copy-map-code.mjs` copies it from `../trail-maps/js` into `public/map` before every dev, build and test; the copy isn't in git. `js/design.js` there checks a design and lays out the sheet.
@@ -75,7 +75,7 @@ Buy > Stripe Checkout (NZ addresses only) > `/api/stripe-webhook` > an email to 
 
 ## Home page video
 
-`public/hero/` holds the flyover: `wide` for computers, `tall` for screens up to 700 px, each as H.264 plus a still of the first frame. It is made in `trail-maps/hero-video/` (branch `claude/project-thread-0mxwxb`). To swap it, replace the files under the same names and raise the number in `app/hero-video.tsx`; set `ROOM_AT` there to the second the pale room appears, when the menu's words turn from white to green; the credits the flyover and the maps need are in `app/credit.tsx`. The room it ends in is a photo by [Raphael (Ajani Kamali Akio)](https://unsplash.com/photos/5h_LuBDilto) (Unsplash License). People who ask for less motion or less data get the still and a play button.
+`public/hero/` holds the flyover: `wide` for computers, `tall` for screens up to 700 px, each as H.264 plus a still of the first frame. It is made in `trail-maps/hero-video/` (branch `claude/project-thread-0mxwxb`). To swap it, replace the files under the same names and raise the number in `app/hero-video.tsx`; set `ROOM_AT` there to the second the pale room appears, when the menu's words turn from white to green; the credits the flyover and the maps need are in `app/credits/page.tsx`, with a short line under every map from `app/credit.tsx`. The room it ends in is a photo by [Raphael (Ajani Kamali Akio)](https://unsplash.com/photos/5h_LuBDilto) (Unsplash License). People who ask for less motion or less data get the still and a play button.
 
 ## Going live
 
