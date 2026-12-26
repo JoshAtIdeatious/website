@@ -6,7 +6,7 @@
   "slug": "queenstown-to-milford",
   "order": 5,
   "title": "Queenstown to Milford Sound",
-  "blurb": "Queenstown to Milford Sound, with the Routeburn, Greenstone, Caples, Hollyford and Milford tracks.",
+  "blurb": "Queenstown to Milford Sound, with the Routeburn, Greenstone, Caples and Milford tracks.",
   "looks": {
    "satellite-summer": "draft",
    "illustrated-summer": "draft",
@@ -44,14 +44,23 @@
    "Greenstone Track",
    "Caples Track",
    "Hollyford Track",
-   "Fiordland"
+   "Fiordland",
+   "Wānaka",
+   "Lake Wānaka",
+   "Cardrona",
+   "Gibbston",
+   "Motatapu",
+   "Treble Cone",
+   "Roys Peak",
+   "Crown Range",
+   "Matukituki Valley"
   ]
  },
  "state": {
   "view": {
    "center": [
-    168.27,
-    -44.815
+    168.38235,
+    -44.81046
    ],
    "zoom": 11
   },
@@ -94,7 +103,7 @@
    "orientation": "landscape",
    "dpi": 300,
    "scaleMode": "fixed",
-   "scale": 108000,
+   "scale": 155036,
    "title": "Queenstown to Milford Sound",
    "subtitle": "",
    "format": "pdf",
@@ -110,7 +119,8 @@
   },
   "imagery": {
    "base": "eox-s2-2016",
-   "brightness": 0.04
+   "brightness": 0.04,
+   "fillGaps": false
   },
   "sea": {
    "natural": true,

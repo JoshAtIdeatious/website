@@ -25,7 +25,7 @@ from rasterio.vrt import WarpedVRT
 
 BUCKET = 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs'
 BANDS = ['B04', 'B03', 'B02', 'B08', 'B11']
-AREA = (167.40, -45.54, 169.43, -44.25)      # Milford Sound to Wānaka and the foot of Lake Wakatipu, with room for bleed
+AREA = (167.40, -45.54, 169.50, -44.25)      # Milford Sound to Wānaka and the foot of Lake Wakatipu, with room for bleed
 GRID = ['59GLL', '58GGR', '58GGQ', '59GLK', '58GGS', '59GLM', '58GFR', '58GFQ', '58GFS']
 DAYS = {
     'main': ('S2B', '20190830'),             # Queenstown, Wānaka and the lakes: a clear day all over
@@ -49,7 +49,7 @@ PATCHES = [                                  # (lon, lat, radius km, day): cloud
 ]
 BOXES = [                                    # (west, south, east, north, day): the same, for wider stretches
     (168.755, -45.115, 168.870, -45.015, 'sep9'),                            # The Remarkables
-    (168.800, -45.540, 169.430, -45.150, 'sep9'),                            # the Nevis and the Garvie Mountains
+    (168.800, -45.540, 169.500, -45.150, 'sep9'),                            # the Nevis and the Garvie Mountains
 ]
 EDGE_KM = 1.2                                # how softly a box's edges blend
 ZOOMS, GUTTER, BLOCK = range(8, 15), 8, 6
