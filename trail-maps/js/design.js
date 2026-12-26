@@ -10,7 +10,7 @@
 // of one design is the same picture, and matches the preview exactly.
 import { PRESETS } from './sources.js';
 import { SEA_DEFAULT } from './looks.js';
-import { TRAIL_COLORS, TRAIL_STYLE, ROAD_STYLE, FOURWD_LABEL, fourwdWords, crowdedTrails, drawMarkedTitle, markerWidth, drawTrailKey } from './trail-lines.js';
+import { TRAIL_COLORS, TRAIL_STYLE, ROAD_STYLE, FOURWD_LABEL, fourwdWords, crowdedTrails, drawMarkedTitle, markerWidth, drawTrailKey, drawCompass } from './trail-lines.js';
 import { trailsIn } from './trail-tiles.js';
 import { SEAMLESS, blendRegion, coversAll } from './blend.js';
 
@@ -310,25 +310,6 @@ function drawMarker(ctx, x, y, h) {
   ctx.strokeStyle = '#000000'; ctx.lineWidth = h * 0.07; ctx.stroke();
   ctx.fillStyle = TRAIL_COLORS.walk; ctx.fill();
   ctx.beginPath(); ctx.arc(x, cy, r * 0.4, 0, Math.PI * 2); ctx.fillStyle = '#000000'; ctx.fill();
-  ctx.restore();
-}
-
-// A very small compass, for maps that don't have north at the top. fs is the key's letter size.
-function drawCompass(ctx, x, y, fs, turn) {
-  const r = fs * 0.85, a = -turn * RAD, edge = fs * 0.2;
-  const half = (dir, fill) => {
-    ctx.beginPath(); ctx.moveTo(0, -r * dir); ctx.lineTo(r * 0.42, 0); ctx.lineTo(-r * 0.42, 0); ctx.closePath();
-    ctx.fillStyle = fill; ctx.fill();
-  };
-  ctx.save(); ctx.lineJoin = 'round'; ctx.strokeStyle = '#000000'; ctx.lineWidth = edge;
-  ctx.save(); ctx.translate(x, y); ctx.rotate(a);
-  ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r * 0.42, 0); ctx.lineTo(0, r); ctx.lineTo(-r * 0.42, 0); ctx.closePath(); ctx.stroke();
-  half(1, TRAIL_COLORS.walk); half(-1, '#ffffff');
-  ctx.restore();
-  // The N goes round with the needle but stays upright.
-  ctx.font = `700 ${fs * 0.8}px "Libre Caslon Text", "Times New Roman", serif`; ctx.textAlign = 'center';
-  const cap = ctx.measureText('N').actualBoundingBoxAscent, nx = x + Math.sin(a) * (r + fs * 0.62), ny = y - Math.cos(a) * (r + fs * 0.62) + cap / 2;
-  ctx.strokeText('N', nx, ny); ctx.fillStyle = TRAIL_COLORS.walk; ctx.fillText('N', nx, ny);
   ctx.restore();
 }
 

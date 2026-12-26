@@ -59,6 +59,16 @@ Canvas sides show the map carrying on past its edge, because mirroring the edge 
 - The design is kept in pieces in the order's Stripe metadata (`lib/custom.ts`). The order email has it attached with the command that makes the print file.
 - To sell them for real: set `LINZ_KEY` to our own permanent LINZ Basemaps key, then change `STATUS` in `lib/custom.ts` to `live`. Until both, a live Stripe key refuses them.
 
+## Frame a map
+
+`/frames` is Josh's page for framing the ready-made maps. Pick a map, then drag, resize and turn its print frame over the live map. Nothing links to it, and it can't change the shop: "Copy framings" gives a few lines of text to paste into the project chat. To use them:
+
+1. `node tools/set-frames.mjs framings.txt` puts them into the saved maps, and has photos blended in where a frame runs past its survey.
+2. `npm run maps` redraws the shop's pictures, and `render.cjs master` the print files.
+3. Look over each print by eye. The page can only see where a survey stops, not faint lines between flights inside one.
+
+`print.turn` in a saved map is which way is up, in degrees clockwise from north. When it isn't north, a very small compass joins the key. Trail Map Studio's own window still shows the sheet unturned; its export is right.
+
 ## The rooms
 
 `lib/rooms.ts` says where the camera stood in each photo and what the scale was measured from. Maps are drawn at true size, give or take about 5%, with the room's own light falling on them. To add a room, put the photo in `tools/rooms/`, its measurements in `lib/rooms.ts`, and run `npm run maps`. The photos are under the free [Unsplash License](https://unsplash.com/license) (commercial use, no credit needed; not Unsplash+):

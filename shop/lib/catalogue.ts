@@ -64,6 +64,16 @@ export function getRegion(slug: string): Region | null {
   return { ...read(join(dir, 'region.json')), slug, maps: maps.slice(0, MAPS_PER_REGION) }
 }
 
+/** Where a map's sheet sits on the ground, for the framing page. scale is on an A1. */
+export type Frame = { id: string; name: string; at: [number, number]; scale: number; shape: Orientation; turn: number; photo: string; winter: boolean }
+export function frames(): Frame[] {
+  return regionSlugs().flatMap(region => {
+    const dir = join(ROOT, 'regions', region)
+    return readdirSync(dir).filter(f => f.endsWith('.tmap.json')).map(f => ({ ...read(join(dir, f)), region })).sort((a, b) => a.shop.order - b.shop.order)
+  }).map(({ shop, state, region }) => ({ id: `${region}/${shop.slug}`, name: shop.title, at: state.view.center, scale: state.print.scale, shape: state.print.orientation, turn: state.print.turn ?? 0,
+    photo: state.imagery.base === 'blend' ? state.imagery.blend.photo : state.imagery.base, winter: Object.keys(shop.looks).some(l => l.includes('winter')) }))
+}
+
 function toMap({ shop, state }: any, region: string): MapItem {
   const drawn = read(join(ROOT, 'drawn.json'))          // changes with the picture, so no cache shows an old one
   const { slug, title, blurb } = shop, { orientation, scale } = state.print
