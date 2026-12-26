@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Price } from '../../lib/products.ts'
 import { cameFrom } from '../from-tracker.tsx'
+import { loadMapScript } from './load.ts'
 import { dollars, Picker, type Choice } from '../picker/picker.tsx'
 
 type Pictures = { sheet: string; corner: string; whole: string; orientation: 'portrait' | 'landscape' }
@@ -11,18 +12,7 @@ type Hung = { design: object; art: Pictures; soft: boolean }
 type Builder = { link: () => Promise<string>; stop: () => void }
 type Props = { linzKey: string; prices: Omit<Price, 'confirmed'>[]; workbench: ReactNode; credit: ReactNode }
 
-const script = (src: string) => new Promise<void>((done, failed) => {
-  const s = Object.assign(document.createElement('script'), { src, onload: () => done(), onerror: () => failed(new Error(src)) })
-  document.head.append(s)
-})
-// These run as they are, not through the shop's bundler: the prints are drawn with the very same files.
-let loaded: Promise<{ startBuilder: (root: HTMLElement, o: { onHang: (h: Hung) => void; signal: AbortSignal }) => Promise<Builder | null> }> | undefined
-const load = (linzKey: string) => (loaded ??= (async () => {
-  Object.assign(globalThis, { TM_CONFIG: { linzKey } })
-  await Promise.all([script('/map/vendor/maplibre-gl.js'), script('/map/vendor/pmtiles.js')])
-  const at = '/map/builder.js'
-  return import(/* webpackIgnore: true */ /* turbopackIgnore: true */ at)
-})())
+type BuilderScript = { startBuilder: (root: HTMLElement, o: { onHang: (h: Hung) => void; signal: AbortSignal }) => Promise<Builder | null> }
 
 export function Designer({ linzKey, prices, workbench, credit }: Props) {
   const root = useRef<HTMLDivElement>(null), builder = useRef<Builder | null>(null)
@@ -36,9 +26,9 @@ export function Designer({ linzKey, prices, workbench, credit }: Props) {
     const found = prices.find(p => p.size === asked.get('size') && p.material === asked.get('material'))
     if (found) setChoice({ size: found.size, material: found.material })
     const onHang = (h: Hung) => { setHung(h); setState({}); scrollTo(0, 0) }
-    load(linzKey).then(m => leaving.signal.aborted ? null : m.startBuilder(root.current!, { onHang, signal: leaving.signal }))
+    loadMapScript<BuilderScript>(linzKey, '/map/builder.js').then(m => leaving.signal.aborted ? null : m.startBuilder(root.current!, { onHang, signal: leaving.signal }))
       .then(b => { if (leaving.signal.aborted) b?.stop(); else builder.current = b; Object.assign(globalThis, { __builder: b }) })
-      .catch(e => { console.error(e); loaded = undefined; setBroken(true) })
+      .catch(e => { console.error(e); setBroken(true) })
     const back = () => setState({})                      // coming back from Stripe with the Back button
     addEventListener('pageshow', back)
     return () => { leaving.abort(); removeEventListener('pageshow', back); builder.current?.stop(); builder.current = null }

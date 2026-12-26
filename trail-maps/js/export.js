@@ -1,6 +1,6 @@
 // Print geometry, high-resolution tiled rendering, map furniture and file encoding.
 import { isWinter } from './season.js';
-import { TRAIL_COLORS, drawMarkedTitle, drawTrailKey, TRAIL_KEY } from './trail-lines.js';
+import { TRAIL_COLORS, drawMarkedTitle, drawTrailKey, drawCompass, TRAIL_KEY } from './trail-lines.js';
 import { buildStyle, attachIcons, DASHES, ROAD_CLASSES, roadLook, effectiveLook, bikeStripe } from './style.js';
 import { GRADES } from './sources.js';
 import { LEGEND_KEYS } from './looks.js';
@@ -54,6 +54,7 @@ export function printGeometry(map, p) {
 
   return {
     paper: { w, h, W, H, bleed }, scale, center, exportZoom, pr, devW, devH,
+    bearing: p.turn || 0,                                // which way is up, in degrees clockwise from north
     groundW, groundH,
     frame: { x: (vw - frameW) / 2, y: (vh - frameH) / 2, w: frameW, h: frameH, bleedPx },
   };
@@ -569,7 +570,9 @@ export async function drawFurniture(ctx, state, geo) {
     const t = state.layers.find(l => l.visible && l.kind === 'line' && l.style.bike === 'uses')?.style || {};
     try { await document.fonts.load(font); } catch { /* falls back to Times */ }
     ctx.save(); ctx.font = font; drawTrailKey(ctx, X + margin, Y + th - margin, fs, { walk: t.color, bike: t.bikeColor, fourwd: t.fourwdColor },
-      TRAIL_KEY.map(([use, words]) => [use, words, undefined, t.casingColor])); ctx.restore();
+      TRAIL_KEY.map(([use, words]) => [use, words, undefined, t.casingColor]));
+    if (geo.bearing) drawCompass(ctx, X + margin + fs * 1.6, Y + th - margin - fs * (TRAIL_KEY.length * 1.65 + 2.1), fs, geo.bearing);
+    ctx.restore();
   }
 
   if (p.showCropMarks && geo.paper.bleed > 0) {

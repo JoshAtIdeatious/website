@@ -55,7 +55,9 @@ const RESIZE = { A0: ['A0', Math.SQRT2], A2: ['A2', Math.SQRT1_2] }[process.env.
     const pr = __tm.state.print, A = { A2: [594, 420], A1: [841, 594], A0: [1189, 841] }[pr.paper] || [pr.customW, pr.customH];
     const [w, h] = pr.orientation === 'portrait' ? [A[1], A[0]] : A, mm = pr.scale / 1000 / 111200;   // degrees of latitude per mm
     const map = __map, view = { center: map.getCenter(), zoom: map.getZoom() }, { lng, lat } = view.center;
-    const dy = h / 2 * mm, dx = w / 2 * mm / Math.cos(lat * Math.PI / 180);
+    // A turned sheet (print.turn) reaches further: dx and dy go to its furthest corners.
+    const turn = (pr.turn || 0) * Math.PI / 180, c = Math.cos(turn), s = Math.sin(turn), wide = Math.cos(lat * Math.PI / 180);
+    const dy = (h * Math.abs(c) + w * Math.abs(s)) / 2 * mm, dx = (w * Math.abs(c) + h * Math.abs(s)) / 2 * mm / wide;
     if (__tm.state.season === 'winter') {               // a missing winter tile would print as a hole, so refuse
       const area = await fetch('season/winter/area.json').then(r => r.ok ? r.json() : null).catch(() => null);
       if (!area) throw new Error('No winter imagery here yet. Run: python3 trail-maps/tools/build-season.py');
@@ -66,7 +68,10 @@ const RESIZE = { A0: ['A0', Math.SQRT2], A2: ['A2', Math.SQRT1_2] }[process.env.
     map.fitBounds([[lng - dx, lat - dy], [lng + dx, lat + dy]], { animate: false, padding: 0 });
     await Promise.race([map.once('idle'), new Promise(r => setTimeout(r, 45000))]);
     // Keep clear of the edges, where the title and credits are.
-    const inside = c => Math.abs(c[0] - lng) < dx * 0.9 && Math.abs(c[1] - lat) < dy * 0.88;
+    const inside = p => {
+      const x = (p[0] - lng) * wide / mm, y = (p[1] - lat) / mm;
+      return Math.abs(x * c - y * s) < w / 2 * 0.9 && Math.abs(x * s + y * c) < h / 2 * 0.88;
+    };
     const roads = map.querySourceFeatures('nzt', { sourceLayer: 'trails', filter: ['has', '_4wd'] })
       .map(f => ({ properties: f.properties, geometry: f.geometry }))
       .filter(f => (f.geometry.type === 'LineString' ? f.geometry.coordinates : f.geometry.coordinates.flat()).every(inside));

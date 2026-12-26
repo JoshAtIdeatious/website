@@ -244,3 +244,22 @@ export function drawTrailKey(ctx, x, bottom, fs, colors = TRAIL_COLORS, rows = T
   });
   ctx.restore();
 }
+
+// A very small compass, for maps that don't have north at the top. fs is the key's letter size.
+export function drawCompass(ctx, x, y, fs, turn) {
+  const r = fs * 0.85, a = -turn * Math.PI / 180, edge = fs * 0.2;
+  const half = (dir, fill) => {
+    ctx.beginPath(); ctx.moveTo(0, -r * dir); ctx.lineTo(r * 0.42, 0); ctx.lineTo(-r * 0.42, 0); ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill();
+  };
+  ctx.save(); ctx.lineJoin = 'round'; ctx.strokeStyle = '#000000'; ctx.lineWidth = edge;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+  ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r * 0.42, 0); ctx.lineTo(0, r); ctx.lineTo(-r * 0.42, 0); ctx.closePath(); ctx.stroke();
+  half(1, TRAIL_COLORS.walk); half(-1, '#ffffff');
+  ctx.restore();
+  // The N goes round with the needle but stays upright.
+  ctx.font = `700 ${fs * 0.8}px "Libre Caslon Text", "Times New Roman", serif`; ctx.textAlign = 'center';
+  const cap = ctx.measureText('N').actualBoundingBoxAscent, nx = x + Math.sin(a) * (r + fs * 0.62), ny = y - Math.cos(a) * (r + fs * 0.62) + cap / 2;
+  ctx.strokeText('N', nx, ny); ctx.fillStyle = TRAIL_COLORS.walk; ctx.fillText('N', nx, ny);
+  ctx.restore();
+}

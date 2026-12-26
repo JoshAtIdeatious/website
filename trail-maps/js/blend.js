@@ -35,7 +35,7 @@ async function fetchTile(id, z, x, y, signal) {
 
 // A small copy of one photo over the region: where it really has pictures (ok), and its average colour (rgb, with n = share covered).
 const overviews = new Map();
-function overview(id, region) {
+export function overview(id, region) {
   const name = `${id} ${region}`;
   if (!overviews.has(name)) {
     if (overviews.size > 60) overviews.delete(overviews.keys().next().value);
@@ -60,6 +60,7 @@ function overview(id, region) {
         }
       })());
       await Promise.all(jobs);
+      closeSeams(ok, W, H);
       const full = (CELLS / TONE) ** 2;
       for (let i = 0; i < n.length; i++) { if (n[i]) for (let b = 0; b < 3; b++) rgb[i * 3 + b] /= n[i]; n[i] /= full; }
       return { W, H, ok, w, h, rgb, n };
@@ -71,7 +72,7 @@ function overview(id, region) {
 }
 
 // Whether a survey has pictures at each 4th outline cell, from a few zoomed-out tiles: enough to choose by.
-async function rough(id, region) {
+export async function rough(id, region) {
   const [z, x0, y0, x1, y1] = region.split('/').map(Number), w = (x1 - x0 + 1) * CELLS / 4, h = (y1 - y0 + 1) * CELLS / 4, ok = new Uint8Array(w * h), jobs = [];
   for (let ty = y0 >> 2; ty <= y1 >> 2; ty++) for (let tx = x0 >> 2; tx <= x1 >> 2; tx++) jobs.push((async () => {
     const blob = await fetchTile(id, z - 2, tx, ty);
@@ -82,11 +83,23 @@ async function rough(id, region) {
     for (let j = Math.max(0, -oy); j < S && oy + j < h; j++) for (let i = Math.max(0, -ox); i < S && ox + i < w; i++) ok[(oy + j) * w + ox + i] = d[(j * S + i) * 4 + 3] > 200;
   })());
   await Promise.all(jobs);
+  closeSeams(ok, w, h);
   return ok;
 }
 
+// Some surveys' tiles have a see-through edge, which would read as a thin gap in the photos at every tile. Gaps of one or two cells aren't real.
+function closeSeams(ok, W, H) {
+  for (const [step, at, end] of [[1, i => i % W, W], [W, i => i / W | 0, H]]) {
+    const had = ok.slice();
+    for (let i = 0; i < ok.length; i++) if (!had[i]) {
+      const a = at(i), back = a > 0 && had[i - step] ? 1 : a > 1 && had[i - 2 * step] ? 2 : 0, on = a < end - 1 && had[i + step] ? 1 : a < end - 2 && had[i + 2 * step] ? 2 : 0;
+      if (back && on && back + on < 4) ok[i] = 1;
+    }
+  }
+}
+
 // Which outline cells are sea, and a little of the shore. Surveys stop at the coast, and that edge needs no fade.
-async function seaCells(region) {
+export async function seaCells(region) {
   const [z, x0, y0, x1, y1] = region.split('/').map(Number), W = (x1 - x0 + 1) * CELLS, H = (y1 - y0 + 1) * CELLS, raw = new Uint8Array(W * H), sea = new Uint8Array(W * H), jobs = [];
   for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) jobs.push(linzHeights(z, tx, ty, CELLS, CELLS).then(el => {
     el?.forEach((m, i) => { if (m <= 0.05) raw[((ty - y0) * CELLS + (i / CELLS | 0)) * W + (tx - x0) * CELLS + i % CELLS] = 1; });
