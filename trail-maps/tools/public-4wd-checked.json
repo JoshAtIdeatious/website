@@ -1,0 +1,25 @@
+{
+  "public": [
+    { "ids": ["w162551882", "w190297848", "w190586434", "w201023000", "w1092115410", "w1092115411"], "what": "Skippers Road",
+      "why": "Run by the council, open to vehicles", "source": "https://www.doc.govt.nz/parks-and-recreation/places-to-go/otago/places/skippers-area/" },
+    { "ids": ["w174920806", "w217435045", "w217435046", "w217435047", "w217435050"], "what": "Nevis Road",
+      "why": "Council road, part of it closed in winter", "source": "https://codc.govt.nz/services/roading/back-country-tracks" },
+    { "ids": ["w1304016146", "w1304016149", "w1304016174", "w1304016175", "w1304016176", "w1304016177", "w1304016178", "w1304045734", "w1304045735"], "what": "Nevis-Gibbston Track to Doolans Saddle",
+      "why": "DOC lists it for four-wheel driving", "source": "https://doc.govt.nz/parks-and-recreation/places-to-go/otago/places/remarkables-conservation-area/things-to-do/nevis-valley-tracks" },
+    { "ids": ["w194112521", "w194112528", "w615653005", "w1149688393", "w189245395", "w1149688383"], "what": "North Mavora Lake to Boundary Hut",
+      "why": "Open to vehicles that register for the gate code", "source": "https://www.doc.govt.nz/parks-and-recreation/places-to-go/southland/places/mavora-lakes-conservation-park/vehicle-access-at-mavora-lakes-conservation-area/" },
+    { "ids": ["w26742314", "w678266152", "w997618111", "w1283709551"], "what": "Red Rocks, Wellington south coast",
+      "why": "Open to vehicles, except Sundays 9am to 6pm", "source": "https://wellington.govt.nz/recreation/outdoors/walks-and-walkways/beyond-the-city/red-rocks-coastal-walk" },
+    { "ids": ["w1335814929"], "what": "Tukino Access Road",
+      "why": "DOC gives driving directions, 4WD only", "source": "https://www.doc.govt.nz/parks-and-recreation/places-to-go/central-north-island/places/tongariro-national-park/tukino-area/" }
+  ],
+  "unproven": [
+    { "ids": ["w217346855", "w1137087809"], "what": "Macetown Road",
+      "why": "Not a legal road for most of its length: gate and paid permit", "source": "https://www.herengaanuku.govt.nz/assets/News/Mahu-Whenua-4WD-Access-MOU.pdf" },
+    { "ids": ["w388006893"], "what": "Old Coach Road, Wellington", "why": "A walking and riding track; nothing found that allows vehicles", "source": null },
+    { "ids": ["w48434917", "w91988658"], "what": "Belmont Road, in Belmont Regional Park",
+      "why": "Becomes a farm road, vehicles not mentioned", "source": "https://www.gw.govt.nz/belmont" },
+    { "ids": ["w201001804", "w201001806", "w201001814"], "what": "Tracks by the Ben Lomond Station legal roads",
+      "why": "The council bans motor vehicles there", "source": "https://www.qldc.govt.nz/media/kksfiupf/1a-attachment-a-motor-vehicle-restriction-on-unformed-legal-roads-on-ben-lomond-station-applying-to-queenstown-lakes-district.pdf" }
+  ]
+}

@@ -4,7 +4,7 @@
 // pre-built data matches what live Overpass loading produces.
 import { spawn, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { createWriteStream, mkdirSync, writeFileSync } from 'node:fs';
+import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { classify, osmGrade, fourwd, fetchDOC } from '../js/sources.js';
 import { alignLines } from '../js/trail-lines.js';
@@ -12,6 +12,9 @@ import { alignLines } from '../js/trail-lines.js';
 const [pbf, outDir] = process.argv.slice(2);
 if (!pbf || !outDir) { console.error('usage: build-data.mjs <pbf> <outDir>'); process.exit(1); }
 mkdirSync(outDir, { recursive: true });
+
+// 4WD tracks known to be public (drawn solid; the rest are dotted), worked out by public-4wd.py.
+const PUBLIC_4WD = new Set(JSON.parse(readFileSync(new URL('./public-4wd.json', import.meta.url), 'utf8')).ids);
 
 const TRAIL = /^(path|footway|bridleway|cycleway|steps|track)$/;
 const KEEP = ['name', 'ref', 'highway', 'surface', 'sac_scale', 'mtb:scale', 'mtb:scale:imba', 'bicycle', 'foot',
@@ -79,7 +82,7 @@ const files = {
 const ROAD_Z = { motorway: 5, trunk: 5, primary: 5, motorway_link: 7, trunk_link: 7, primary_link: 7,
   secondary: 6, secondary_link: 8, tertiary: 7, tertiary_link: 8, unclassified: 8, residential: 8, living_street: 8 };
 const ROAD = new RegExp(`^(${Object.keys(ROAD_Z).join('|')})$`);
-const LO_KEEP = ['highway', 'name', 'mtb:scale', 'mtb:scale:imba', 'bicycle', '_grade', '_bike', '_walk', '_road', '_rtypes', '_4wd', '_4wd_road'];
+const LO_KEEP = ['highway', 'name', 'mtb:scale', 'mtb:scale:imba', 'bicycle', '_grade', '_bike', '_walk', '_road', '_rtypes', '_4wd', '_4wd_road', '_4wd_public'];
 const write = (f, feature) => { f.s.write(JSON.stringify(feature) + '\n'); f.n++; };
 
 function poiKind(t) {
@@ -151,6 +154,7 @@ for await (const raw of rl) {
   if (!t.highway || /^(proposed|construction|platform)$/.test(t.highway)) continue;   // ferries, gondolas etc. in routes
   if (/^(sidewalk|crossing)$/.test(t.footway || '') || t.cycleway === 'crossing' || t.path === 'sidewalk') continue;
   const p = { ...pick(t), _id: `w${id}`, _grade: osmGrade(t), ...classify(t, routes) };
+  if (p._4wd && PUBLIC_4WD.has(p._id)) p._4wd_public = true;
   if (routes.length) {
     p._routes = [...new Set(routes.map(r => r.name).filter(Boolean))].join(', ');
     p._rtypes = [...new Set(routes.map(r => r.route))].join(',');
@@ -171,7 +175,7 @@ for (const feat of alignLines(trails)) {
   write(files.trails_lo, { type: 'Feature', geometry: g, properties: lo });
 }
 for (const f of Object.values(files)) await new Promise(r => f.s.end(r));
-console.log(`4WD: ${trails.filter(f => f.properties._4wd === 'yes').length} tagged, ${trails.filter(f => f.properties._4wd === 'likely').length} likely`);
+console.log(`4WD: ${trails.filter(f => f.properties._4wd === 'yes').length} tagged, ${trails.filter(f => f.properties._4wd === 'likely').length} likely, ${trails.filter(f => f.properties._4wd_public).length} public`);
 console.log(`trails: ${files.trails.n}, pois: ${files.pois.n}, roads: ${files.roads.n}`);
 
 // Major routes: one feature per route, for labels at country scale. Kept when it is
@@ -266,4 +270,4 @@ for (const [name, service] of [['doc_tracks', 'DOC_Tracks_Open_Data'], ['doc_hut
   console.log(`${name}: ${feats.length}`);
 }
 
-writeFileSync(join(outDir, 'meta.json'), JSON.stringify({ built: new Date().toISOString(), counts, sources: ['OpenStreetMap NZ data, © OpenStreetMap contributors, ODbL 1.0', 'Department of Conservation, CC BY 4.0'] }, null, 2));
+writeFileSync(join(outDir, 'meta.json'), JSON.stringify({ built: new Date().toISOString(), counts, sources: ['OpenStreetMap NZ data, © OpenStreetMap contributors, ODbL 1.0', 'Department of Conservation, CC BY 4.0', 'Herenga ā Nuku Aotearoa, the Outdoor Access Commission, CC BY 4.0'] }, null, 2));
