@@ -2,9 +2,16 @@
 // Choose a region by name, or by anywhere on it: a town, a track, a peak.
 import Image from 'next/image'
 import Link from 'next/link'
-import { useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import type { MapItem } from '../lib/catalogue.ts'
 import { findRegions, type Findable } from '../lib/search.ts'
+
+const told = new Set<string>()
+function tell(words: string) {
+  if (words.length < 3 || told.has(words)) return
+  told.add(words)
+  navigator.sendBeacon('/api/no-map', words)
+}
 
 export type Listed = Findable & Pick<MapItem, 'region' | 'slug' | 'blurb' | 'image'>
 type Props<M> = { maps: M[]; chosen?: M; onChoose: (m: M) => void; onOpen?: (box: HTMLElement) => void; placeholder?: string; className?: string }
@@ -15,6 +22,18 @@ export function RegionSearch<M extends Listed>({ maps, chosen, onChoose, onOpen,
   const [on, setOn] = useState(0)
   const id = useId(), box = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null)
   const open = typed !== null, found = open ? findRegions(maps, typed) : []
+
+  // A search that finds nothing is kept, without anything about who made it, to show which maps to make next.
+  // It counts once the typing has stopped for two seconds, or when the list shuts or the page is left.
+  const missed = open && !found.length ? typed.trim() : ''
+  useEffect(() => {
+    if (!missed) return
+    let sent = false
+    const keep = () => { if (!sent) { sent = true; tell(missed) } }
+    const pause = setTimeout(keep, 2000)
+    addEventListener('pagehide', keep)
+    return () => { clearTimeout(pause); removeEventListener('pagehide', keep); if (!box.current?.contains(document.activeElement)) keep() }
+  }, [missed])
 
   function show() { if (!open) { setTyped(''); setOn(chosen ? maps.indexOf(chosen) : -1); onOpen?.(box.current!) } }
   function choose(m: M) { onChoose(m); setTyped(null) }

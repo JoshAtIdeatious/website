@@ -87,6 +87,8 @@ Everything goes in accounts belonging to Ideatious.
 4. **Stripe**: Developers > API keys for `STRIPE_SECRET_KEY`. Then add a webhook to `<site>/api/stripe-webhook` for `checkout.session.completed` and `checkout.session.async_payment_succeeded`; its signing secret is `STRIPE_WEBHOOK_SECRET`. Redeploy after changing any variable. Test and live mode each have their own key, webhook and secret.
 5. Buy a map with Stripe's test card, then swap in the live keys, set `SITE_URL=https://trailmap.nz`, move the domain across and set `PUBLIC=1` to let search engines in.
 
+Searches that find no map are kept (the words and the date, nothing about who) and listed at `/searches`, most wanted first. That needs a private Vercel Blob store connected to the project and `SEARCHES_PASSWORD`; the code is `lib/searches.ts`.
+
 Ask LINZ for a permanent Basemaps key before rendering prints for sale, and set it as `LINZ_KEY` for the map builder.
 
 `npm test` runs the order flow against stand-ins for Stripe, Resend and Gelato.

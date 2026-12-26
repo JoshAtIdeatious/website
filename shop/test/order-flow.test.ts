@@ -164,6 +164,15 @@ test('Regions are found by name or by a place on them', async () => {
   for (const s of regionSlugs()) assert.equal(findRegions(all, getRegion(s)!.name)[0]?.map.region, s)       // every region's own name finds it
 })
 
+test('Searches with no map are tidied, counted and hold nothing personal', async () => {
+  const { tidy, count } = await import('../lib/searches.ts')
+  assert.equal(tidy('  Taupō / Lake '), 'taupō lake')
+  assert.equal(tidy('Hawke’s Bay'), "hawke's bay")
+  for (const no of ['me@example.com', '021 555 0123', 'ab', '../..', 'x'.repeat(81), 7]) assert.equal(tidy(no), null, String(no))
+  assert.deepEqual(count(['searches/2026-12-25/dunedin/a', 'searches/2026-12-27/dunedin/b', 'searches/2026-12-26/taupō/c', 'odd']),
+    [{ words: 'dunedin', times: 2, last: '2026-12-27' }, { words: 'taupō', times: 1, last: '2026-12-26' }])
+})
+
 test('Forged and unpaid events send nothing', async () => {
   assert.equal((await event(undefined, 'whsec_wrong')).status, 400)
   session.payment_status = 'unpaid'
