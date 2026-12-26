@@ -28,7 +28,7 @@ Each map lists its looks under `shop.looks`, each `draft` until Josh has checked
 
 A map that is renamed or merged into another goes under `moved` in its `region.json`, so old links and unfinished orders still find it.
 
-The home page's example maps, under the flyover, are listed in `content/home.json` as `region/map` or `region/map/style`. Two upright maps and a wide one fill the row best.
+The home page's example maps, under the flyover, are listed in `content/home.json` as `region/map` or `region/map/style`. They and the regions are laid out by `lib/collage.ts`: rows of one height that fill the width, nothing cropped, with the regions reordered so the rows come out even.
 
 ## Sizes and materials
 
