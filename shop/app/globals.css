@@ -72,32 +72,24 @@ video.hero__film[data-started] { opacity: 1; }
 /* The map on the wall starts 60% of the way across the film's last frame, so the card stops short of it. */
 .hero__card { position: relative; background: var(--trail); color: #fff; box-shadow: 0 10px 30px #22362c2e; border-radius: 14px; padding: clamp(1.5rem, 3.5vw, 2.75rem); max-width: min(43rem, 60vw - clamp(1rem, 4vw, 3rem) - 1rem); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.4rem .8rem; }
 .hero__card h1 { grid-column: 1 / -1; }
-/* Sheets share a row at one height: each grows by its own width-to-height ratio. */
-.examples { padding: clamp(3rem, 7vw, 5.5rem) clamp(1rem, 4vw, 3rem) 0; display: grid; gap: 1.8rem; }
-.examples ul { list-style: none; margin: 0; padding: 0; display: flex; gap: clamp(1rem, 2.5vw, 2rem); }
-.examples li { flex: 1.416 1 0; min-width: 0; }
-.examples li.examples__portrait { flex-grow: .706; }
-.examples a { display: grid; gap: .8rem; color: var(--ink); font-weight: 700; line-height: 1.25; text-decoration: none; }
-.examples img { width: 100%; height: auto; box-shadow: 0 2px 5px #22362c33, 0 12px 26px #22362c2e; transition: transform .3s; }
-.examples a:hover img { transform: translateY(-4px); }
-.examples a:hover span { text-decoration: underline; text-underline-offset: .2em; }
+.examples, .regions { padding: clamp(3rem, 7vw, 5.5rem) clamp(1rem, 4vw, 3rem) 0; display: grid; gap: 1.8rem; }
+/* Maps in rows of one height that fill the width. lib/collage.ts works out each map's share of its row. The basis is a touch
+   short, so rounding never pushes a map onto the next row, and growing by share takes up the rest with the heights still level. */
+.collage { --gap: clamp(.4rem, .8vw, .75rem); list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--gap); }
+.collage li { --share: var(--share-0); --gaps: var(--gaps-0); flex: var(--share) 1 calc((100% - var(--gaps) * var(--gap)) * var(--share) * .985); min-width: 0; }
+.collage a { container-type: inline-size; position: relative; display: block; color: #fff; text-decoration: none; }
+.collage img { width: 100%; height: auto; background: var(--green-pale); }
+.collage__name { position: absolute; inset: auto 0 0; display: grid; gap: .1rem; padding: 2.4rem clamp(.6rem, 1.2vw, 1.2rem) clamp(.5rem, 1vw, 1rem); background: linear-gradient(#0f211900, #0f2119b3 55%, #0f2119e0); font-size: .95rem; line-height: 1.3; text-wrap: balance; }
+.collage strong { font-size: clamp(1rem, 1.5vw, 1.4rem); font-weight: 750; letter-spacing: -.01em; line-height: 1.2; }
+.collage a:hover strong { text-decoration: underline; text-underline-offset: .2em; }
+@media (max-width: 599px) { .collage__name > span { display: none; } }
+@container (max-width: 169px) { .collage__name > span { display: none; } }
+@media (min-width: 600px) { .collage li { --share: var(--share-1); --gaps: var(--gaps-1); } }
+@media (min-width: 960px) { .collage li { --share: var(--share-2); --gaps: var(--gaps-2); } }
+@media (min-width: 1800px) { .collage li { --share: var(--share-3); --gaps: var(--gaps-3); } }
 .hero__card :focus-visible { outline-color: #fff; }
-.regions { padding: clamp(3rem, 7vw, 5.5rem) clamp(1rem, 4vw, 3rem) 0; display: grid; gap: 1.8rem; }
-.regions ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(.8rem, 2vw, 1.6rem); }
-.regions__big { grid-column: span 2; }
-.regions li:not(.regions__big) strong { font-size: 1.3rem; }
-.regions li > a:not(.button) { display: grid; grid-template-rows: 1fr auto auto; gap: .15rem; height: 100%; padding: clamp(1.25rem, 3vw, 2.25rem); background: var(--green-pale); border-radius: 14px; color: var(--ink); text-decoration: none; }
-.regions strong { font-size: 1.6rem; font-weight: 750; letter-spacing: -.02em; line-height: 1.2; }
-.regions__fan { container-type: inline-size; display: flex; align-items: center; justify-content: center; padding: .5rem 0 1.8rem; }
-.regions__fan img { height: min(33cqw, 290px); width: auto; flex: none; box-shadow: 0 2px 5px #22362c33, 0 12px 26px #22362c2e; transition: transform .3s; }
-.regions__fan img + img { margin-left: -13%; }
-.regions__fan img:nth-child(1) { transform: rotate(-4deg); }
-.regions__fan img:nth-child(2) { position: relative; z-index: 1; }
-.regions__fan img:nth-child(3) { transform: rotate(4deg); }
-.regions__fan img:only-child { height: min(58cqw, 230px); transform: none; }
-.regions a:hover img:nth-child(1):not(:only-child) { transform: rotate(-6deg) translateX(-8px); }
-.regions a:hover img:nth-child(3) { transform: rotate(6deg) translateX(8px); }
-.regions__ask { grid-column: 1 / -1; background: var(--blue); border-radius: 14px; padding: clamp(1.25rem, 3vw, 2.25rem); display: grid; align-content: end; justify-items: start; gap: .8rem; }
+.regions__ask { background: var(--blue); border-radius: 14px; padding: clamp(1.25rem, 3vw, 2.25rem); display: grid; align-content: end; justify-items: start; gap: .8rem; }
+.regions__ask h3 { margin: 0; font-size: 1.3rem; line-height: 1.2; }
 
 /* Region */
 .shop { display: grid; grid-template: 'stage map' auto 'stage make' 1fr / minmax(0, 1.25fr) minmax(0, 1fr); gap: 1.6rem clamp(1.5rem, 4vw, 3.5rem); padding: .5rem clamp(1rem, 4vw, 3rem) 0; align-items: start; }
@@ -201,7 +193,6 @@ video.hero__film[data-started] { opacity: 1; }
 
 @media (max-width: 900px) {
   .ask { grid-template-columns: minmax(0, 1fr); }
-  .regions ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .shop { grid-template: 'map' 'stage' 'make' / minmax(0, 1fr); }
   /* The picture stays in sight while the size and material are chosen below it. */
   .stage { top: 0; z-index: 2; margin-inline: calc(-1 * clamp(1rem, 4vw, 3rem)); padding-bottom: .6rem; background: var(--paper); gap: .5rem; box-shadow: 0 8px 12px -8px #22362c33; }
@@ -222,11 +213,6 @@ video.hero__film[data-started] { opacity: 1; }
 }
 @media (max-width: 700px), (max-width: 900px) and (orientation: portrait), (pointer: coarse) {
   .find--home .find__list { inset: calc(100% + .4rem) 0 auto; max-height: min(18rem, 40svh); }
-}
-@media (max-width: 700px) {
-  .examples ul { flex-wrap: wrap; }
-  .examples li { flex-basis: 100%; order: -1; }
-  .examples li.examples__portrait { flex-basis: 40%; order: 0; }
 }
 @media (max-width: 480px) {
   .find input { font-size: 1.0625rem; padding-right: 2.6rem; padding-left: 4.4rem; }

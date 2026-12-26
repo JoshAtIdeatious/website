@@ -164,6 +164,22 @@ test('Regions are found by name or by a place on them', async () => {
   for (const s of regionSlugs()) assert.equal(findRegions(all, getRegion(s)!.name)[0]?.map.region, s)       // every region's own name finds it
 })
 
+test('A collage keeps every picture, in rows that each fill the width', async () => {
+  const { ROWS, arrange, shares } = await import('../lib/collage.ts')
+  const P = 1271 / 1800, L = 1800 / 1271
+  for (const shapes of [[L], [P, L, L], [L, P, P, L, P, L, L, L, P, L, L], Array.from({ length: 24 }, (_, i) => i % 5 ? L : P)]) {
+    const list = arrange(shapes, s => s)
+    assert.equal(list[0], shapes[0]); assert.deepEqual([...list].sort(), [...shapes].sort())
+    const at = shares(list)
+    ROWS.forEach((_, n) => {
+      for (let i = 0; i < list.length;) {
+        const row = at.slice(i, i += at[i][n].gaps + 1).map(s => s[n])
+        assert.ok(Math.abs(row.reduce((sum, s) => sum + s.share, 0) - 1) < 1e-9)
+      }
+    })
+  }
+})
+
 test('Searches with no map are tidied, counted and hold nothing personal', async () => {
   const { tidy, count } = await import('../lib/searches.ts')
   assert.equal(tidy('  Taupō / Lake '), 'taupō lake')
