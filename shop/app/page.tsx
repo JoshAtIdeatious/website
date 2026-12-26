@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { exampleMaps, getRegion, money, prices, regionSlugs, type MapItem } from '../lib/catalogue.ts'
 import { MapCredit } from './credit.tsx'
 import { HeroVideo } from './hero-video.tsx'
+import { HomeSearch } from './home-search.tsx'
 import { Marker } from './layout.tsx'
 
 export default function Home() {
@@ -12,6 +13,7 @@ export default function Home() {
   const shown = new Set(examples.map(m => m.image))
   // Show maps the examples haven't, where the region has enough of them.
   const fan = (maps: MapItem[]) => [...maps].sort((a, b) => Number(shown.has(a.image)) - Number(shown.has(b.image))).slice(0, 3)
+  const searched = regions.flatMap(r => r.maps).map(({ region, slug, title, blurb, scale, places, image, href }) => ({ region, slug, title, blurb, scale, places, image, href }))
   const from = Math.min(...prices().map(p => p.cents))
   return (
     <>
@@ -20,6 +22,7 @@ export default function Home() {
         <div className="hero__card">
           <h1>For planning your next adventure, and remembering every trail.</h1>
           <Link className="button" href="#regions">Get yours<Marker /></Link>
+          <HomeSearch maps={searched} />
         </div>
       </section>
       <p className="credit"><MapCredit /></p>
