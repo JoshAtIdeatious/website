@@ -75,6 +75,8 @@ const RESIZE = { A0: ['A0', Math.SQRT2], A2: ['A2', Math.SQRT1_2] }[process.env.
     const roads = map.querySourceFeatures('nzt', { sourceLayer: 'trails', filter: ['has', '_4wd'] })
       .map(f => ({ properties: f.properties, geometry: f.geometry }))
       .filter(f => (f.geometry.type === 'LineString' ? f.geometry.coordinates : f.geometry.coordinates.flat()).every(inside));
+    // The key only lists the kinds of 4WD track this sheet has.
+    pr.keyWithout = [['fourwd', f => f.properties._4wd_public], ['fourwdCheck', f => !f.properties._4wd_public]].filter(([, is]) => !roads.some(is)).map(([k]) => k);
     const data = fourwdWords(roads, { mm });
     // Trails packed into a bike park or a small forest get thinner lines, so they don't run together.
     let fine = 0;

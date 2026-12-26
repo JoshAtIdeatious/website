@@ -10,7 +10,7 @@
 // of one design is the same picture, and matches the preview exactly.
 import { PRESETS } from './sources.js';
 import { SEA_DEFAULT } from './looks.js';
-import { TRAIL_COLORS, TRAIL_STYLE, ROAD_STYLE, FOURWD_LABEL, fourwdWords, crowdedTrails, drawMarkedTitle, markerWidth, drawTrailKey, drawCompass } from './trail-lines.js';
+import { TRAIL_COLORS, TRAIL_STYLE, ROAD_STYLE, FOURWD_LABEL, TRAIL_KEY, fourwdWords, crowdedTrails, drawMarkedTitle, markerWidth, drawTrailKey, drawCompass } from './trail-lines.js';
 import { trailsIn } from './trail-tiles.js';
 import { SEAMLESS, blendRegion, coversAll } from './blend.js';
 
@@ -183,7 +183,7 @@ const usesOf = ({ trails: T, show, km }) => [...(T.show === 'all' ? ['walk', 'bi
 // so tightly that they need finer lines. Both are worked out from the trail tiles at one set zoom, so
 // the preview and the print agree. Await loadTrails before designToState; it resolves to true if
 // anything changed.
-const NONE = { any4wd: false, words: [], fine: [] };
+const NONE = { fourwd: false, fourwdCheck: false, words: [], fine: [] };
 let found = NONE, foundNo = 0;
 export async function loadTrails(design) {
   const no = ++foundNo, uses = usesOf(design);
@@ -202,7 +202,7 @@ export async function loadTrails(design) {
     const drawn = trails.map(({ properties: p, geometry }) => ({ geometry, properties: { ...p, _walk: p._walk && uses.includes('walk'), _bike: p._bike && uses.includes('bike'), _4wd: uses.includes('4wd') && p._4wd } }))
       .filter(({ properties: p }) => p._walk || p._bike || p._4wd);
     const { width, casingWidth } = lineWidths(design);
-    next = { any4wd: roads.length > 0, words: fourwdWords(roads, { mm }).features,
+    next = { fourwd: roads.some(f => f.properties._4wd_public), fourwdCheck: roads.some(f => !f.properties._4wd_public), words: fourwdWords(roads, { mm }).features,
       fine: crowdedTrails(drawn, { ...TRAIL_STYLE, width: width / NOMINAL, casingWidth: casingWidth / NOMINAL }, { mm }).sort() };
   }
   if (no !== foundNo) return false;                  // a newer view asked since
@@ -239,7 +239,7 @@ export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
   }, { mode: undefined, data: { type: 'FeatureCollection', features: found.words } });
   const k = weight / TRAIL_STYLE.width;              // outlines and roads keep their proportions to the trails
   if (show.roads) add('linz-roads', 'Roads', {
-    ...ROAD_STYLE, classes: { highway: true, main: km <= 400, local: km <= 80, gravel: km <= 80, rail: false },
+    ...ROAD_STYLE, classes: { highway: true, main: km <= 400, local: km <= 140, gravel: km <= 140, rail: false },
     width: ROAD_STYLE.width * k, casingWidth: ROAD_STYLE.casingWidth * k,
   }, { source: 'osm' });
   if (uses.length) add('osm-all', 'Trails', {
@@ -371,9 +371,10 @@ export function drawDesign(ctx, state, geo) {
 
   // The key, bottom left: a row for each kind of line on this map.
   const col = TRAIL_COLOURS[d.trails.colour], edgeOf = col.casing === '#ffffff' ? '#ffffff' : undefined, outline = OUTLINES[outlineName(d)];
-  const colours = { walk: col.walk, bike: col.bike, '4wd': TRAIL_COLORS.fourwd }, rows = [];
+  const colours = { walk: col.walk, bike: col.bike, fourwd: TRAIL_COLORS.fourwd }, rows = [];
   for (const use of usesOf(d)) {
-    if (use === '4wd') { if (found.any4wd) rows.push([use, FOURWD_LABEL, undefined, outline]); } else rows.push([use, use === 'walk' ? 'Walking' : 'Bike-friendly', edgeOf, outline]);
+    if (use === '4wd') rows.push(...TRAIL_KEY.filter(([k]) => found[k] && k.startsWith('fourwd')).map(([k, words]) => [k, words, undefined, outline]));
+    else rows.push([use, use === 'walk' ? 'Walking' : 'Bike-friendly', edgeOf, outline]);
   }
   const fs = u * 1.15;
   if (d.key && rows.length) {

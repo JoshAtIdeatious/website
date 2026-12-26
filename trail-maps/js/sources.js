@@ -240,6 +240,7 @@ export function fourwd(t) {
   if (t.highway !== 'track') return null;
   if (motor ? BARRED.test(motor) : BARRED.test(t.vehicle || '') || BARRED.test(t.access || '')) return null;
   if (/^(yes|designated|permissive|permit)$/.test(motor || '')) return 'yes';
+  if (t['piste:type']) return null;                              // a ski run, bulldozed wide
   if (t.bicycle === 'designated' || t.foot === 'designated' || t['mtb:scale'] != null || t['mtb:scale:imba'] != null) return null;
   if (/walkway|walking|cycle|mtb|rail trail/i.test(t.name || '')) return null;
   return 'likely';

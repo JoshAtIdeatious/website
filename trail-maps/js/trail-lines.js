@@ -3,6 +3,8 @@
 
 export const TRAIL_COLORS = { walk: '#ffb98a', bike: '#ffe15c', fourwd: '#f7a8d3' };
 export const FOURWD_LABEL = '4WD access';
+// 4WD tracks shown to be public (_4wd_public in the tiles) are solid lines. The rest are dotted: check access first.
+export const PUBLIC_4WD = ['==', ['get', '_4wd_public'], true];
 
 // The house style for a trail layer. Widths are in CSS px (1/96 inch on paper).
 export const TRAIL_STYLE = {
@@ -13,13 +15,27 @@ export const TRAIL_STYLE = {
 
 // Roads that go with it: white with a thin black outline, drawn over the trails.
 export const ROAD_STYLE = {
-  color: '#ffffff', hwyColor: '#ffffff', gravelColor: '#ffffff', gravelDash: false, width: 1.1, opacity: 1,
-  casing: true, casingColor: '#000000', casingWidth: 0.25, labels: false, labelSize: 10, labelColor: '#1b1b1b',
+  color: '#ffffff', hwyColor: '#ffffff', gravelColor: '#ffffff', gravelDash: false, width: 2.8, streets: 0.4, opacity: 1,
+  casing: true, casingColor: '#000000', casingWidth: 0.9, labels: false, labelSize: 10, labelColor: '#1b1b1b',
   classes: { highway: true, main: true, local: true, gravel: true, rail: false },
 };
 
 // Distance between the middles of neighbouring lines: one outline's width shows between them.
 export const linePitch = s => s.width + (s.casing ? s.casingWidth : Math.max(0.4, s.width * 0.25));
+
+// Unproven 4WD lines are rows of round dots, a little bigger than a line is wide, their outlines just touching. `drawn` is the
+// width of this pass: the line's own, or with its outline. MapLibre measures dashes in line widths; see roundDots.
+const DOT = 1.3;
+function dots(drawn, width, casing) {
+  const size = drawn + width * (DOT - 1), step = width * DOT + Math.max(casing * 1.7, width * 0.7);
+  return { 'line-width': size, 'line-dasharray': [0.01, step / size - 0.01] };
+}
+
+// MapLibre stretches dashes along the line between whole zoom levels, by up to double, which turns dots into sausages.
+// It takes that stretch from tileZoom, which only patterns and 3D terrain use besides, so give it the exact zoom.
+export function roundDots(map) {
+  if (map.transform) Object.defineProperty(map.transform, 'tileZoom', { configurable: true, get() { return this.zoom; }, set() {} });
+}
 
 // MapLibre layers for one trail source. `base` is { source, 'source-layer'? }, `shown` an
 // optional filter for the walking and biking lines (4WD roads always show). s.uses picks which
@@ -38,14 +54,17 @@ export function trailLines(id, base, shown, s, roadWidth = 0) {
   const pitch = linePitch(s);
   const on = s.uses || (s.show === 'bike' || s.show === 'walk' ? [s.show] : ['walk', 'bike', '4wd']);
   const beside = n => ['+', ['case', ['>', roadWidth, 0], ['+', ['/', roadWidth, 2], s.width / 2], 0], ['*', pitch, n]];
+  const third = beside(['+', on.includes('walk') ? one(walk) : 0, on.includes('bike') ? one(bike) : 0]), pink = s.fourwdColor || TRAIL_COLORS.fourwd;
   const uses = [
     { k: 'walk', filter: walk, color: s.color, offset: beside(0) },
     { k: 'bike', filter: bike, color: s.bikeColor, offset: beside(on.includes('walk') ? one(walk) : 0) },
-    { k: '4wd', filter: fourwd, color: s.fourwdColor || TRAIL_COLORS.fourwd, offset: beside(['+', on.includes('walk') ? one(walk) : 0, on.includes('bike') ? one(bike) : 0]) },
+    { k: '4wd', filter: ['all', fourwd, PUBLIC_4WD], color: pink, offset: third },
+    { k: '4wd', dotted: true, filter: ['all', fourwd, ['!', PUBLIC_4WD]], color: pink, offset: third },
   ].filter(u => on.includes(u.k));
   const line = (u, name, color, width, opacity) => ({
-    id: `${id}-${u.k}${name}`, type: 'line', ...base, filter: u.filter, layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': color, 'line-width': width, 'line-offset': u.offset, 'line-opacity': opacity },
+    id: `${id}-${u.k}${u.dotted ? '-dots' : ''}${name}`, type: 'line', ...base, filter: u.filter, layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': color, 'line-offset': u.offset, 'line-opacity': opacity,
+      ...(u.dotted ? dots(width, s.width, s.casing ? s.casingWidth : 0) : { 'line-width': width }) },
   });
   const lines = [
     ...(s.casing ? uses.map(u => line(u, '-casing', s.casingColor, s.width + s.casingWidth * 2, s.opacity)) : []),
@@ -60,12 +79,18 @@ export function trailLines(id, base, shown, s, roadWidth = 0) {
 // trails still shows its trails and not a solid patch. s.fineScale suits sheets that aren't laid out at paper size.
 const FINE = { width: 0.75, casing: 0.22 };
 function fineLines(id, base, packed, uses, s) {
-  const main = uses.slice().reverse(), k = s.fineScale || 1;      // 4WD, then biking, then walking
-  const color = main.length > 1 ? ['case', ...main.slice(0, -1).flatMap(u => [u.filter, u.color]), main[main.length - 1].color] : main[0].color;
-  const filter = ['all', packed, ['!=', ['get', '_4wd_road'], true], ['any', ...uses.map(u => u.filter)]];
-  const line = (name, c, width) => ({ id: `${id}-fine${name}`, type: 'line', ...base, filter,
-    layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c, 'line-width': width * k, 'line-opacity': s.opacity } });
-  return [...(s.casing ? [line('-casing', s.casingColor, FINE.width + (s.fineCasing || FINE.casing) * 2)] : []), line('', color, FINE.width)];
+  const k = s.fineScale || 1;
+  const casing = s.casing ? (s.fineCasing || FINE.casing) * k : 0, width = FINE.width * k;
+  const casings = [], lines = [], taken = [];
+  for (const u of uses.slice().reverse()) {                      // 4WD, then biking, then walking: each trail takes the first it has
+    const filter = ['all', packed, ['!=', ['get', '_4wd_road'], true], u.filter, ...taken.map(f => ['!', f])];
+    const line = (name, c, w) => ({ id: `${id}-fine-${u.k}${u.dotted ? '-dots' : ''}${name}`, type: 'line', ...base, filter, layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': c, 'line-opacity': s.opacity, ...(u.dotted ? dots(w, width, casing) : { 'line-width': w }) } });
+    if (casing) casings.push(line('-casing', s.casingColor, width + casing * 2));
+    lines.unshift(line('', u.color, width));
+    taken.push(u.filter);
+  }
+  return [...casings, ...lines];
 }
 
 // Which trails are packed so tightly on this sheet that their lines would run together: the _ids
@@ -101,7 +126,7 @@ export function crowdedTrails(features, s, { mm, cell = 6, cover = 0.3 }) {
   }).map(([id]) => id);
 }
 
-// Where to write "4WD access". Real tracks bend too tightly for words, so this returns short
+// Where to write "4WD access": only beside tracks shown to be public. Real tracks bend too tightly for words, so this returns short
 // straightened lines beside a few of the longest, spread out over the sheet.
 // mm: how many degrees of latitude one millimetre of paper covers.
 export function fourwdWords(features, { mm, apart = 110, longest = 40, max = 14 }) {
@@ -109,7 +134,7 @@ export function fourwdWords(features, { mm, apart = 110, longest = 40, max = 14 
   const lines = [];
   for (const f of features) {
     const yes = f.properties?._4wd === 'yes';
-    if (!f.properties?._4wd) continue;
+    if (!f.properties?._4wd || !f.properties._4wd_public) continue;
     for (const c of f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [f.geometry.coordinates]) lines.push({ c, yes });
   }
   const dist = (a, b) => Math.hypot((b[0] - a[0]) * Math.cos(a[1] * R), b[1] - a[1]) / mm;
@@ -229,16 +254,20 @@ export const markerWidth = ts => ts * (0.92 + 0.36);
 // The key: what each line colour means, straight on the map with no panel behind it. Black outlines,
 // like the title's, keep it readable on dark photos and pale drawn maps alike. Set ctx.font first
 // (fs is its size); x and bottom are its bottom left corner. rows are [use, words, outline colour if not black, and the sample line's if different].
-export const TRAIL_KEY = [['walk', 'Walking'], ['bike', 'Bike-friendly'], ['fourwd', FOURWD_LABEL]];
+export const TRAIL_KEY = [['walk', 'Walking'], ['bike', 'Bike-friendly'], ['fourwd', '4WD, public'], ['fourwdCheck', '4WD, check access first']];
 export function drawTrailKey(ctx, x, bottom, fs, colors = TRAIL_COLORS, rows = TRAIL_KEY) {
   const row = fs * 1.65, len = fs * 1.9, thick = fs * 0.3, edge = fs * 0.09;
   ctx.save(); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.lineJoin = ctx.lineCap = 'round';
   const cap = ctx.measureText('A').actualBoundingBoxAscent;
   rows.forEach(([use, words, outline = '#000000', lineOutline], i) => {
-    const y = bottom - row * (rows.length - i - 0.5), color = colors[use] || TRAIL_COLORS[use];
+    const y = bottom - row * (rows.length - i - 0.5), dotted = use === 'fourwdCheck', color = colors[use] || TRAIL_COLORS[use] || colors.fourwd || TRAIL_COLORS.fourwd;
+    const wide = dotted ? thick * DOT : thick;
     const line = new Path2D(`M${x + thick / 2} ${y}L${x + len} ${y}`);
-    ctx.strokeStyle = lineOutline || outline; ctx.lineWidth = thick + edge * (lineOutline ? 3 : 2); ctx.stroke(line);
-    ctx.strokeStyle = color; ctx.lineWidth = thick; ctx.stroke(line);
+    ctx.save();
+    if (dotted) ctx.setLineDash([0, (len - thick / 2) / 3 - 0.001]);     // four dots, one at each end
+    ctx.strokeStyle = lineOutline || outline; ctx.lineWidth = wide + edge * (lineOutline ? 3 : 2); ctx.stroke(line);
+    ctx.strokeStyle = color; ctx.lineWidth = wide; ctx.stroke(line);
+    ctx.restore();
     ctx.strokeStyle = outline; ctx.lineWidth = edge * 2.2; ctx.strokeText(words, x + len + fs * 0.7, y + cap / 2);
     ctx.fillStyle = color; ctx.fillText(words, x + len + fs * 0.7, y + cap / 2);
   });

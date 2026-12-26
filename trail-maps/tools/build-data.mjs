@@ -1,16 +1,16 @@
 // Builds the NZ-wide trail datasets that Trail Map Studio loads instantly.
-// Usage: node build-data.mjs <filtered.osm.pbf> <outDir>
+// Usage: node build-data.mjs <filtered.osm.pbf> <outDir> [ski-roads.geojsonl]
 // Needs osmium-tool on PATH. Uses the app's own classification code so the
 // pre-built data matches what live Overpass loading produces.
 import { spawn, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { createWriteStream, mkdirSync, writeFileSync } from 'node:fs';
+import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { classify, osmGrade, fourwd, fetchDOC } from '../js/sources.js';
 import { alignLines } from '../js/trail-lines.js';
 
-const [pbf, outDir] = process.argv.slice(2);
-if (!pbf || !outDir) { console.error('usage: build-data.mjs <pbf> <outDir>'); process.exit(1); }
+const [pbf, outDir, skiRoads] = process.argv.slice(2);
+if (!pbf || !outDir) { console.error('usage: build-data.mjs <pbf> <outDir> [ski-roads]'); process.exit(1); }
 mkdirSync(outDir, { recursive: true });
 
 const TRAIL = /^(path|footway|bridleway|cycleway|steps|track)$/;
@@ -79,7 +79,7 @@ const files = {
 const ROAD_Z = { motorway: 5, trunk: 5, primary: 5, motorway_link: 7, trunk_link: 7, primary_link: 7,
   secondary: 6, secondary_link: 8, tertiary: 7, tertiary_link: 8, unclassified: 8, residential: 8, living_street: 8 };
 const ROAD = new RegExp(`^(${Object.keys(ROAD_Z).join('|')})$`);
-const LO_KEEP = ['highway', 'name', 'mtb:scale', 'mtb:scale:imba', 'bicycle', '_grade', '_bike', '_walk', '_road', '_rtypes', '_4wd', '_4wd_road'];
+const LO_KEEP = ['highway', 'name', 'mtb:scale', 'mtb:scale:imba', 'bicycle', '_grade', '_bike', '_walk', '_road', '_rtypes', '_4wd', '_4wd_road', '_4wd_public'];
 const write = (f, feature) => { f.s.write(JSON.stringify(feature) + '\n'); f.n++; };
 
 function poiKind(t) {
@@ -169,6 +169,12 @@ for (const feat of alignLines(trails)) {
   const lo = {};
   for (const k of LO_KEEP) if (p[k] != null) lo[k] = p[k];
   write(files.trails_lo, { type: 'Feature', geometry: g, properties: lo });
+}
+// Ski field roads tagged as service roads, picked out by ski-roads.py.
+if (skiRoads) for (const l of readFileSync(skiRoads, 'utf8').trim().split('\n')) {
+  const f = JSON.parse(l);
+  write(files.roads, f);
+  write(files.roads_z7, f);
 }
 for (const f of Object.values(files)) await new Promise(r => f.s.end(r));
 console.log(`4WD: ${trails.filter(f => f.properties._4wd === 'yes').length} tagged, ${trails.filter(f => f.properties._4wd === 'likely').length} likely`);
