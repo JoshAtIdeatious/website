@@ -25,7 +25,7 @@ from rasterio.vrt import WarpedVRT
 
 BUCKET = 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs'
 BANDS = ['B04', 'B03', 'B02', 'B08', 'B11']
-AREA = (167.58, -45.54, 169.43, -44.36)      # Milford Sound to Wānaka and the foot of Lake Wakatipu, with room for bleed
+AREA = (167.40, -45.54, 169.43, -44.25)      # Milford Sound to Wānaka and the foot of Lake Wakatipu, with room for bleed
 GRID = ['59GLL', '58GGR', '58GGQ', '59GLK', '58GGS', '59GLM', '58GFR', '58GFQ', '58GFS']
 DAYS = {
     'main': ('S2B', '20190830'),             # Queenstown, Wānaka and the lakes: a clear day all over

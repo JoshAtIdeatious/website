@@ -1,6 +1,6 @@
 import { getKey, setCustomKey, isCustomKey, loadCatalog, loadTopoStyle, FIXED_BASES, findBase, intersects, coverage, BASEMAPS, registerS2 } from './linz.js';
 import { PRESETS, LICENCES, GRADES, fetchOSM, fetchDOC, parseFile, bboxOf } from './sources.js';
-import { TRAIL_COLORS } from './trail-lines.js';
+import { TRAIL_COLORS, ACCESS_CREDIT } from './trail-lines.js';
 import { buildStyle, attachIcons, FONTS, DASHES, ROAD_CLASSES, PLACE_CATS, roadLook, OSM_ROADS_QUERY, bikeStripe } from './style.js';
 import { checkData, register as registerPmtiles } from './data.js';
 import { registerNet } from './net.js';
@@ -987,6 +987,8 @@ function activeSources() {
   return [...s];
 }
 
+const draws4wd = () => state.layers.some(L => L.visible && L.source === 'osm' && L.style.bike === 'uses' && (L.style.show || 'all') === 'all');
+
 // One short line for sheets where the credits should stay out of the way (still names
 // every source and its licence, and says the data was modified, as CC BY and ODbL ask).
 function shortCredits(base) {
@@ -998,6 +1000,7 @@ function shortCredits(base) {
   }
   if (isWinter(state)) out.push(WINTER_CREDIT);
   if (srcs.includes('doc')) names.push('DOC');
+  if (draws4wd()) names.push(ACCESS_CREDIT);
   out.push(`© ${names.join(', ')} (CC BY 4.0)`);
   // OpenStreetMap asks for its web address in full on anything printed.
   if (srcs.includes('osm')) out.push('© OpenStreetMap contributors (ODbL, openstreetmap.org/copyright)');
@@ -1027,6 +1030,7 @@ async function buildCredits() {
   if (!illustrated && (state.terrain.contours || state.terrain.labels || state.terrain.hillshade || state.layers.some(l => l.visible && l.source === 'linz'))) parts.push('Topographic data: LINZ, CC BY 4.0');
   if (srcs.includes('osm')) parts.push('© OpenStreetMap contributors (ODbL)');
   if (srcs.includes('doc')) parts.push('Department of Conservation, CC BY 4.0');
+  if (draws4wd()) parts.push(`4WD access: ${ACCESS_CREDIT}, CC BY 4.0`);
   for (const L of state.layers) if (L.visible && L.source === 'file' && L.attribution) parts.push(L.attribution);
   return parts.join(' · ');
 }
