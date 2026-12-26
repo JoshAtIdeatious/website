@@ -1,0 +1,101 @@
+{
+ "app": "trail-map-studio",
+ "version": 1,
+ "shop": {
+  "region": "taranaki",
+  "slug": "taranaki-maunga",
+  "order": 1,
+  "title": "Taranaki Maunga",
+  "blurb": "The whole mountain, the Around the Mountain Circuit and the Pouākai Range.",
+  "looks": {
+   "satellite-summer": "draft",
+   "illustrated-summer": "draft"
+  },
+  "places": [
+   "Taranaki Maunga",
+   "Mount Taranaki",
+   "Around the Mountain Circuit",
+   "Pouākai Circuit",
+   "Pouākai",
+   "Holly Hut",
+   "Syme Hut",
+   "Pouākai Hut",
+   "Maketawa Hut",
+   "Waiaua Gorge Hut",
+   "North Egmont / Waiwhakaiho",
+   "East Egmont / Pōpō",
+   "Dawson Falls / Te Rere o Kapuni",
+   "Henry Peak",
+   "Lake Dive Track"
+  ]
+ },
+ "state": {
+  "view": {
+   "center": [
+    174.06,
+    -39.29
+   ],
+   "zoom": 11
+  },
+  "layers": [
+   {
+    "id": "t",
+    "preset": "osm-all",
+    "name": "Trails",
+    "source": "osm",
+    "kind": "line",
+    "visible": true,
+    "style": {
+     "color": "#ff5a2b",
+     "width": 1.8,
+     "opacity": 1,
+     "dash": "solid",
+     "casing": true,
+     "casingColor": "#3a1a10",
+     "casingWidth": 0.6,
+     "labels": false,
+     "labelSize": 11,
+     "labelColor": "#1b1b1b",
+     "colorBy": "single",
+     "bike": "color",
+     "bikeColor": "#ffd21f",
+     "show": "all",
+     "hideRoads": false,
+     "labelFont": "Open Sans Bold",
+     "hideTracks": true
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   }
+  ],
+  "print": {
+   "paper": "A1",
+   "orientation": "landscape",
+   "dpi": 300,
+   "scaleMode": "fixed",
+   "scale": 35000,
+   "title": "Taranaki Maunga",
+   "subtitle": "",
+   "format": "pdf",
+   "quality": "target",
+   "targetMB": 150,
+   "legendScale": "0.75",
+   "creditsPlacement": "strip"
+  },
+  "terrain": {
+   "labels": false,
+   "hillshade": false,
+   "contours": false
+  },
+  "imagery": {
+   "base": "taranaki-2021-2022-0.25m",
+   "fillGaps": false
+  },
+  "sea": {
+   "natural": true
+  }
+ }
+}

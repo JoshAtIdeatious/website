@@ -1,0 +1,103 @@
+{
+ "app": "trail-map-studio",
+ "version": 1,
+ "shop": {
+  "region": "wellington",
+  "slug": "wellington-trails",
+  "order": 1,
+  "title": "Wellington",
+  "blurb": "The Skyline Walkway, Mākara Peak, the south coast and the Miramar Peninsula.",
+  "looks": {
+   "satellite-summer": "draft",
+   "illustrated-summer": "draft"
+  },
+  "places": [
+   "Wellington",
+   "Skyline Walkway",
+   "Mākara Peak",
+   "Mākara Beach",
+   "Karori",
+   "Mount Victoria",
+   "Mount Kaukau",
+   "Hawkins Hill",
+   "Red Rocks",
+   "City to Sea Walkway",
+   "Northern Walkway",
+   "Southern Walkway",
+   "Island Bay",
+   "Miramar",
+   "Johnsonville",
+   "Zealandia",
+   "Wright Hill"
+  ]
+ },
+ "state": {
+  "view": {
+   "center": [
+    174.76,
+    -41.28
+   ],
+   "zoom": 11
+  },
+  "layers": [
+   {
+    "id": "t",
+    "preset": "osm-all",
+    "name": "Trails",
+    "source": "osm",
+    "kind": "line",
+    "visible": true,
+    "style": {
+     "color": "#ff5a2b",
+     "width": 1.8,
+     "opacity": 1,
+     "dash": "solid",
+     "casing": true,
+     "casingColor": "#3a1a10",
+     "casingWidth": 0.6,
+     "labels": false,
+     "labelSize": 11,
+     "labelColor": "#1b1b1b",
+     "colorBy": "single",
+     "bike": "color",
+     "bikeColor": "#ffd21f",
+     "show": "all",
+     "hideRoads": false,
+     "labelFont": "Open Sans Bold",
+     "hideTracks": true
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   }
+  ],
+  "print": {
+   "paper": "A1",
+   "orientation": "portrait",
+   "dpi": 300,
+   "scaleMode": "fixed",
+   "scale": 28000,
+   "title": "Wellington",
+   "subtitle": "",
+   "format": "pdf",
+   "quality": "target",
+   "targetMB": 150,
+   "legendScale": "0.75",
+   "creditsPlacement": "strip"
+  },
+  "terrain": {
+   "labels": false,
+   "hillshade": false,
+   "contours": false
+  },
+  "imagery": {
+   "base": "wellington-2025-0.2m",
+   "fillGaps": false
+  },
+  "sea": {
+   "natural": true
+  }
+ }
+}

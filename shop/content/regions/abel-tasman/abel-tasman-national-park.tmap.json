@@ -1,0 +1,103 @@
+{
+ "app": "trail-map-studio",
+ "version": 1,
+ "shop": {
+  "region": "abel-tasman",
+  "slug": "abel-tasman-national-park",
+  "order": 1,
+  "title": "Abel Tasman",
+  "blurb": "The Coast Track and Inland Track, from Kaiteriteri and Mārahau to Tōtaranui and Pōhara.",
+  "looks": {
+   "satellite-summer": "draft",
+   "illustrated-summer": "draft"
+  },
+  "places": [
+   "Abel Tasman Coast Track",
+   "Abel Tasman Inland Track",
+   "Mārahau",
+   "Kaiteriteri",
+   "Kaiteretere",
+   "Torrent Bay",
+   "Awaroa",
+   "Tōtaranui",
+   "Anchorage Hut",
+   "Bark Bay Hut",
+   "Awaroa Hut",
+   "Whariwharangi Hut",
+   "Pōhara",
+   "Ligar Bay",
+   "Gibbs Hill",
+   "Wainui Hut",
+   "Adele"
+  ]
+ },
+ "state": {
+  "view": {
+   "center": [
+    173.02,
+    -40.92
+   ],
+   "zoom": 11
+  },
+  "layers": [
+   {
+    "id": "t",
+    "preset": "osm-all",
+    "name": "Trails",
+    "source": "osm",
+    "kind": "line",
+    "visible": true,
+    "style": {
+     "color": "#ff5a2b",
+     "width": 1.8,
+     "opacity": 1,
+     "dash": "solid",
+     "casing": true,
+     "casingColor": "#3a1a10",
+     "casingWidth": 0.6,
+     "labels": false,
+     "labelSize": 11,
+     "labelColor": "#1b1b1b",
+     "colorBy": "single",
+     "bike": "color",
+     "bikeColor": "#ffd21f",
+     "show": "all",
+     "hideRoads": false,
+     "labelFont": "Open Sans Bold",
+     "hideTracks": true
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   }
+  ],
+  "print": {
+   "paper": "A1",
+   "orientation": "portrait",
+   "dpi": 300,
+   "scaleMode": "fixed",
+   "scale": 42000,
+   "title": "Abel Tasman",
+   "subtitle": "",
+   "format": "pdf",
+   "quality": "target",
+   "targetMB": 150,
+   "legendScale": "0.75",
+   "creditsPlacement": "strip"
+  },
+  "terrain": {
+   "labels": false,
+   "hillshade": false,
+   "contours": false
+  },
+  "imagery": {
+   "base": "tasman-2018-2019-0.3m",
+   "fillGaps": false
+  },
+  "sea": {
+   "natural": true
+  }
+ }
+}

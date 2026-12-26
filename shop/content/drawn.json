@@ -1,4 +1,14 @@
 {
+ "abel-tasman/abel-tasman-national-park-illustrated": "560526d6",
+ "abel-tasman/abel-tasman-national-park": "57c5ba32",
+ "arthurs-pass/arthurs-pass-national-park-illustrated": "35ecfd3e",
+ "arthurs-pass/arthurs-pass-national-park": "baaa0e47",
+ "christchurch/port-hills-illustrated": "ef00bf0e",
+ "christchurch/port-hills": "22e74193",
+ "lake-dunstan/lake-dunstan-trail-illustrated": "3559d176",
+ "lake-dunstan/lake-dunstan-trail": "003fb341",
+ "queen-charlotte/queen-charlotte-track-illustrated": "ae81cfd9",
+ "queen-charlotte/queen-charlotte-track": "b6be905f",
  "queenstown/queenstown-to-milford-illustrated": "5f60c623",
  "queenstown/queenstown-to-milford-illustrated-winter": "6ef63083",
  "queenstown/queenstown-to-milford": "52a9b0b5",
@@ -18,5 +28,15 @@
  "queenstown/wakatipu-lake-trails-illustrated": "555d40e9",
  "queenstown/wakatipu-lake-trails-illustrated-winter": "8a8fe05f",
  "queenstown/wakatipu-lake-trails": "b13e43ad",
- "queenstown/wakatipu-lake-trails-winter": "89e9963d"
+ "queenstown/wakatipu-lake-trails-winter": "89e9963d",
+ "rotorua/rotorua-redwoods-illustrated": "b2f90e2d",
+ "rotorua/rotorua-redwoods": "d5200d5c",
+ "taranaki/taranaki-maunga-illustrated": "3aff24cc",
+ "taranaki/taranaki-maunga": "bf429dd3",
+ "tongariro/tongariro-crossing-illustrated": "df275510",
+ "tongariro/tongariro-crossing": "99196dea",
+ "wanaka/wanaka-and-hawea-illustrated": "5dbcb51f",
+ "wanaka/wanaka-and-hawea": "0cae7e19",
+ "wellington/wellington-trails-illustrated": "b63129f8",
+ "wellington/wellington-trails": "d9371101"
 }

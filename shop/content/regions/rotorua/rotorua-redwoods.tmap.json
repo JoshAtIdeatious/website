@@ -1,0 +1,99 @@
+{
+ "app": "trail-map-studio",
+ "version": 1,
+ "shop": {
+  "region": "rotorua",
+  "slug": "rotorua-redwoods",
+  "order": 1,
+  "title": "Rotorua Redwoods",
+  "blurb": "Whakarewarewa Forest and its bike trails, Lake Tikitapu, Lake Rotokākahi and Lake Ōkareka.",
+  "looks": {
+   "satellite-summer": "draft",
+   "illustrated-summer": "draft"
+  },
+  "places": [
+   "Rotorua",
+   "Whakarewarewa Forest",
+   "Redwood Park",
+   "Lake Tikitapu",
+   "Blue Lake",
+   "Lake Rotokākahi",
+   "Green Lake",
+   "Lake Ōkareka",
+   "Whakarewarewa Forest Loop",
+   "Te Ara Ahi",
+   "Split Enz",
+   "Tikitapu Road",
+   "Lake Ōkāreka Walkway"
+  ]
+ },
+ "state": {
+  "view": {
+   "center": [
+    176.29,
+    -38.185
+   ],
+   "zoom": 11
+  },
+  "layers": [
+   {
+    "id": "t",
+    "preset": "osm-all",
+    "name": "Trails",
+    "source": "osm",
+    "kind": "line",
+    "visible": true,
+    "style": {
+     "color": "#ff5a2b",
+     "width": 2.2,
+     "opacity": 1,
+     "dash": "solid",
+     "casing": true,
+     "casingColor": "#3a1a10",
+     "casingWidth": 0.6,
+     "labels": false,
+     "labelSize": 11,
+     "labelColor": "#1b1b1b",
+     "colorBy": "single",
+     "bike": "color",
+     "bikeColor": "#ffd21f",
+     "show": "all",
+     "hideRoads": false,
+     "labelFont": "Open Sans Bold",
+     "hideTracks": true
+    },
+    "data": null,
+    "mode": "tiles",
+    "modeChosen": true,
+    "expanded": false,
+    "attribution": ""
+   }
+  ],
+  "print": {
+   "paper": "A1",
+   "orientation": "landscape",
+   "dpi": 300,
+   "scaleMode": "fixed",
+   "scale": 18000,
+   "title": "Rotorua Redwoods",
+   "subtitle": "",
+   "format": "pdf",
+   "quality": "target",
+   "targetMB": 150,
+   "legendScale": "0.75",
+   "creditsPlacement": "strip"
+  },
+  "terrain": {
+   "labels": false,
+   "hillshade": false,
+   "contours": false
+  },
+  "imagery": {
+   "base": "bay-of-plenty-2021-0.2m",
+   "fillGaps": false
+  },
+  "sea": {
+   "natural": true
+  }
+ }
+}
