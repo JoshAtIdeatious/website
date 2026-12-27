@@ -3,7 +3,7 @@ import { trailTile } from './data.js';
 
 const cache = new Map();
 
-const WANT = ['_id', '_walk', '_bike', '_4wd', '_4wd_road'];
+const WANT = ['_id', '_walk', '_bike', '_4wd', '_4wd_road', '_4wd_public', '_road', '_rtypes', 'highway', 'surface', 'name', 'mtb:scale'];
 // → GeoJSON-style [{ properties, geometry }], cut at tile edges, with only the properties in WANT.
 export async function trailsIn([w, s, e, n], z) {
   const N = 2 ** z, X = lng => Math.floor((lng + 180) / 360 * N);
@@ -13,10 +13,13 @@ export async function trailsIn([w, s, e, n], z) {
   return (await Promise.all(jobs)).flat();
 }
 
+// The 4WD tracks in an area that are drawn as dots, for a print to place the dots one by one. See trailDots in trail-lines.js.
+export const dottedTracks = async box => (await trailsIn(box, 12)).filter(({ properties: p }) => p._4wd && p._4wd_public !== true);
+
 function load(z, x, y) {
   const k = `${z}/${x}/${y}`;
   if (!cache.has(k)) {
-    if (cache.size > 200) cache.clear();
+    if (cache.size > 600) cache.clear();
     const p = trailTile(z, x, y).then(data => (data ? read(data, z, x, y) : []));
     p.catch(() => cache.delete(k));
     cache.set(k, p);

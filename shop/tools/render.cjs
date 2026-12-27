@@ -50,7 +50,7 @@ const RESIZE = { A0: ['A0', Math.SQRT2], A2: ['A2', Math.SQRT1_2] }[process.env.
   // Write "4WD access" beside a few of the longest 4WD roads. That needs the whole sheet's roads loaded, so look at all of it once.
   await p.setViewportSize({ width: 1700, height: 1300 });
   const words = await p.evaluate(async () => {
-    const { fourwdWords, crowdedTrails } = await import('./js/trail-lines.js');
+    const { fourwdWords, crowdedTrails } = await import('./js/trail-lines.js'), { dottedTracks } = await import('./js/trail-tiles.js');
     const pr = __tm.state.print, A = { A2: [594, 420], A1: [841, 594], A0: [1189, 841] }[pr.paper] || [pr.customW, pr.customH];
     const [w, h] = pr.orientation === 'portrait' ? [A[1], A[0]] : A, mm = pr.scale / 1000 / 111200;   // degrees of latitude per mm
     const map = __map, view = { center: map.getCenter(), zoom: map.getZoom() }, { lng, lat } = view.center;
@@ -81,6 +81,8 @@ const RESIZE = { A0: ['A0', Math.SQRT2], A2: ['A2', Math.SQRT1_2] }[process.env.
     let fine = 0;
     const every = map.querySourceFeatures('nzt', { sourceLayer: 'trails' }).map(f => ({ properties: f.properties, geometry: f.geometry }));
     for (const L of __tm.state.layers) if (L.style?.bike === 'uses') { L.style.fine = crowdedTrails(every, L.style, { mm }); fine += L.style.fine.length; }
+    const room = 60 * mm, features = await dottedTracks([lng - dx - room / wide, lat - dy - room, lng + dx + room / wide, lat + dy + room]);   // the sheet and its widest margin
+    for (const L of __tm.state.layers) if (L.style?.bike === 'uses') L.style.dotted = { features, deg: mm * 25.4 / 96 };
     __tm.state.layers.unshift({ id: '4wd-words', name: '4WD access', source: 'file', kind: 'line', visible: true, data, status: 'ok', attribution: '',
       style: { color: '#000000', width: 0, opacity: 1, dash: 'solid', casing: false, casingColor: '#ffffff', casingWidth: 0, colorBy: 'single', bike: 'none', show: 'all', labels: true, labelSize: 10, labelColor: '#7a2396', labelFont: 'Open Sans Bold' } });
     map.jumpTo(view);

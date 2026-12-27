@@ -2,7 +2,7 @@
 import { GLYPHS, tileUrl, demUrl, topoVectorUrl, baseSource } from './linz.js';
 import { GRADES, PRESETS } from './sources.js';
 import { TILES_URL, ROADS_URL } from './data.js';
-import { trailLines, roundDots } from './trail-lines.js';
+import { trailLines, trailDots, dotSource, roundDots } from './trail-lines.js';
 import { applyLook, fxTiles, fadeTiles, HILLS, SEA_DEFAULT } from './looks.js';
 import { applyWinter, isWinter } from './season.js';
 
@@ -50,6 +50,14 @@ export const FAMOUS_ROUTES = [
   'Heaphy Track', 'Hump Ridge Track',
 ];
 
+// The dots don't change between the parts of a print, so they are only worked out once.
+const dotted = new WeakMap();
+function dotsOf(s, shown, roadWidth) {
+  const { dotted: { features, deg }, ...rest } = s, key = JSON.stringify([rest, deg, shown, roadWidth]);
+  if (dotted.get(features)?.key !== key) dotted.set(features, { key, data: trailDots(shown, s, roadWidth) });
+  return dotted.get(features).data;
+}
+
 function lineLayers(L, srcProps, roads) {
   const s = L.style;
   const id = `u-${L.id}`;
@@ -70,8 +78,9 @@ function lineLayers(L, srcProps, roads) {
   const round = s.dash === 'dot' || s.dash === 'dashdot';
   const out = [];
   if (bikeMode === 'uses') {
-    const { filter: shown, ...from } = base;
-    out.push(...trailLines(id, from, shown, s, roads ? roadWidthOf(roads.style) : 0));
+    const { filter: shown, ...from } = base, roadWidth = roads ? roadWidthOf(roads.style) : 0;
+    out.push(...trailLines(id, from, shown, s, roadWidth));
+    if (s.dotted) out.dots = dotsOf(s, shown, roadWidth);
   }
   if (s.casing && bikeMode !== 'uses') {
     out.push({
@@ -400,8 +409,9 @@ export function buildStyle(state, { key, topo = null, tileScale = 0 } = {}) {
     if (L.kind === 'point') pointLs.push(...pointLayers(L, src));
     else {
       const ls = lineLayers(L, src, osmRoads);
-      layers.push(...ls.filter(x => x.type === 'line'));
-      pointLs.push(...ls.filter(x => x.type !== 'line'));
+      if (ls.dots) sources[dotSource(`u-${L.id}`)] = { type: 'geojson', data: ls.dots };
+      layers.push(...ls.filter(x => x.type !== 'symbol'));
+      pointLs.push(...ls.filter(x => x.type === 'symbol'));
       // Uploaded files can mix tracks and waypoints: show the waypoints too.
       if (L.source === 'file') pointLs.unshift(...pointLayers({ ...L, id: `${L.id}-wp`, style: { ...L.style, size: 4, icon: 'circle' } }, src));
     }

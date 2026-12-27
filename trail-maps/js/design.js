@@ -11,7 +11,7 @@
 import { PRESETS } from './sources.js';
 import { SEA_DEFAULT } from './looks.js';
 import { TRAIL_COLORS, TRAIL_STYLE, ROAD_STYLE, FOURWD_LABEL, TRAIL_KEY, ACCESS_CREDIT, fourwdWords, crowdedTrails, drawMarkedTitle, markerWidth, drawTrailKey, drawCompass, keyHeight, MARK, MARK_FONT } from './trail-lines.js';
-import { trailsIn } from './trail-tiles.js';
+import { trailsIn, dottedTracks } from './trail-tiles.js';
 import { SEAMLESS, blendRegion, coversAll } from './blend.js';
 
 export const SIZES = { A2: [420, 594], A1: [594, 841], A0: [841, 1189] };   // mm, portrait. The shop decides what's for sale.
@@ -205,6 +205,15 @@ function runs(line, keep) {
   const out = []; let cur = [];
   for (const p of line) { if (keep(p)) cur.push(p); else { if (cur.length > 1) out.push(cur); cur = []; } }
   return cur.length > 1 ? [...out, cur] : out;
+}
+
+// For a print: finds the sheet's dotted 4WD tracks, so each dot gets its own place. On screen they are dashes, which reach past the
+// sheet and keep up as the map moves.
+export async function placeDots(design, state) {
+  const L = state.layers.find(l => l.style.uses?.includes('4wd'));
+  if (!L) return;
+  const [w, s, e, n] = sheetBox(design), k = SIDES / SIZES.A2[0] + 0.01, dx = (e - w) * k, dy = (n - s) * k;   // a canvas shows its sides too
+  L.style.dotted = { features: await dottedTracks([w - dx, s - dy, e + dx, n + dy]), deg: design.km * 1000 / SHEET / 111200 };
 }
 
 export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
