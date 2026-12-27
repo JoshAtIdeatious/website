@@ -37,7 +37,7 @@ const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ kept, id
 let f = pickFields(kept[id] || start[id]);
 const changed = () => Object.keys(kept);
 const kmOf = v => v.scale * A1 / 1e6;
-const designOf = v => cleanDesign({ v: 1, at: v.at, km: kmOf(v), turn: v.turn, shape: v.shape, look, photo: v.photo, title: 'Adventure Trails' });
+const designOf = v => cleanDesign({ v: 1, at: v.at, km: kmOf(v), turn: v.turn, shape: v.shape, look, photo: v.photo });
 
 // ---- The map --------------------------------------------------------------------------------------
 // Laid out at the print's own size and shrunk, as in the builder, so lines are as wide beside the frame as on the print.
@@ -95,7 +95,7 @@ function drawFrame() {
   if (!drag) { const [x, y] = toScreen(f.at), r = sizeOf(f)[1] / 2 + 30, a = f.turn * RAD, stage = $('#stage'); under = y - r * Math.cos(a) < 10 || x + r * Math.sin(a) < 10 || x + r * Math.sin(a) > stage.clientWidth - 10; $('#frame').classList.toggle('under', under); }
   $('#was').hidden = same(f, start[id]);
   if (!$('#was').hidden) place($('#was'), start[id]);
-  // The title, key and credits as they print, to frame around.
+  // The key and credits as they print, to frame around.
   const d = designOf(f), px = Math.min(2400, Math.round(w * dpr)), sign = JSON.stringify([d, px]), c = $('#furniture');
   if (sign === sheetFor || px < 40) return;
   sheetFor = sign;

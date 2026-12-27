@@ -10,7 +10,7 @@
 // of one design is the same picture, and matches the preview exactly.
 import { PRESETS } from './sources.js';
 import { SEA_DEFAULT } from './looks.js';
-import { TRAIL_COLORS, TRAIL_STYLE, ROAD_STYLE, FOURWD_LABEL, TRAIL_KEY, ACCESS_CREDIT, fourwdWords, crowdedTrails, drawMarkedTitle, markerWidth, drawTrailKey, drawCompass } from './trail-lines.js';
+import { TRAIL_COLORS, TRAIL_STYLE, ROAD_STYLE, FOURWD_LABEL, TRAIL_KEY, ACCESS_CREDIT, fourwdWords, crowdedTrails, drawMarkedTitle, markerWidth, drawTrailKey, drawCompass, keyHeight, MARK, MARK_FONT } from './trail-lines.js';
 import { trailsIn } from './trail-tiles.js';
 import { SEAMLESS, blendRegion, coversAll } from './blend.js';
 
@@ -21,24 +21,20 @@ export const LIMITS = { bytes: 5000, title: 40, subtitle: 80, minKm: 2, maxKm: 1
 // The shop's two styles, and Blank: the trails on plain paper. No season: winter imagery only covers Milford to Wānaka (season.js).
 export const LOOKS = { satellite: 'Satellite', illustrated: 'Illustrated', blank: 'Blank' };
 export const TONES = { light: '#f7f7f5', dark: '#161616' };       // Blank's paper
-// Lines need more help to stand out on a drawn map. The same numbers as shop/content/looks/illustrated-summer.json.
-const DRAWN = { widen: 1.35, casingWidth: 0.8 };
 export const TITLE_FONTS = { bold: 'Barlow Condensed', classic: 'Libre Caslon Text', hand: 'Caveat' };
-// The walking and bike-friendly lines have to stay apart for colour-blind eyes too. 4WD is always pink.
+// The walking and bike-friendly lines have to stay apart for colour-blind eyes too. 4WD is always purple.
 export const TRAIL_COLOURS = {
-  pastel: { label: 'Pastel', walk: TRAIL_COLORS.walk, bike: TRAIL_COLORS.bike, casing: TRAIL_STYLE.casingColor },
+  pastel: { label: 'Bright', walk: TRAIL_COLORS.walk, bike: TRAIL_COLORS.bike, casing: TRAIL_STYLE.casingColor },
   snow: { label: 'Snow', walk: '#ffffff', bike: '#ffb35c', casing: '#26332c' },
   forest: { label: 'Forest', walk: '#1f5a3d', bike: '#e08a55', casing: '#ffffff' },
   ink: { label: 'Ink', walk: '#22362c', bike: '#2f86b5', casing: '#ffffff' },
 };
-// Every trail has a white or black outline. 'auto' is whichever reads best (Josh, 2026-12-26): white on dark maps, black on
-// pale ones, and always the opposite of a colour set that is itself white or dark. People can still choose the other.
+// Every trail has a white or black outline. 'auto' is whichever reads best: black, which keeps the colours clear on photos,
+// snow and drawn maps alike (Josh, 2026-12-28), but white around a colour set that is itself dark. People can still choose the other.
 export const OUTLINES = { white: '#ffffff', black: '#000000' };
-const PALE_TRAILS = ['snow'], DARK_TRAILS = ['forest', 'ink'];
-export const autoOutline = d => PALE_TRAILS.includes(d.trails.colour) ? 'black' : DARK_TRAILS.includes(d.trails.colour) ? 'white'
-  : d.look === 'satellite' || (d.look === 'blank' && d.tone === 'dark') ? 'white' : 'black';
+const DARK_TRAILS = ['forest', 'ink'];
+export const autoOutline = d => DARK_TRAILS.includes(d.trails.colour) ? 'white' : 'black';
 export const outlineName = d => OUTLINES[d.trails.outline] ? d.trails.outline : autoOutline(d);
-const OUTLINE_WIDTH = 0.85, OUTLINE_FINE = 0.4;      // beside TRAIL_STYLE's 0.45, and 0.22 where trails are packed
 export const WEIGHTS = { fine: 0.7, regular: 1, bold: 1.45 };
 
 // Clean, like every map in the shop: just the map and its trails. Names are there to switch on.
@@ -46,7 +42,7 @@ export const DEFAULT_DESIGN = {
   v: 1, at: [168.6626, -45.0112], km: 16, turn: 0, shape: 'portrait', look: 'satellite', tone: 'light', photo: 'otago-2017-2019-0.3m',
   trails: { show: 'all', colour: 'pastel', weight: 'regular', outline: 'auto', names: false },
   show: { places: false, peaks: false, huts: false, roads: true, contours: false, fourwd: true },
-  title: 'Adventure Trails', subtitle: '', font: 'bold', key: true, marker: null,
+  title: '', subtitle: '', font: 'bold', key: true, marker: null,
 };
 
 // ---- Validation ---------------------------------------------------------------------------
@@ -167,15 +163,10 @@ export async function loadPhoto(design) {
   return changed;
 }
 
-const trailWeight = (T, km) => WEIGHTS[T.weight] * Math.min(2.4, Math.max(0.5, 1.8 * (10 / km) ** 0.22));     // close to the shop's own maps at every scale
-const lineWidths = ({ trails, km, look }) => {
-  const w = trailWeight(trails, km), k = w / TRAIL_STYLE.width, drawn = look === 'illustrated';
-  return { width: w * (drawn ? DRAWN.widen : 1), casingWidth: k * (drawn ? DRAWN.casingWidth : TRAIL_STYLE.casingWidth) };
-};
-// Only the drawing uses this. Crowding is judged on the standard outline, so the same trails go fine whichever is chosen.
-const outlineOf = design => {
-  const k = trailWeight(design.trails, design.km) / TRAIL_STYLE.width;
-  return { casingColor: OUTLINES[outlineName(design)], casingWidth: k * OUTLINE_WIDTH, fineCasing: OUTLINE_FINE };
+const trailWeight = (T, km) => WEIGHTS[T.weight] * Math.min(2.4, Math.max(0.9, 1.7 * (70 / km) ** 0.15));     // close to the shop's own maps at every scale
+const lineWidths = ({ trails, km }) => {
+  const width = trailWeight(trails, km);
+  return { width, casingWidth: width / TRAIL_STYLE.width * TRAIL_STYLE.casingWidth };
 };
 const usesOf = ({ trails: T, show, km }) => [...(T.show === 'all' ? ['walk', 'bike'] : T.show === 'none' ? [] : [T.show]), ...(show.fourwd && km <= WIDE ? ['4wd'] : [])];
 
@@ -235,7 +226,7 @@ export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
   if (show.places && wide) add('osm-towns', 'Towns', { size: 2.4, casingColor: '#222222', labelSize: 11, labelColor: '#111111', labelFont: 'Roboto Bold', ...(km > 400 ? { minPop: 5000 } : {}) });
   const uses = usesOf(design);
   if (uses.includes('4wd') && found.words.length) add('file', FOURWD_LABEL, {
-    color: '#000000', width: 0, casing: false, bike: 'none', labels: true, labelSize: 8.5, labelColor: '#8f2a63', labelFont: 'Open Sans Bold',
+    color: '#000000', width: 0, casing: false, bike: 'none', labels: true, labelSize: 8.5, labelColor: '#7a2396', labelFont: 'Open Sans Bold',
   }, { mode: undefined, data: { type: 'FeatureCollection', features: found.words } });
   const k = weight / TRAIL_STYLE.width;              // outlines and roads keep their proportions to the trails
   if (show.roads) add('linz-roads', 'Roads', {
@@ -245,7 +236,7 @@ export function designToState(design, { dpi = 300, format = 'pdf' } = {}) {
   if (uses.length) add('osm-all', 'Trails', {
     ...TRAIL_STYLE, uses, fine: found.fine, fineScale: NOMINAL * WEIGHTS[T.weight], color: col.walk, bikeColor: col.bike, show: T.show === 'none' ? 'all' : T.show,
     // Trails that follow a road run beside it. With no roads drawn, those stretches would look like tracks.
-    hideRoads: !show.roads && T.show !== 'bike', hideTracks: true, ...lineWidths(design), ...outlineOf(design),
+    hideRoads: !show.roads && T.show !== 'bike', hideTracks: true, ...lineWidths(design), casingColor: OUTLINES[outlineName(design)],
     labels: T.names && T.show !== 'none', labelWhat: km > 350 ? 'famous' : km > 45 ? 'routes' : 'names', labelSize: km > 350 ? 10 : 9.5,
     labelColor: '#22302a', labelFont: 'Open Sans Bold',
   });
@@ -296,9 +287,9 @@ export const coordText = ([lng, lat]) => `${Math.abs(lat).toFixed(3)}° ${lat < 
 // ---- What goes on top of the map -----------------------------------------------------------
 
 export async function loadDesignFonts(design) {
-  const want = [`700 40px "${TITLE_FONTS[design.font]}"`, '700 40px "Libre Caslon Text"', '500 20px "Barlow"', '600 20px "Barlow"'];
+  const want = [`700 40px "${TITLE_FONTS[design.font]}"`, '700 40px "Libre Caslon Text"', '500 20px "Barlow"', '600 20px "Barlow"', `700 40px "${MARK_FONT}"`];
   // Pass the text: Google serves macrons (ā ō ū) in a separate file, fetched only when asked for.
-  const sample = `${design.title}${design.subtitle}Aūā°©· Walking Bike-friendly ${FOURWD_LABEL}`;
+  const sample = `${design.title}${design.subtitle}${MARK}Aūā°©· Walking Bike-friendly ${FOURWD_LABEL}`;
   await Promise.all(want.map(f => document.fonts.load(f, sample).catch(() => {})));
 }
 
@@ -382,7 +373,7 @@ export function drawDesign(ctx, state, geo) {
     drawTrailKey(ctx, left, Y + th - edge, fs, colours, rows);
     ctx.restore();
   }
-  if (d.key && d.turn) drawCompass(ctx, left + fs * 1.6, Y + th - edge - fs * (rows.length * 1.65 + 2.1), fs, d.turn);
+  if (d.key && d.turn) drawCompass(ctx, left + fs * 1.6, Y + th - edge - fs * ((rows.length ? keyHeight(rows.length) : 0) + 2.1), fs, d.turn);
 }
 // ---- Share links ------------------------------------------------------------------------------------
 
