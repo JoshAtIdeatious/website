@@ -1,7 +1,7 @@
 // Trail lines by use: walking, bike-friendly and 4WD access, drawn side by side.
 // Shared by the Studio, the shop's maps and the map builder, so they all match.
 
-export const TRAIL_COLORS = { walk: '#ffb98a', bike: '#ffe15c', fourwd: '#f7a8d3' };
+export const TRAIL_COLORS = { walk: '#ff7a00', bike: '#ffe600', fourwd: '#e65cff' };
 export const FOURWD_LABEL = '4WD access';
 // 4WD tracks shown to be public (_4wd_public in the tiles) are solid lines. The rest are dotted: check access first.
 export const ACCESS_CREDIT = 'Herenga ā Nuku';    // the Outdoor Access Commission, whose data (CC BY 4.0) says which
@@ -10,7 +10,7 @@ export const PUBLIC_4WD = ['==', ['get', '_4wd_public'], true];
 // The house style for a trail layer. Widths are in CSS px (1/96 inch on paper).
 export const TRAIL_STYLE = {
   color: TRAIL_COLORS.walk, bikeColor: TRAIL_COLORS.bike, fourwdColor: TRAIL_COLORS.fourwd,
-  width: 2.1, casing: true, casingColor: '#3a1a10', casingWidth: 0.45, opacity: 1, dash: 'solid',
+  width: 2.4, casing: true, casingColor: '#000000', casingWidth: 0.85, opacity: 1, dash: 'solid',
   colorBy: 'single', bike: 'uses', show: 'all',
 };
 
@@ -78,10 +78,10 @@ export function trailLines(id, base, shown, s, roadWidth = 0) {
 
 // One thin line per trail, in the colour of its main use, so a bike park or a forest full of
 // trails still shows its trails and not a solid patch. s.fineScale suits sheets that aren't laid out at paper size.
-const FINE = { width: 0.75, casing: 0.22 };
+const FINE = { width: 1.1, casing: 0.4 };
 function fineLines(id, base, packed, uses, s) {
   const k = s.fineScale || 1;
-  const casing = s.casing ? (s.fineCasing || FINE.casing) * k : 0, width = FINE.width * k;
+  const casing = s.casing ? FINE.casing * k : 0, width = FINE.width * k;
   const casings = [], lines = [], taken = [];
   for (const u of uses.slice().reverse()) {                      // 4WD, then biking, then walking: each trail takes the first it has
     const filter = ['all', packed, ['!=', ['get', '_4wd_road'], true], u.filter, ...taken.map(f => ['!', f])];
@@ -95,15 +95,16 @@ function fineLines(id, base, packed, uses, s) {
 }
 
 // Which trails are packed so tightly on this sheet that their lines would run together: the _ids
-// of those lying mostly where trail lines at full width would cover more than `cover` of the paper.
+// of those lying mostly where trail lines of a moderate width (JUDGED) would cover more than `cover` of the paper.
 // mm: how many degrees of latitude one millimetre of paper covers.
+const JUDGED = 1.8;                              // px a line takes up, for a sheet drawn in the house width
 export function crowdedTrails(features, s, { mm, cell = 6, cover = 0.3 }) {
   const px = 25.4 / 96, R = Math.PI / 180, lat0 = features[0]?.geometry.coordinates.flat(2)[1] ?? 0, kx = Math.cos(lat0 * R);
-  const ink = new Map(), trails = new Map(), seen = new Set();
+  const ink = new Map(), trails = new Map(), seen = new Set(), pitch = JUDGED * s.width / TRAIL_STYLE.width;
   for (const f of features) {
     const p = f.properties;
     if (!p._id || p._4wd_road) continue;
-    const uses = Math.max(1, (p._walk === true) + (p._bike === true) + !!p._4wd), wide = (uses * linePitch(s) + s.casingWidth) * px;
+    const uses = Math.max(1, (p._walk === true) + (p._bike === true) + !!p._4wd), wide = (uses + 0.25) * pitch * px;
     for (const c of f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [f.geometry.coordinates]) {
       const k = `${p._id}:${c[0]}:${c[c.length - 1]}:${c.length}`;
       if (seen.has(k)) continue;                       // the same piece again, from the next tile's edge
@@ -254,12 +255,21 @@ export const markerWidth = ts => ts * (0.92 + 0.36);
 
 // The key: what each line colour means, straight on the map with no panel behind it. Black outlines,
 // like the title's, keep it readable on dark photos and pale drawn maps alike. Set ctx.font first
-// (fs is its size); x and bottom are its bottom left corner. rows are [use, words, outline colour if not black, and the sample line's if different].
+// (fs is its size) and load MARK_FONT; x and bottom are its bottom left corner. The shop's name is its last line. rows are [use, words, outline colour if not black, and the sample line's if different].
+export const MARK = 'TrailMap.nz', MARK_FONT = 'Barlow Condensed';
 export const TRAIL_KEY = [['walk', 'Walking'], ['bike', 'Bike-friendly'], ['fourwd', '4WD, public'], ['fourwdCheck', '4WD, check access first']];
+const MARK_SIZE = 1.65, MARK_ROOM = 1.95;         // in key letters: the name's size, and the room it takes
+// How tall the key is, in key letters.
+export const keyHeight = rows => rows * 1.65 + MARK_ROOM;
 export function drawTrailKey(ctx, x, bottom, fs, colors = TRAIL_COLORS, rows = TRAIL_KEY) {
   const row = fs * 1.65, len = fs * 1.9, thick = fs * 0.3, edge = fs * 0.09;
   ctx.save(); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; ctx.lineJoin = ctx.lineCap = 'round';
-  const cap = ctx.measureText('A').actualBoundingBoxAscent;
+  const ms = fs * MARK_SIZE, keyFont = ctx.font;
+  ctx.font = `700 ${ms}px "${MARK_FONT}", sans-serif`; ctx.letterSpacing = `${ms * 0.04}px`;
+  ctx.strokeStyle = '#000000'; ctx.lineWidth = ms * 0.15; ctx.strokeText(MARK, x, bottom - ms * 0.12);
+  ctx.fillStyle = colors.walk || TRAIL_COLORS.walk; ctx.fillText(MARK, x, bottom - ms * 0.12);
+  ctx.font = keyFont; ctx.letterSpacing = '0px';
+  const cap = ctx.measureText('A').actualBoundingBoxAscent; bottom -= fs * MARK_ROOM;
   rows.forEach(([use, words, outline = '#000000', lineOutline], i) => {
     const y = bottom - row * (rows.length - i - 0.5), dotted = use === 'fourwdCheck', color = colors[use] || TRAIL_COLORS[use] || colors.fourwd || TRAIL_COLORS.fourwd;
     const wide = dotted ? thick * DOT : thick;

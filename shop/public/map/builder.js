@@ -36,7 +36,7 @@ export async function startBuilder(root, { onHang, signal }) {
 const $ = s => root.querySelector(s);
 const $$ = s => [...root.querySelectorAll(s)];
 let design = clone(DEFAULT_DESIGN);
-// The place's name is only offered as a hint in an empty title box: maps start with the shop's small title.
+// The place's name is only offered as a hint in an empty title box: maps start without a title.
 let place = 'Queenstown';
 const params = new URLSearchParams(location.search), order = params.get('order');
 
