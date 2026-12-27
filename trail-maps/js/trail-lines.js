@@ -26,10 +26,13 @@ export const linePitch = s => s.width + (s.casing ? s.casingWidth : Math.max(0.4
 
 // Unproven 4WD lines are rows of round dots, a little bigger than a line is wide, their outlines just touching. `drawn` is the
 // width of this pass: the line's own, or with its outline. MapLibre measures dashes in line widths; see roundDots.
+// Dashes smear on tight bends, so maps with s.dotted get their dots placed one by one instead: see trailDots.
 const DOT = 1.3;
+const dotStep = (width, casing) => width * DOT + Math.max(casing * 1.7, width * 0.7);
+const dotSize = (drawn, width) => drawn + width * (DOT - 1);
 function dots(drawn, width, casing) {
-  const size = drawn + width * (DOT - 1), step = width * DOT + Math.max(casing * 1.7, width * 0.7);
-  return { 'line-width': size, 'line-dasharray': [0.01, step / size - 0.01] };
+  const size = dotSize(drawn, width);
+  return { 'line-width': size, 'line-dasharray': [0.01, dotStep(width, casing) / size - 0.01] };
 }
 
 // MapLibre stretches dashes along the line between whole zoom levels, by up to double, which turns dots into sausages.
@@ -46,6 +49,27 @@ export function roundDots(map) {
 // full width with its outline, as an expression (0 where there is none).
 // s.fine lists trails (by _id) packed too tightly for that: see crowdedTrails.
 export function trailLines(id, base, shown, s, roadWidth = 0) {
+  const uses = usesOf(shown, s, roadWidth);
+  const line = (u, name, color, width, opacity) => u.dotted && s.dotted ? dotLayer(`${id}-${u.k}-dots${name}`, id, false, color, dotSize(width, s.width), opacity) : ({
+    id: `${id}-${u.k}${u.dotted ? '-dots' : ''}${name}`, type: 'line', ...base, filter: u.filter, layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': color, 'line-offset': u.offset, 'line-opacity': opacity,
+      ...(u.dotted ? dots(width, s.width, s.casing ? s.casingWidth : 0) : { 'line-width': width }) },
+  });
+  const lines = [
+    ...(s.casing ? uses.map(u => line(u, '-casing', s.casingColor, s.width + s.casingWidth * 2, s.opacity)) : []),
+    ...uses.slice().reverse().map(u => line(u, '', u.color, s.width, s.opacity)),
+  ];
+  if (!s.fine?.length || !uses.length) return lines;
+  const packed = packedIn(s);
+  return [...lines.map(l => (l.type === 'circle' ? l : { ...l, filter: ['all', ['!', packed], l.filter] })), ...fineLines(id, base, packed, uses, s)];
+}
+const packedIn = s => ['in', ['get', '_id'], ['literal', s.fine || []]];
+const dotLayer = (id, source, fine, color, size, opacity) => ({ id, type: 'circle', source: dotSource(source), filter: ['==', ['get', 'fine'], fine],
+  paint: { 'circle-color': color, 'circle-radius': size / 2, 'circle-opacity': opacity } });
+export const dotSource = id => `${id}-dots`;
+
+// The lines to draw for each use, and how far beside the trail each one sits.
+function usesOf(shown, s, roadWidth) {
   const is = k => ['==', ['get', k], true];
   const and = f => (shown ? ['all', shown, f] : f);
   const fourwd = ['has', '_4wd'];
@@ -56,24 +80,103 @@ export function trailLines(id, base, shown, s, roadWidth = 0) {
   const on = s.uses || (s.show === 'bike' || s.show === 'walk' ? [s.show] : ['walk', 'bike', '4wd']);
   const beside = n => ['+', ['case', ['>', roadWidth, 0], ['+', ['/', roadWidth, 2], s.width / 2], 0], ['*', pitch, n]];
   const third = beside(['+', on.includes('walk') ? one(walk) : 0, on.includes('bike') ? one(bike) : 0]), pink = s.fourwdColor || TRAIL_COLORS.fourwd;
-  const uses = [
+  return [
     { k: 'walk', filter: walk, color: s.color, offset: beside(0) },
     { k: 'bike', filter: bike, color: s.bikeColor, offset: beside(on.includes('walk') ? one(walk) : 0) },
     { k: '4wd', filter: ['all', fourwd, PUBLIC_4WD], color: pink, offset: third },
     { k: '4wd', dotted: true, filter: ['all', fourwd, ['!', PUBLIC_4WD]], color: pink, offset: third },
   ].filter(u => on.includes(u.k));
-  const line = (u, name, color, width, opacity) => ({
-    id: `${id}-${u.k}${u.dotted ? '-dots' : ''}${name}`, type: 'line', ...base, filter: u.filter, layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': color, 'line-offset': u.offset, 'line-opacity': opacity,
-      ...(u.dotted ? dots(width, s.width, s.casing ? s.casingWidth : 0) : { 'line-width': width }) },
+}
+
+// The dots of the unproven 4WD lines, evenly spaced along each line and never closer than that to another, so a row of dots stays a
+// row of dots round tight bends, over fords and where two tracks meet. s.dotted: { features: the sheet's 4WD tracks, deg: how many
+// degrees of latitude one px of s.width covers }.
+export function trailDots(shown, s, roadWidth = 0) {
+  const R = Math.PI / 180, { features, deg } = s.dotted, out = [];
+  const u = usesOf(shown, s, roadWidth).find(v => v.dotted);
+  if (u && features.length) {
+    const kx = Math.cos(features[0].geometry.coordinates.flat(2)[1] * R), scale = s.fineScale || 1, packed = packedIn(s);
+    const pieces = [];
+    for (const { properties: p, geometry: g } of features) {
+      if (!value(u.filter, p)) continue;
+      const fine = value(packed, p);
+      if (fine && p._4wd_road) continue;                 // as in fineLines
+      const offset = fine ? 0 : value(u.offset, p);
+      for (const c of g.type === 'MultiLineString' ? g.coordinates : [g.coordinates]) if (c.length > 1) pieces.push({ fine, offset, line: c.map(([x, y]) => [x * kx / deg, y / deg]) });
+    }
+    const steps = [dotStep(s.width, s.casing ? s.casingWidth : 0), dotStep(FINE.width * scale, s.casing ? FINE.casing * scale : 0)];
+    const cell = Math.max(...steps), placed = new Map();
+    const free = (x, y, step) => {
+      const a = Math.floor(x / cell), b = Math.floor(y / cell);
+      for (let i = a - 1; i <= a + 1; i++) for (let j = b - 1; j <= b + 1; j++) for (const q of placed.get(`${i},${j}`) || []) if (Math.hypot(q[0] - x, q[1] - y) < step) return false;
+      const k = `${a},${b}`;
+      if (!placed.has(k)) placed.set(k, []);
+      placed.get(k).push([x, y]);
+      return true;
+    };
+    for (const { fine, offset, line } of inOrder(pieces)) {
+      const step = steps[+fine], at = [0];
+      for (let i = 1; i < line.length; i++) at.push(at[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+      const total = at[at.length - 1];
+      let i = 1;
+      const point = d => {
+        while (i > 1 && at[i - 1] > d) i--;
+        while (i < line.length - 1 && at[i] < d) i++;
+        const t = Math.min(1, Math.max(0, (d - at[i - 1]) / (at[i] - at[i - 1] || 1)));
+        return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
+      };
+      for (let d = 0; d <= total; d += step / 10) {
+        let [x, y] = point(d);
+        if (offset) {                                    // beside the track, by its general direction here, so small kinks don't throw a dot out
+          const a = point(Math.max(0, d - step)), b = point(Math.min(total, d + step)), len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+          x += (b[1] - a[1]) / len * offset; y -= (b[0] - a[0]) / len * offset;
+        }
+        if (free(x, y, step)) out.push({ type: 'Feature', properties: { fine }, geometry: { type: 'Point', coordinates: [x * deg / kx, y * deg] } });
+      }
+    }
+  }
+  return { type: 'FeatureCollection', features: out };
+}
+
+// Pieces of track one after another where they meet, each walked away from the last, so the dots carry on evenly.
+function inOrder(pieces) {
+  const ends = new Map(), used = new Set(), out = [], k = p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`;
+  pieces.forEach((p, i) => { for (const e of [p.line[0], p.line[p.line.length - 1]]) { if (!ends.has(k(e))) ends.set(k(e), []); ends.get(k(e)).push(i); } });
+  pieces.forEach((_, first) => {
+    for (let i = first, back = false; i !== undefined && !used.has(i);) {
+      used.add(i);
+      const p = pieces[i];
+      out.push(back ? { ...p, line: p.line.slice().reverse(), offset: -p.offset } : p);
+      const l = p.line, end = k(back ? l[0] : l[l.length - 1]);
+      i = ends.get(end).find(n => !used.has(n));
+      if (i !== undefined) back = k(pieces[i].line[0]) !== end;
+    }
   });
-  const lines = [
-    ...(s.casing ? uses.map(u => line(u, '-casing', s.casingColor, s.width + s.casingWidth * 2, s.opacity)) : []),
-    ...uses.slice().reverse().map(u => line(u, '', u.color, s.width, s.opacity)),
-  ];
-  if (!s.fine?.length || !uses.length) return lines;
-  const packed = ['in', ['get', '_id'], ['literal', s.fine]];
-  return [...lines.map(l => ({ ...l, filter: ['all', ['!', packed], l.filter] })), ...fineLines(id, base, packed, uses, s)];
+  return out;
+}
+
+// Works out one of the map style expressions above for one trail.
+function value(e, p) {
+  if (!Array.isArray(e)) return e;
+  const [op, ...a] = e, v = i => value(a[i], p);
+  switch (op) {
+    case 'literal': return a[0];
+    case 'get': return p[a[0]] ?? null;
+    case 'has': return a[0] in p;
+    case 'coalesce': for (const x of a) { const r = value(x, p); if (r !== null) return r; } return null;
+    case 'case': for (let i = 0; i + 1 < a.length; i += 2) if (v(i)) return v(i + 1); return v(a.length - 1);
+    case 'all': return a.every(x => value(x, p));
+    case 'any': return a.some(x => value(x, p));
+    case '!': return !v(0);
+    case '==': return v(0) === v(1);
+    case '!=': return v(0) !== v(1);
+    case 'in': return v(1).includes(v(0));
+    case '>': return v(0) > v(1);
+    case '+': return a.reduce((t, x) => t + value(x, p), 0);
+    case '*': return a.reduce((t, x) => t * value(x, p), 1);
+    case '/': return v(0) / v(1);
+    default: throw new Error(`No rule for "${op}"`);
+  }
 }
 
 // One thin line per trail, in the colour of its main use, so a bike park or a forest full of
@@ -85,7 +188,7 @@ function fineLines(id, base, packed, uses, s) {
   const casings = [], lines = [], taken = [];
   for (const u of uses.slice().reverse()) {                      // 4WD, then biking, then walking: each trail takes the first it has
     const filter = ['all', packed, ['!=', ['get', '_4wd_road'], true], u.filter, ...taken.map(f => ['!', f])];
-    const line = (name, c, w) => ({ id: `${id}-fine-${u.k}${u.dotted ? '-dots' : ''}${name}`, type: 'line', ...base, filter, layout: { 'line-cap': 'round', 'line-join': 'round' },
+    const line = (name, c, w) => u.dotted && s.dotted ? dotLayer(`${id}-fine-${u.k}-dots${name}`, id, true, c, dotSize(w, width), s.opacity) : ({ id: `${id}-fine-${u.k}${u.dotted ? '-dots' : ''}${name}`, type: 'line', ...base, filter, layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': c, 'line-opacity': s.opacity, ...(u.dotted ? dots(w, width, casing) : { 'line-width': w }) } });
     if (casing) casings.push(line('-casing', s.casingColor, width + casing * 2));
     lines.unshift(line('', u.color, width));
