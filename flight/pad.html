@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#17343f">
+<title>Tilt Pilot controls</title>
+<style>
+@font-face{font-family:Barlow;src:url(barlow-500.woff2);font-weight:500}
+@font-face{font-family:Barlow;src:url(barlow-700.woff2);font-weight:700}
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;position:fixed;inset:0;background:#17343f;color:#fff3dc;font:500 20px/1.35 Barlow,sans-serif;touch-action:none;overscroll-behavior:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;touch-action:none}
+button:focus-visible{outline:3px solid #fff3dc;outline-offset:3px}
+#intro{height:100%;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:28px max(28px,env(safe-area-inset-left));max-width:520px;margin:auto}
+#intro h1{font-size:44px;line-height:1;margin:0;font-weight:700}
+#intro p{margin:0;max-width:36ch}
+#go{background:#f2643d;color:#221008;font-weight:700;font-size:26px;padding:18px;border-radius:10px}
+#go:disabled{background:#2c5260;color:#9fb9bd}
+#status{min-height:1.35em;color:#ffcf87}
+#stage{display:none;position:fixed;left:50%;top:50%;width:100vw;height:100vh;transform:translate(-50%,-50%)}
+.live #stage{display:block}.live #intro{display:none}
+.hold{position:absolute;top:0;bottom:0;width:32%;font-size:30px;font-weight:700;background:#21485a}
+#brake{left:0}#boost{right:0;background:#f2643d;color:#221008;display:none}
+.perched #boost{display:block}.perched #brake{display:none}.perched #mid{left:0;right:32%}
+.hold.on{background:#fff3dc;color:#17343f}
+#mid{position:absolute;left:32%;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;overflow:hidden}
+#dial{width:min(130px,34vmin);aspect-ratio:1;border-radius:50%;overflow:hidden;position:relative;border:3px solid #fff3dc;flex:none}
+#horizon{position:absolute;inset:-60%;background:linear-gradient(#7fc4cf 50%,#fff3dc 50% 51%,#a5683f 51%)}
+#dial::after{content:"";position:absolute;left:22%;right:22%;top:calc(50% - 2px);height:4px;background:#221008}
+.small{min-height:46px;padding:0 18px;border:2px solid #4d7885;border-radius:8px;white-space:nowrap}
+#again{background:#fff3dc;color:#17343f;border-color:#fff3dc;font-weight:700}
+</style>
+<div id="intro">
+  <h1>You’re the falcon</h1>
+  <p>Turn your phone sideways and hold it at a comfortable angle. That angle becomes a level glide. Gliding slows you down, so pull back to flap and climb. The wings look after themselves. Fly straight at a roof or branch to land on it.</p>
+  <button id="go" disabled>Start flying</button>
+  <div id="status" role="status"></div>
+</div>
+<div id="stage">
+  <button class="hold" id="brake">Flare</button>
+  <div id="mid">
+    <div id="dial"><div id="horizon"></div></div>
+    <button class="small" id="again" hidden>New run</button>
+    <button class="small" id="centre">Recentre</button>
+    <button class="small" id="flip"></button>
+  </div>
+  <button class="hold" id="boost">Take off</button>
+</div>
+<script type="module" src="pad.js"></script>
+</html>
