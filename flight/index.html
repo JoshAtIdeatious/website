@@ -15,6 +15,7 @@ canvas{position:fixed;inset:0;display:block}
 #qr svg{display:block;width:100%;max-width:min(260px,42vh);height:auto;margin:0 auto 14px}
 #link{font-size:16px;overflow-wrap:anywhere;user-select:all}
 #panel button{font:700 20px Barlow,sans-serif;background:#17343f;color:#fff3dc;border:0;border-radius:8px;padding:12px 18px;cursor:pointer}
+#panel #birds{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 16px}#panel #birds button{font-size:18px;padding:8px;background:none;color:#17343f;box-shadow:inset 0 0 0 2px #17343f}#panel #birds button[aria-pressed=true]{background:#17343f;color:#fff3dc}
 #panel button:disabled{opacity:.45;cursor:default}
 #panel button:focus-visible{outline:3px solid #f2643d;outline-offset:3px}
 #keys{font-size:16px;margin:12px 0 0!important}
@@ -62,11 +63,12 @@ canvas{position:fixed;inset:0;display:block}
   <div id="gauges"></div><div id="net"></div><div id="msg" role="status"></div>
   <div id="hint" role="status"></div><div id="stick" hidden><div id="dot"></div></div>
 </div>
-<div id="board" hidden><h2>Leaderboard</h2><table><thead><tr><th></th><th></th><th>60 seconds</th><th>Explorer</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div id="board" hidden><h2>Leaderboard</h2><table><thead><tr><th></th><th></th><th>60 seconds</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div id="load" role="status" hidden><i></i>Building the neighbourhood</div>
 <div id="panel">
   <h1 id="title">Tilt Pilot</h1>
   <p id="blurb">Scan with your phone. It becomes the falcon.</p>
+  <div id="birds" role="group" aria-label="Choose your bird"><button value="falcon" aria-pressed="true">Falcon</button><button value="kea" aria-pressed="false">Kea</button><button value="magpie" aria-pressed="false">Magpie</button><button value="cockatoo" aria-pressed="false">Cockatoo</button></div>
   <div id="qr"></div>
   <p id="link"></p>
   <label id="who">Name <input id="name" maxlength="14" autocomplete="off" placeholder="Falcon"></label>
