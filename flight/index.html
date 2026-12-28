@@ -1,14 +1,15 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Flight</title>
 <style>
 @font-face{font-family:Barlow;src:url(barlow-500.woff2);font-weight:500}
 @font-face{font-family:Barlow;src:url(barlow-700.woff2);font-weight:700}
 *{box-sizing:border-box}[hidden]{display:none!important}
 html,body{margin:0;height:100%;overflow:hidden;background:#8fb4d4;color:#17343f;font:500 20px/1.35 Barlow,sans-serif}
-canvas{position:fixed;inset:0;display:block}
+canvas{position:fixed;inset:0;display:block;touch-action:none}
+body.flying{touch-action:none;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #panel{position:fixed;left:clamp(16px,5vw,72px);top:50%;transform:translateY(-50%);width:min(380px,calc(100vw - 32px));max-height:calc(100vh - 24px);overflow:auto;background:#fff3dc;border-radius:14px;padding:28px}
 #panel h1{font-size:54px;line-height:.95;margin:0 0 10px;font-weight:700}
 #panel p{margin:0 0 16px}
@@ -19,9 +20,24 @@ canvas{position:fixed;inset:0;display:block}
 #panel button.quiet{font-size:17px;background:none;color:#17343f;padding:12px 0;text-decoration:underline;text-underline-offset:4px;display:block}#panel #solo{width:100%}body.flying{cursor:none}
 #panel button:disabled{opacity:.45;cursor:default}
 #panel button:focus-visible{outline:3px solid #f2643d;outline-offset:3px}
-#load{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2;display:grid;justify-items:center;gap:14px;background:#fff3dc;border-radius:14px;padding:22px 26px;text-align:center}
-#load i{width:56px;height:56px;border-radius:50%;border:6px solid #17343f26;border-top-color:#f2643d;will-change:transform;animation:turn .9s linear infinite}
-@keyframes turn{to{transform:rotate(1turn)}}
+#dawn{position:fixed;inset:0;z-index:5;overflow:hidden;background:linear-gradient(#26304f 0%,#5b5477 34%,#b9778a 58%,#f0a57c 74%,#ffd9a0 88%);transition:opacity 3.2s ease,transform 3.4s ease;will-change:opacity}
+#dawn.up{opacity:0;pointer-events:none;transform:scale(1.06)}
+#dawn div{position:absolute;will-change:transform}
+#dawn .sun{left:50%;bottom:17%;width:150px;height:150px;margin-left:-75px;border-radius:50%;background:radial-gradient(#fff3d2 0 42%,#ffe0a366 46%,#ffd08a00 70%);transform:translateY(130px) scale(1.4);animation:rise 16s cubic-bezier(.2,.6,.4,1) forwards}
+@keyframes rise{to{transform:translateY(-60px) scale(1.6)}}
+#dawn .far,#dawn .near{left:0;width:200%;background-repeat:repeat-x}
+#dawn .far{bottom:0;height:27%;min-height:160px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -28 600 128' preserveAspectRatio='none'%3E%3Cpath fill='%23805a76' d='M0 100V30C60 6 110 14 170 24S290 40 350 12 450-18 500 2 570 40 600 30V100z'/%3E%3C/svg%3E");background-size:50% 100%;animation:drift 90s linear infinite}
+#dawn .near{bottom:0;height:19%;min-height:110px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -4 900 134' preserveAspectRatio='none'%3E%3Cg fill='%23332b45'%3E%3Cpath d='M0 130V99h900v31z'/%3E%3Cpath d='M0 130V92h26l44-30 44 30h30v8h34V84h14l34-24h52l34 24h16v14h40l52-34 52 34h24v2h46V78l36-20h40l36 20v20h50l40-28h44l40 28h42v32z'/%3E%3Cpath d='M176 100V58h4v42zM636 104V46h5v58zM404 74V40h3v34zM395 44h21v2h-21z'/%3E%3Cellipse cx='178' cy='48' rx='23' ry='14'/%3E%3Cellipse cx='164' cy='58' rx='14' ry='9'/%3E%3Cellipse cx='192' cy='60' rx='15' ry='8'/%3E%3Cellipse cx='638' cy='34' rx='27' ry='16'/%3E%3Cellipse cx='622' cy='46' rx='16' ry='9'/%3E%3Cellipse cx='655' cy='48' rx='17' ry='9'/%3E%3C/g%3E%3C/svg%3E");background-size:max(900px,50%) 100%;background-position:bottom left;animation:drift 38s linear infinite}
+@keyframes drift{to{transform:translateX(-50%)}}
+#dawn .bird{left:50%;top:38%;width:0;height:0;animation:glide 9s ease-in-out infinite alternate}
+@keyframes glide{0%{transform:translate(-22vw,3vh) rotate(-5deg)}50%{transform:translate(2vw,-5vh) rotate(2deg)}100%{transform:translate(20vw,1vh) rotate(5deg)}}
+#dawn .bird div{width:92px;height:40px;top:-20px;background-size:100% 100%;animation:beat 3.4s ease-in-out infinite}
+#dawn .r{left:0;transform-origin:0 60%;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 92 40'%3E%3Cpath fill='%23251f33' d='M0 20q14-9 34-10 26-1 58-7-24 13-40 18-24 7-42 7L0 30z'/%3E%3C/svg%3E")}
+#dawn .l{left:-92px;transform-origin:100% 60%;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 92 40'%3E%3Cpath fill='%23251f33' d='M92 20q-14-9-34-10Q32 9 0 3q24 13 40 18 24 7 42 7l10 2z'/%3E%3C/svg%3E")}
+@keyframes beat{0%,46%,100%{transform:scaleY(1)}56%{transform:scaleY(-.75)}66%{transform:scaleY(1.25)}76%{transform:scaleY(-.6)}86%{transform:scaleY(1.15)}}
+#dawn p{position:absolute;left:0;right:0;bottom:calc(5% + env(safe-area-inset-bottom));margin:0;text-align:center;color:#fff3dc;font-size:20px}
+#dawn p i{display:block;width:150px;height:3px;margin:10px auto 0;border-radius:2px;background:#fff3dc40;overflow:hidden}#dawn p b{display:block;height:100%;background:#fff3dc;transform:scaleX(0);transform-origin:0;transition:transform .7s ease;will-change:transform}
+@media (prefers-reduced-motion:reduce){#dawn div{animation:none}}
 #hud{position:fixed;inset:0;pointer-events:none;color:#fff;text-shadow:0 1px 5px #17343fcc;font-variant-numeric:tabular-nums}
 #score{position:absolute;top:16px;left:22px;font-size:30px;font-weight:700;line-height:1}
 #combo{position:absolute;top:48px;left:22px;font-size:16px}
@@ -57,6 +73,13 @@ canvas{position:fixed;inset:0;display:block}
 #hint{position:absolute;bottom:130px;left:0;right:0;text-align:center;font-size:24px;padding:0 20px}
 #stick{position:absolute;bottom:20px;right:28px;width:92px;height:92px;border:2px solid #fff9;border-radius:50%;background:#17343f33}
 #dot{position:absolute;left:35px;top:35px;width:18px;height:18px;border-radius:50%;background:#f2643d;border:2px solid #fff3dc}
+#halt{display:none;position:fixed;left:calc(14px + env(safe-area-inset-left));bottom:calc(14px + env(safe-area-inset-bottom));width:48px;height:48px;border:0;border-radius:50%;background:#17343f55;padding:0;z-index:1;touch-action:manipulation}
+#halt::before{content:"";display:block;width:14px;height:18px;margin:auto;border:solid #fff;border-width:0 5px}
+body.glass.flying #halt{display:block}
+#thumb{position:fixed;left:-46px;top:-46px;width:92px;height:92px;border:2px solid #ffffff73;border-radius:50%;pointer-events:none}
+body.glass #gauges{bottom:calc(74px + env(safe-area-inset-bottom))}body.glass #net{display:none}
+@media (max-width:700px){#panel{left:16px;right:16px;width:auto;padding:22px;top:auto;bottom:calc(16px + env(safe-area-inset-bottom));transform:none}body.glass #phone:not(.back){display:none}#score,#finds{font-size:24px}#combo{top:42px}#more{top:auto;bottom:calc(30px + env(safe-area-inset-bottom));left:80px;right:80px}#pops{font-size:23px;top:16%}#pops .big{font-size:34px}#hint{font-size:20px}}
+@media (max-height:480px){body.glass #phone:not(.back){display:none}#panel{padding:16px 20px;top:50%;bottom:auto;transform:translateY(-50%)}#panel :is(#birds,#who){margin-bottom:10px}#panel button{padding:9px 16px}}
 </style>
 <div id="hud" hidden>
   <div id="score">0</div><div id="combo"></div><div id="clock"></div><div id="more"></div><div id="found"><div id="finds"></div>surprises</div><div id="pops" role="status"></div>
@@ -64,8 +87,9 @@ canvas{position:fixed;inset:0;display:block}
   <div id="hint" role="status"></div><div id="stick" hidden><div id="dot"></div></div>
 </div>
 <div id="board" hidden><h2>Leaderboard</h2><table><thead><tr><th></th><th></th><th>60 seconds</th></tr></thead><tbody id="rows"></tbody></table></div>
-<div id="load" role="status" hidden><i></i>Building the neighbourhood</div>
-<div id="panel">
+<div id="thumb" hidden></div><button id="halt" aria-label="Pause"></button>
+<div id="dawn"><div class="sun"></div><div class="far"></div><div class="near"></div><div class="bird"><div class="l"></div><div class="r"></div></div><p role="status">Waking the neighbourhood<i><b id="risen"></b></i></p></div>
+<div id="panel" hidden>
   <h1 id="title" hidden></h1>
   <p id="blurb" hidden></p>
   <div id="birds" role="group" aria-label="Choose your bird"><button value="falcon" aria-pressed="true">Falcon</button><button value="kea" aria-pressed="false">Kea</button><button value="magpie" aria-pressed="false">Magpie</button><button value="cockatoo" aria-pressed="false">Cockatoo</button></div>
@@ -73,6 +97,7 @@ canvas{position:fixed;inset:0;display:block}
   <p id="link" hidden></p>
   <label id="who">Name <input id="name" maxlength="14" autocomplete="off" placeholder="Falcon"></label>
   <button id="solo">Fly</button>
+  <button id="again" class="quiet" hidden>Another 60 seconds</button>
   <button id="phone" class="quiet">Control with phone as joystick</button>
 </div>
 <script type="module" src="game.js"></script>
