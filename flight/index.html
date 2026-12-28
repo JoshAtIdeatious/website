@@ -18,6 +18,9 @@ canvas{position:fixed;inset:0;display:block}
 #panel button:disabled{opacity:.45;cursor:default}
 #panel button:focus-visible{outline:3px solid #f2643d;outline-offset:3px}
 #keys{font-size:16px;margin:12px 0 0!important}
+#load{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2;display:grid;justify-items:center;gap:14px;background:#fff3dc;border-radius:14px;padding:22px 26px;text-align:center}
+#load i{width:56px;height:56px;border-radius:50%;border:6px solid #17343f26;border-top-color:#f2643d;will-change:transform;animation:turn .9s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}
 #hud{position:fixed;inset:0;pointer-events:none;color:#fff;text-shadow:0 1px 5px #17343fcc;font-variant-numeric:tabular-nums}
 #score{position:absolute;top:16px;left:22px;font-size:30px;font-weight:700;line-height:1}
 #combo{position:absolute;top:48px;left:22px;font-size:16px}
@@ -30,7 +33,6 @@ canvas{position:fixed;inset:0;display:block}
 #pops span{display:block;font-size:.7em;color:#ffd35c}
 #pops .big{font-size:44px;animation-duration:4.2s}
 #pops .big span{font-size:.55em}
-#tag{position:absolute;left:0;top:0;font-size:18px;white-space:nowrap}
 @keyframes pop{0%{opacity:0;transform:scale(.8)}8%{opacity:1;transform:none}75%{opacity:1}to{opacity:0;transform:translateY(-14px)}}
 @media (prefers-reduced-motion:reduce){#pops div{animation:none}}
 #clock{position:absolute;top:14px;left:0;right:0;text-align:center;font-size:38px;font-weight:700;line-height:1}
@@ -54,25 +56,22 @@ canvas{position:fixed;inset:0;display:block}
 #hint{position:absolute;bottom:130px;left:0;right:0;text-align:center;font-size:24px;padding:0 20px}
 #stick{position:absolute;bottom:20px;right:28px;width:92px;height:92px;border:2px solid #fff9;border-radius:50%;background:#17343f33}
 #dot{position:absolute;left:35px;top:35px;width:18px;height:18px;border-radius:50%;background:#f2643d;border:2px solid #fff3dc}
-#mark{position:absolute;left:0;top:0;width:44px;height:44px;margin:-22px}
-#mark svg{display:block;width:100%;filter:drop-shadow(0 1px 3px #17343f)}
 </style>
 <div id="hud" hidden>
-  <div id="score">0</div><div id="combo"></div><div id="clock"></div><div id="more"></div><div id="found"><div id="finds"></div>surprises</div><div id="pops" role="status"></div><div id="tag" hidden></div>
+  <div id="score">0</div><div id="combo"></div><div id="clock"></div><div id="more"></div><div id="found"><div id="finds"></div>surprises</div><div id="pops" role="status"></div>
   <div id="gauges"></div><div id="net"></div><div id="msg" role="status"></div>
   <div id="hint" role="status"></div><div id="stick" hidden><div id="dot"></div></div>
-  <div id="mark"><svg viewBox="0 0 44 44"><path d="M22 4 36 34 22 27 8 34Z" fill="#f2643d" stroke="#fff3dc" stroke-width="3"/></svg></div>
 </div>
 <div id="board" hidden><h2>Leaderboard</h2><table><thead><tr><th></th><th></th><th>60 seconds</th><th>Explorer</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div id="load" role="status" hidden><i></i>Building the neighbourhood</div>
 <div id="panel">
   <h1 id="title">Tilt Pilot</h1>
   <p id="blurb">Scan with your phone. It becomes the falcon.</p>
   <div id="qr"></div>
   <p id="link"></p>
-  <p id="load" role="status" hidden>Building the neighbourhood</p>
   <label id="who">Name <input id="name" maxlength="14" autocomplete="off" placeholder="Falcon"></label>
   <button id="solo">Use the touchpad instead</button>
-  <p id="keys">You have 60 seconds to score, then all the time you like to explore. Slide a finger to steer: up climbs, down dives. The wings tuck themselves as you dive. Scroll with two fingers to brake. Fly straight at a roof or branch to land on it. Swoop low over people and cars, steal chips, fly with other birds, and poke about. F swaps up and down, M mutes.</p>
+  <p id="keys">You have 60 seconds to score, then all the time you like to explore. Slide a finger to steer: up climbs, down dives. The wings tuck themselves as you dive. Scroll with two fingers to brake. Fly straight at a roof or branch to land on it. Fly with other birds, steal whatever takes your fancy, and poke about. F swaps up and down, M mutes.</p>
 </div>
 <script type="module" src="game.js"></script>
 </html>
