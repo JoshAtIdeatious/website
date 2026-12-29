@@ -10,6 +10,7 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#8fb4d4;color:#17343f;font:500 20px/1.35 Barlow,sans-serif}
 canvas{position:fixed;inset:0;display:block;touch-action:none}
 body.flying{touch-action:none;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#veil{position:fixed;inset:0;z-index:4;display:grid;place-items:center;background:linear-gradient(#5b7fa6,#b9cfe0);color:#fff3dc;animation:veil .5s ease}@keyframes veil{from{opacity:0}}
 #panel{position:fixed;left:clamp(16px,5vw,72px);top:50%;transform:translateY(-50%);width:min(380px,calc(100vw - 32px));max-height:calc(100vh - 24px);overflow:auto;background:#fff3dc;border-radius:14px;padding:28px}
 #panel h1{font-size:54px;line-height:.95;margin:0 0 10px;font-weight:700}
 #panel p{margin:0 0 16px}
